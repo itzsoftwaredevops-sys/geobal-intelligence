@@ -31,6 +31,10 @@ class TaskRegistry:
 def build_default_registry() -> TaskRegistry:
     registry = TaskRegistry()
     registry.register("system.ping", lambda payload: {"pong": True, "echo": payload})
+    registry.register(
+        "reports.post_export_audit",
+        lambda payload: {"audited": True, "report_id": payload.get("report_id")},
+    )
     return registry
 
 

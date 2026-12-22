@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 12 — FoodSecurity Regional Intelligence, k-Anonymity, Cross-Org Grants & Audited Exports (2026-12-22)
+
+#### Added
+- FoodSecurity governance settings in `services/api/app/core/config.py` (`FOODSECURITY_K_ANONYMITY_MIN_FARMS=10`, `REPORT_PRESIGN_TTL_SECONDS=300`) and `.env.example`.
+- `VulnerabilityLevel`, `ReportFormat`, and `ReportType` enums in `services/api/app/core/schemas.py`.
+- `services/api/app/services/food_security.py`:
+  - `snap_to_coarse_grid()` (0.5° / ~55 km coarse cell snapping), `compute_regional_vulnerability()` (`foodsecurity-composite-v1.0`, `is_ml_model=False`, strict `distinct_farms_count < k` suppression zeroing counts and coordinates, explicit `OBSERVED`/`MODEL_ESTIMATE`/`FORECAST`/`SIMULATED` provenance breakdown, `ANOMALY_NOT_DISEASE_CONFIRMATION`).
+  - `sanitize_csv_cell()` formula-injection neutralization and `render_report_bytes()` for zero-PII `CSV`, `JSON`, and `GEOJSON` exports with mandatory `SIMULATED_DATA_BANNER`.
+- `services/api/app/api/schemas_food_security.py`, `services/api/app/api/institutions.py` (`/api/v1/institutions`: `/overview`, `/regional-indicators`, `/vulnerability-map`, `/data-access-grants`), and `services/api/app/api/reports.py` (`/api/v1/reports`: `POST /generate`, `GET /`, `GET /{id}/status`, `GET /{id}/download` with short-lived presigned URL & `?inline=true` attachment) registered in `services/api/app/main.py` — completing all **18/18** API domains and **8/8** intelligence engines.
+- Registered `"reports.post_export_audit"` worker task in `services/api/app/worker.py`.
+- Phase 12 test suites (`services/api/tests/test_food_security_service.py`, `services/api/tests/test_food_security_api.py`) bringing total backend tests to 74.
+- `docs/phases/PHASE_12_CLOSURE_REPORT.md`.
+
+#### Changed
+- Updated `ApiMetaResponse.phase` to `"Phase 12 — FoodSecurity"`, `README.md`, and `docs/product/ROADMAP.md`.
+
 ### Phase 11 — AgroAdvisor Hybrid Advisory, Offline Knowledge Base, Safety Guardrails & Expert Escalation (2026-12-22)
 
 #### Added

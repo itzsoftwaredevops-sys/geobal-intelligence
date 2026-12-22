@@ -95,6 +95,28 @@ class AdvisorLlmStatus(StrEnum):
     FALLBACK_SAFETY_BLOCKED = "FALLBACK_SAFETY_BLOCKED"
 
 
+class VulnerabilityLevel(StrEnum):
+    LOW = "LOW"
+    MODERATE = "MODERATE"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+    SUPPRESSED = "SUPPRESSED"
+    INSUFFICIENT_DATA = "INSUFFICIENT_DATA"
+
+
+class ReportFormat(StrEnum):
+    CSV = "CSV"
+    JSON = "JSON"
+    GEOJSON = "GEOJSON"
+
+
+class ReportType(StrEnum):
+    REGIONAL_FOOD_SECURITY = "REGIONAL_FOOD_SECURITY"
+    DISEASE_SURVEILLANCE_SUMMARY = "DISEASE_SURVEILLANCE_SUMMARY"
+    VEGETATION_HEALTH_SUMMARY = "VEGETATION_HEALTH_SUMMARY"
+    ORGANIZATION_OPERATIONS_SUMMARY = "ORGANIZATION_OPERATIONS_SUMMARY"
+
+
 class ProvenanceClass(StrEnum):
     OBSERVED = "OBSERVED"
     MODEL_ESTIMATE = "MODEL_ESTIMATE"
@@ -162,7 +184,7 @@ class HealthReadyResponse(BaseModel):
 class ApiMetaResponse(BaseModel):
     product: str = "GEOBAL INTELLIGENCE"
     api_version: str = "v1"
-    phase: str = "Phase 11 — AgroAdvisor"
+    phase: str = "Phase 12 — FoodSecurity"
     environment: str
     cropvision_default_status: CropVisionStatus = CropVisionStatus.NOT_TRAINED
     supported_locales: list[str] = Field(default_factory=lambda: ["en", "ha", "yo", "ig", "fr"])

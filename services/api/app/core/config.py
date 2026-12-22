@@ -148,6 +148,24 @@ class Settings(BaseSettings):
             raise ValueError("ADVISOR_MAX_MESSAGES_PER_SESSION must be between 10 and 500")
         return value
 
+    # FoodSecurity & institutional reporting (Phase 12)
+    foodsecurity_k_anonymity_min_farms: int = 10
+    report_presign_ttl_seconds: int = 300
+
+    @field_validator("foodsecurity_k_anonymity_min_farms")
+    @classmethod
+    def _validate_k_anonymity_min(cls, value: int) -> int:
+        if value < 5 or value > 1000:
+            raise ValueError("FOODSECURITY_K_ANONYMITY_MIN_FARMS must be between 5 and 1000")
+        return value
+
+    @field_validator("report_presign_ttl_seconds")
+    @classmethod
+    def _validate_report_presign_ttl(cls, value: int) -> int:
+        if value < 60 or value > 900:
+            raise ValueError("REPORT_PRESIGN_TTL_SECONDS must be between 60 and 900")
+        return value
+
     @field_validator("access_token_ttl_minutes")
     @classmethod
     def _validate_access_ttl(cls, value: int) -> int:
