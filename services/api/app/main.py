@@ -40,6 +40,7 @@ from app.adapters.weather import (
     SecondaryHttpWeatherAdapter,
     WeatherProvider,
 )
+from app.api.alerts import router as alerts_router
 from app.api.auth import router as auth_router
 from app.api.climate import router as climate_router
 from app.api.crop_health import router as crop_health_router
@@ -52,6 +53,7 @@ from app.api.health import router as health_router
 from app.api.meta import router as meta_router
 from app.api.ml import router as ml_router
 from app.api.organizations import router as organizations_router
+from app.api.pest_risk import router as pest_risk_router
 from app.api.plant_health import router as plant_health_router
 from app.api.users import router as users_router
 from app.core.config import Settings, get_settings
@@ -316,6 +318,8 @@ def create_app(
     app.include_router(plant_health_router)
     app.include_router(climate_router)
     app.include_router(geo_router)
+    app.include_router(pest_risk_router)
+    app.include_router(alerts_router)
     return app
 
 

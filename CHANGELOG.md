@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 9 — PestRisk Heuristic Scoring, Regional Overview & Outbreak Alerting (2026-12-22)
+
+#### Added
+- `PestIncidenceLevel` enum in `services/api/app/core/schemas.py`.
+- `services/api/app/services/pest_risk.py`:
+  - Curated 6-pest catalog across Maize, Rice, and Sorghum (`FALL_ARMYWORM`, `MAIZE_STEM_BORER`, `RICE_GALL_MIDGE`, `RICE_STEM_BORER`, `SORGHUM_MIDGE`, `SORGHUM_SHOOT_FLY`) with draft scouting/IPM guidance validated through Phase 6 `validate_recommendation_safety`.
+  - Transparent additive heuristic scorer `score_pest_risk()` (`pestrisk-heuristic-v1.0`, `provenance_class="MODEL_ESTIMATE"`, `is_ml_model=False`, confidence capped `0.75`, explicit `NOT_TRAINED` ML limitations).
+  - Pure backtest evaluation harness `evaluate_pest_risk_backtest()` (Brier score, high-risk precision/recall/F1 with fixture-only disclaimer).
+- `services/api/app/api/schemas_pest_risk.py`, `services/api/app/api/pest_risk.py` (`/api/v1/pest-risk`: `/catalog`, `/reports` with `Idempotency-Key` replay, agronomist-only `/reports/{id}/verify`, `/assess` triggering `HIGH`/`CRITICAL` outbreak alerts & in-app `notifications`, `/risk-assessments`, `/regional-risk`), and `services/api/app/api/alerts.py` (`/api/v1/alerts`: `GET /`, `PATCH /{id}/acknowledge`), registered in `services/api/app/main.py`.
+- Phase 9 test suites (`services/api/tests/test_pest_risk_service.py`, `services/api/tests/test_pest_risk_api.py`) bringing total backend tests to 61.
+- `docs/phases/PHASE_9_CLOSURE_REPORT.md`.
+
+#### Changed
+- Updated `ApiMetaResponse.phase` to `"Phase 9 — PestRisk"`, `README.md`, `docs/product/ROADMAP.md`, and `docs/research/MODEL_EVALUATION.md`.
+
 ### Phase 8 — GeoAgro Satellite Adapters, SCL Cloud Masking, Spectral Indices & MapLibre Layer (2026-12-22)
 
 #### Added

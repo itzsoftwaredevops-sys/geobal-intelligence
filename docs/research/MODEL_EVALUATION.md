@@ -13,7 +13,7 @@
 | **CropVision** | Maize | `none` | `NOT_TRAINED` | Not yet executed | N/A — API must return `NOT_TRAINED` |
 | **CropVision** | Rice | `none` | `NOT_TRAINED` | Not yet executed | N/A — API must return `NOT_TRAINED` |
 | **CropVision** | Sorghum | `none` | `NOT_TRAINED` | Not yet executed | N/A — API must return `NOT_TRAINED` |
-| **PestRisk** | Regional risk | `none` | `NOT_TRAINED` | Not yet executed | N/A — heuristic/rules only when Phase 9 built |
+| **PestRisk** | Regional risk | `none` (ML) / `pestrisk-heuristic-v1.0` (rules) | `NOT_TRAINED` (ML) | Fixture backtest harness only | Deterministic weather + crop-stage + occurrence heuristic (`MODEL_ESTIMATE`, confidence capped `0.75`); **no trained ML model** |
 
 > **Honesty Rule:** No benchmark scores, accuracy percentages, or latency numbers exist yet. Zero fabricated evaluation numbers may appear in docs, UI mockups, or pitch views.
 
