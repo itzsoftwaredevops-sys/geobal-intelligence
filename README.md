@@ -14,7 +14,8 @@ GEOBAL INTELLIGENCE is a globally deployable, research-backed Agricultural Intel
 | --- | --- | --- | --- |
 | **Phase 0** | Product Foundation & Architecture Specification | **COMPLETE** | Governance files, PRD, SRS, UX, Roadmap, System/DB/API/Geospatial/Infra Architecture, ML/Dataset/Evaluation, Security/Privacy/Risk, Release Policy, and Closure Report. |
 | **Phase 1** | Design System, Localization & Application UX Shells | **CONDITIONALLY VERIFIED** | Shared packages (`shared-types`, `design-system`, `localization`, `ui`) and all 4 Next.js 15 app shells built and verified via typecheck, lint, tests, build, and HTTP SSR smoke checks. Manual browser viewport inspection (`360×740`, `1280×720`) and `SEC-P1-01` (`next>postcss` override) remain open. See [Phase 1 Closure Report](docs/phases/PHASE_1_CLOSURE_REPORT.md). |
-| **Phase 2–15** | Backend, Infrastructure, AI, Geospatial, Offline, Hardening & Pilot | **PLANNED** | No backend API, database migrations, trained models, or downloaded datasets exist yet. See [Development Roadmap](docs/product/ROADMAP.md). |
+| **Phase 2** | Backend Core & Infrastructure | **CONDITIONALLY VERIFIED** | FastAPI modular monolith (`services/api`), 39 domain entities (+ join = 40 tables), Alembic initial migration, PostGIS GiST DDL, Redis/S3/queue adapters, worker runtime, Docker Compose, Nginx, and GitHub Actions CI implemented and verified via `ruff`, `mypy`, `pytest` (18/18), and PG `--sql` DDL. Live Docker/PostGIS/Redis execution pending container environment/CI. See [Phase 2 Closure Report](docs/phases/PHASE_2_CLOSURE_REPORT.md). |
+| **Phase 3–15** | Identity, Farms, AI, Geospatial, Offline, Hardening & Pilot | **PLANNED** | No auth endpoints, live weather/satellite feeds, trained models, or downloaded datasets exist yet. See [Development Roadmap](docs/product/ROADMAP.md). |
 
 > **Scientific & Data Honesty Notice:** No machine learning models have been trained yet (all CropVision inference contracts default to explicit `NOT_TRAINED` / `MODEL_UNAVAILABLE` states), no external datasets have been downloaded, and no production statistics exist. Any future demonstration environments must visibly label synthetic records with `is_simulated = true`.
 
@@ -70,22 +71,28 @@ GEOBAL INTELLIGENCE is a globally deployable, research-backed Agricultural Intel
 
 Only Phase 0 documentation/governance and Phase 1 frontend packages/apps exist today — **no empty backend, ML, or infrastructure directories are created** ahead of their implementation phases.
 
-### Created in Phases 0–1
+### Created in Phases 0–2
 
 ```text
 geobal-intelligence/
 ├── .github/
-│   └── PULL_REQUEST_TEMPLATE.md
+│   ├── PULL_REQUEST_TEMPLATE.md
+│   └── workflows/ci.yml          # Frontend + Backend (PostGIS/Redis) CI
 ├── apps/
 │   ├── farmer-web/               # GEOBAL FARMER PWA shell (port 3001)
 │   ├── institutional-console/    # GEOBAL COMMAND console shell (port 3003)
 │   ├── operations-dashboard/     # GEOBAL OPERATIONS dashboard shell (port 3002)
 │   └── research-workspace/       # GEOBAL RESEARCH ML workspace shell (port 3004)
+├── infrastructure/
+│   ├── database/init/            # PostGIS & pgcrypto init SQL
+│   └── docker/                   # api/worker Python 3.12 Dockerfiles + nginx.conf
 ├── packages/
 │   ├── design-system/            # Brand tokens, light/dark themes, WCAG AA contrast tests
 │   ├── localization/             # en, ha, yo, ig, fr dictionaries & React LocaleProvider
 │   ├── shared-types/             # Shared strict TypeScript domain contracts
 │   └── ui/                       # Accessible component library, shells, state banners & charts
+├── services/
+│   └── api/                      # FastAPI modular monolith, 40 tables, Alembic, adapters, worker
 ├── docs/
 │   ├── architecture/
 │   ├── phases/
@@ -93,30 +100,33 @@ geobal-intelligence/
 │   ├── releases/
 │   ├── research/
 │   └── security/
-├── .editorconfig
-├── .gitattributes
-├── .gitignore
-├── CHANGELOG.md
-├── CONTRIBUTING.md
-├── LICENSE
-├── README.md
-├── SECURITY.md
-├── eslint.config.mjs
-├── package.json
-├── pnpm-lock.yaml
-├── pnpm-workspace.yaml
-├── tsconfig.base.json
-├── vitest.config.ts
-└── vitest.setup.ts
+├── .env.example
+├── docker-compose.yml            # Profiles: core (pg/redis/minio/api/worker), edge (+nginx)
+└── ...root configs & governance files
 ```
 
-### Planned in Phases 2–15
+### Planned in Phases 3–15
 
-- `services/` (`api`, `cropvision`, `planthealth`, `agroclimate`, `geoagro`, `pestrisk`, `cropgrowth`, `agroadvisor`, `foodsecurity`)
+- `services/` (`cropvision`, `planthealth`, `agroclimate`, `geoagro`, `pestrisk`, `cropgrowth`, `agroadvisor`, `foodsecurity`)
 - `packages/` (`api-contracts`)
 - `ml/` (`datasets`, `training`, `evaluation`, `inference`, `model-registry`, `experiments`)
-- `infrastructure/` (`docker`, `database`, `deployment`, `monitoring`, `security`)
 - `scripts/` and `tests/`
+
+---
+
+## Backend & Infrastructure Commands (Phase 2)
+
+```bash
+# Local API quality gates (inside services/api/.venv)
+cd services/api
+ruff check app tests alembic
+mypy app
+pytest -v tests
+alembic upgrade head --sql    # Offline PostgreSQL + PostGIS DDL verification
+
+# Full container stack (requires Docker Desktop + .env)
+docker compose --profile core up --build
+```
 
 ---
 

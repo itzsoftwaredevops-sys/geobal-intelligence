@@ -1,0 +1,110 @@
+"""Environment-validated application configuration."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_INSECURE_SECRET = "dev-only-insecure-placeholder-replace-before-staging-or-prod"  # noqa: S105
+
+AppEnv = Literal["development", "demo", "staging", "production"]
+StorageBackendKind = Literal["s3", "local"]
+
+
+class Settings(BaseSettings):
+    """Typed runtime settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    geobal_env: AppEnv = "development"
+    service_name: str = "geobal-api"
+    log_level: str = "INFO"
+
+    secret_key: str = DEFAULT_INSECURE_SECRET
+
+    database_url: str = "sqlite:///./geobal_dev.db"
+    db_echo: bool = False
+
+    redis_url: str = "redis://localhost:6379/0"
+    redis_socket_timeout_seconds: float = 2.0
+
+    storage_backend: StorageBackendKind = "local"
+    local_storage_dir: str = "./.local_storage"
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_region: str = "us-east-1"
+    s3_bucket: str = "geobal-private-media"
+    s3_access_key_id: str = ""
+    s3_secret_access_key: str = ""
+    s3_presign_ttl_seconds: int = 900
+    s3_timeout_seconds: float = 3.0
+
+    cors_origins: str = (
+        "http://localhost:3001,"
+        "http://localhost:3002,"
+        "http://localhost:3003,"
+        "http://localhost:3004"
+    )
+    max_upload_bytes: int = 10 * 1024 * 1024
+
+    @field_validator("log_level")
+    @classmethod
+    def _normalize_log_level(cls, value: str) -> str:
+        allowed = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+        upper = value.strip().upper()
+        if upper not in allowed:
+            raise ValueError(f"LOG_LEVEL must be one of {sorted(allowed)}")
+        return upper
+
+    @field_validator("s3_presign_ttl_seconds")
+    @classmethod
+    def _validate_presign_ttl(cls, value: int) -> int:
+        if value < 60 or value > 3600:
+            raise ValueError("S3_PRESIGN_TTL_SECONDS must be between 60 and 3600")
+        return value
+
+    @field_validator("max_upload_bytes")
+    @classmethod
+    def _validate_upload_limit(cls, value: int) -> int:
+        if value < 1024 or value > 50 * 1024 * 1024:
+            raise ValueError("MAX_UPLOAD_BYTES must be between 1024 and 52428800")
+        return value
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def is_production_like(self) -> bool:
+        return self.geobal_env in {"staging", "production"}
+
+    @model_validator(mode="after")
+    def _enforce_security_invariants(self) -> Settings:
+        origins = self.cors_origins_list
+        if "*" in origins:
+            raise ValueError("CORS_ORIGINS must not contain wildcard '*' when credentials are used")
+
+        if self.is_production_like:
+            if self.secret_key == DEFAULT_INSECURE_SECRET or len(self.secret_key) < 32:
+                raise ValueError(
+                    "SECRET_KEY must be set to a strong value (>= 32 chars) in staging/production"
+                )
+            if self.storage_backend == "s3" and (
+                not self.s3_access_key_id or not self.s3_secret_access_key
+            ):
+                raise ValueError("S3 credentials must be provided in staging/production")
+
+        return self
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached process settings."""
+    return Settings()

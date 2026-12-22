@@ -1,0 +1,217 @@
+"""FastAPI modular monolith application factory."""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import Any
+from uuid import uuid4
+
+from fastapi import FastAPI, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.engine import Engine
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app import __version__
+from app.adapters.cache import CacheBackend, InMemoryCacheAdapter, RedisCacheAdapter
+from app.adapters.queue import InMemoryTaskQueue, RedisTaskQueue, TaskQueueBackend
+from app.adapters.storage import (
+    LocalFilesystemStorageAdapter,
+    ObjectStorageBackend,
+    S3ObjectStorageAdapter,
+)
+from app.api.health import router as health_router
+from app.api.meta import router as meta_router
+from app.core.config import Settings, get_settings
+from app.core.logging import configure_logging, request_id_ctx
+from app.core.schemas import ErrorBody, ErrorDetail, ErrorResponse
+from app.db.session import create_db_engine
+
+logger = logging.getLogger("geobal.api")
+
+
+def _build_error_response(
+    status_code: int,
+    code: str,
+    message: str,
+    details: list[ErrorDetail | dict[str, Any]] | None = None,
+) -> JSONResponse:
+    body = ErrorResponse(
+        error=ErrorBody(
+            code=code,
+            message=message,
+            details=details or [],
+            request_id=request_id_ctx.get(),
+            timestamp=datetime.now(UTC),
+        )
+    )
+    return JSONResponse(status_code=status_code, content=body.model_dump(mode="json"))
+
+
+def create_app(
+    settings: Settings | None = None,
+    db_engine: Engine | None = None,
+    cache: CacheBackend | None = None,
+    storage: ObjectStorageBackend | None = None,
+    queue: TaskQueueBackend | None = None,
+) -> FastAPI:
+    cfg = settings or get_settings()
+    configure_logging(level=cfg.log_level, service_name=cfg.service_name)
+
+    owns_engine = db_engine is None
+    engine = db_engine or create_db_engine(cfg.database_url, echo=cfg.db_echo)
+
+    cache_backend: CacheBackend
+    if cache is not None:
+        cache_backend = cache
+    elif cfg.is_production_like or cfg.redis_url.startswith("redis"):
+        cache_backend = RedisCacheAdapter(
+            cfg.redis_url, socket_timeout_seconds=cfg.redis_socket_timeout_seconds
+        )
+    else:
+        cache_backend = InMemoryCacheAdapter()
+
+    storage_backend: ObjectStorageBackend
+    if storage is not None:
+        storage_backend = storage
+    elif cfg.storage_backend == "s3":
+        storage_backend = S3ObjectStorageAdapter(
+            endpoint_url=cfg.s3_endpoint_url,
+            region=cfg.s3_region,
+            bucket=cfg.s3_bucket,
+            access_key_id=cfg.s3_access_key_id,
+            secret_access_key=cfg.s3_secret_access_key,
+            timeout_seconds=cfg.s3_timeout_seconds,
+        )
+    else:
+        storage_backend = LocalFilesystemStorageAdapter(cfg.local_storage_dir)
+
+    queue_backend: TaskQueueBackend
+    if queue is not None:
+        queue_backend = queue
+    elif cfg.redis_url.startswith("redis"):
+        queue_backend = RedisTaskQueue(cfg.redis_url)
+    else:
+        queue_backend = InMemoryTaskQueue()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        logger.info("GEOBAL API starting", extra={"extra_fields": {"env": cfg.geobal_env}})
+        yield
+        cache_backend.close()
+        if owns_engine:
+            engine.dispose()
+        logger.info("GEOBAL API stopped")
+
+    app = FastAPI(
+        title="GEOBAL INTELLIGENCE API",
+        description="Global AI Crop Disease, Agricultural Intelligence & Food Security API",
+        version=__version__,
+        openapi_url="/api/v1/openapi.json",
+        docs_url="/api/v1/docs",
+        redoc_url="/api/v1/redoc",
+        lifespan=lifespan,
+    )
+
+    app.state.settings = cfg
+    app.state.db_engine = engine
+    app.state.cache = cache_backend
+    app.state.storage = storage_backend
+    app.state.queue = queue_backend
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cfg.cors_origins_list,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Idempotency-Key"],
+        expose_headers=["X-Request-ID"],
+    )
+
+    @app.middleware("http")
+    async def request_context_and_security_headers(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        req_id = request.headers.get("X-Request-ID") or str(uuid4())
+        token = request_id_ctx.set(req_id)
+        start = time.perf_counter()
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = req_id
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+            response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
+            elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+            logger.info(
+                "http_request",
+                extra={
+                    "extra_fields": {
+                        "method": request.method,
+                        "path": request.url.path,
+                        "status_code": response.status_code,
+                        "latency_ms": elapsed_ms,
+                    }
+                },
+            )
+            return response
+        finally:
+            request_id_ctx.reset(token)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_exception_handler(
+        _request: Request, exc: StarletteHTTPException
+    ) -> JSONResponse:
+        code_map = {
+            400: "BAD_REQUEST",
+            401: "UNAUTHORIZED",
+            403: "FORBIDDEN",
+            404: "RESOURCE_NOT_FOUND",
+            409: "CONFLICT",
+            429: "RATE_LIMITED",
+        }
+        return _build_error_response(
+            status_code=exc.status_code,
+            code=code_map.get(exc.status_code, f"HTTP_{exc.status_code}"),
+            message=str(exc.detail),
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        details: list[ErrorDetail | dict[str, Any]] = [
+            {"field": ".".join(str(p) for p in err.get("loc", ())), "issue": err.get("msg", "")}
+            for err in exc.errors()
+        ]
+        return _build_error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            code="VALIDATION_ERROR",
+            message="Request validation failed.",
+            details=details,
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
+        logger.exception("unhandled_exception")
+        return _build_error_response(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            code="INTERNAL_SERVER_ERROR",
+            message="An unexpected internal error occurred.",
+        )
+
+    app.include_router(health_router)
+    app.include_router(meta_router)
+    return app
+
+
+def _create_default_app() -> FastAPI:
+    return create_app()
+
+
+app = _create_default_app()

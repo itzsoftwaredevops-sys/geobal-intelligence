@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 2 — Backend Core & Infrastructure (2026-12-22)
+
+#### Added
+- `.env.example`, `docker-compose.yml` (`core` and `edge` profiles), `infrastructure/docker/` (`api.Dockerfile`, `worker.Dockerfile`, `nginx.conf`), `infrastructure/database/init/01_extensions.sql`, and `.github/workflows/ci.yml` (frontend + backend with PostGIS & Redis service containers).
+- `services/api/` FastAPI modular monolith (`pyproject.toml`, `requirements.txt`, `requirements-docker.txt`):
+  - Core config with staging/production secret and CORS allowlist enforcement (`app/core/config.py`), structured JSON logger with sensitive-field redaction (`app/core/logging.py`), and shared Pydantic v2 envelopes (`app/core/schemas.py`).
+  - Replaceable adapters: Redis/in-memory cache (`app/adapters/cache.py`), pure-Python S3 SigV4 presigning + safe local storage with traversal validation (`app/adapters/storage.py`), and Redis list queue + DLQ (`app/adapters/queue.py`).
+  - SQLAlchemy 2.0 ORM models covering all 39 domain entities across 8 domains + `role_permissions` join table (40 tables total) with PostGIS `EPSG:4326` geometry types (`POINT`, `POLYGON`, `MULTIPOLYGON`), `UUID` PKs, UTC timestamps, `is_simulated` governance flag, tenant indexes, and observation idempotency constraint (`app/db/models/*`).
+  - Alembic initial migration `20261222_0001` supporting live SQLite execution and offline PostgreSQL/PostGIS `--sql` DDL emission with `CREATE EXTENSION IF NOT EXISTS postgis` and 8 named GiST spatial indexes.
+  - Idempotent reference seeding (`8` roles + `3` crops with 5-language names) and production-guarded demo seeding (`is_simulated=True`) in `app/db/seed.py`.
+  - Health probes (`GET /health/live`, `GET /health/ready` returning `503` on unhealthy deps), `GET /api/v1/meta`, honest `NOT_TRAINED` `GET /api/v1/ml/status`, security headers, `X-Request-ID`, and consistent JSON error envelopes (`app/main.py`).
+  - Background worker runtime (`app/worker.py`) with retries and dead-letter queue isolation.
+  - 18 pytest unit/integration/migration/security tests in `services/api/tests/`.
+- `docs/phases/PHASE_2_CLOSURE_REPORT.md`.
+
+#### Changed
+- Updated `README.md` and `docs/product/ROADMAP.md` to reflect Phase 2 status, tree, and commands.
+
 ### Phase 1 — Design System, Localization & Application UX Shells (2026-12-22)
 
 #### Added
