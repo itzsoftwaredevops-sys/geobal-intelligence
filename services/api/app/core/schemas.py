@@ -83,6 +83,18 @@ class GrowthObservationSource(StrEnum):
     SATELLITE_PROXY = "SATELLITE_PROXY"
 
 
+class AdvisorInputMode(StrEnum):
+    TEXT = "TEXT"
+    VOICE_TRANSCRIPT = "VOICE_TRANSCRIPT"
+
+
+class AdvisorLlmStatus(StrEnum):
+    NOT_CONFIGURED = "NOT_CONFIGURED"
+    USED_SAFETY_VERIFIED = "USED_SAFETY_VERIFIED"
+    FALLBACK_UNAVAILABLE = "FALLBACK_UNAVAILABLE"
+    FALLBACK_SAFETY_BLOCKED = "FALLBACK_SAFETY_BLOCKED"
+
+
 class ProvenanceClass(StrEnum):
     OBSERVED = "OBSERVED"
     MODEL_ESTIMATE = "MODEL_ESTIMATE"
@@ -150,7 +162,7 @@ class HealthReadyResponse(BaseModel):
 class ApiMetaResponse(BaseModel):
     product: str = "GEOBAL INTELLIGENCE"
     api_version: str = "v1"
-    phase: str = "Phase 10 — CropGrowth"
+    phase: str = "Phase 11 — AgroAdvisor"
     environment: str
     cropvision_default_status: CropVisionStatus = CropVisionStatus.NOT_TRAINED
     supported_locales: list[str] = Field(default_factory=lambda: ["en", "ha", "yo", "ig", "fr"])

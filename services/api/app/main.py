@@ -23,6 +23,11 @@ from sqlalchemy.engine import Engine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import __version__
+from app.adapters.advisor_llm import (
+    AdvisorExplanationAdapter,
+    OpenAICompatibleExplanationAdapter,
+    RuleGroundedOnlyAdapter,
+)
 from app.adapters.cache import CacheBackend, InMemoryCacheAdapter, RedisCacheAdapter
 from app.adapters.queue import InMemoryTaskQueue, RedisTaskQueue, TaskQueueBackend
 from app.adapters.satellite import (
@@ -40,6 +45,7 @@ from app.adapters.weather import (
     SecondaryHttpWeatherAdapter,
     WeatherProvider,
 )
+from app.api.advisor import router as advisor_router
 from app.api.alerts import router as alerts_router
 from app.api.auth import router as auth_router
 from app.api.climate import router as climate_router
@@ -97,6 +103,7 @@ def create_app(
     inference_backend: InferenceBackend | None = None,
     weather_providers: list[WeatherProvider] | None = None,
     satellite_providers: list[SatelliteProvider] | None = None,
+    advisor_explanation_adapter: AdvisorExplanationAdapter | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
     configure_logging(level=cfg.log_level, service_name=cfg.service_name)
@@ -214,6 +221,19 @@ def create_app(
                 )
             )
 
+    active_advisor_adapter: AdvisorExplanationAdapter
+    if advisor_explanation_adapter is not None:
+        active_advisor_adapter = advisor_explanation_adapter
+    elif cfg.advisor_llm_api_url:
+        active_advisor_adapter = OpenAICompatibleExplanationAdapter(
+            api_url=cfg.advisor_llm_api_url,
+            api_key=cfg.advisor_llm_api_key,
+            model=cfg.advisor_llm_model,
+            timeout_seconds=cfg.advisor_llm_timeout_seconds,
+        )
+    else:
+        active_advisor_adapter = RuleGroundedOnlyAdapter()
+
     app.state.settings = cfg
     app.state.db_engine = engine
     app.state.cache = cache_backend
@@ -222,6 +242,7 @@ def create_app(
     app.state.inference_backend = active_inference
     app.state.weather_providers = active_weather_providers
     app.state.satellite_providers = active_satellite_providers
+    app.state.advisor_explanation_adapter = active_advisor_adapter
 
     app.add_middleware(
         CORSMiddleware,
@@ -322,6 +343,7 @@ def create_app(
     app.include_router(pest_risk_router)
     app.include_router(alerts_router)
     app.include_router(crop_growth_router)
+    app.include_router(advisor_router)
     return app
 
 

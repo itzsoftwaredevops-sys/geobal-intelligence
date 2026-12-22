@@ -127,6 +127,27 @@ class Settings(BaseSettings):
             raise ValueError("Geo percentage thresholds must be between 0.0 and 100.0")
         return value
 
+    # AgroAdvisor optional LLM explanation provider (Phase 11) — empty = deterministic rules only
+    advisor_llm_api_url: str = ""
+    advisor_llm_api_key: str = ""
+    advisor_llm_model: str = ""
+    advisor_llm_timeout_seconds: float = 8.0
+    advisor_max_messages_per_session: int = 100
+
+    @field_validator("advisor_llm_timeout_seconds")
+    @classmethod
+    def _validate_advisor_llm_timeout(cls, value: float) -> float:
+        if value < 0.5 or value > 30.0:
+            raise ValueError("ADVISOR_LLM_TIMEOUT_SECONDS must be between 0.5 and 30.0")
+        return value
+
+    @field_validator("advisor_max_messages_per_session")
+    @classmethod
+    def _validate_advisor_max_messages(cls, value: int) -> int:
+        if value < 10 or value > 500:
+            raise ValueError("ADVISOR_MAX_MESSAGES_PER_SESSION must be between 10 and 500")
+        return value
+
     @field_validator("access_token_ttl_minutes")
     @classmethod
     def _validate_access_ttl(cls, value: int) -> int:

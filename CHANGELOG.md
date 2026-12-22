@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 11 — AgroAdvisor Hybrid Advisory, Offline Knowledge Base, Safety Guardrails & Expert Escalation (2026-12-22)
+
+#### Added
+- Optional AgroAdvisor LLM explanation provider settings in `services/api/app/core/config.py` (`ADVISOR_LLM_API_URL`, `ADVISOR_LLM_API_KEY`, `ADVISOR_LLM_MODEL`, `ADVISOR_LLM_TIMEOUT_SECONDS`, `ADVISOR_MAX_MESSAGES_PER_SESSION`) and documented empty defaults in `.env.example`.
+- `AdvisorInputMode` and `AdvisorLlmStatus` enums in `services/api/app/core/schemas.py`.
+- `services/api/app/adapters/advisor_llm.py`:
+  - `AdvisorExplanationAdapter` protocol, honest default `RuleGroundedOnlyAdapter` (`NOT_CONFIGURED`), and pluggable `OpenAICompatibleExplanationAdapter` transmitting de-identified facts only with graceful `FALLBACK_UNAVAILABLE` handling.
+- `services/api/app/services/agro_advisor.py`:
+  - Curated 12-article multilingual offline knowledge base (`KNOWLEDGE_ARTICLES`, `geobal-kb-2026.12-draft`) across Maize, Rice, Sorghum, and cross-crop topics with complete `en`, `ha`, `yo`, `ig`, and `fr` titles, summaries, and voice scripts (zero chemical dosages, zero banned substances, `DRAFT_PENDING_NARS_VALIDATION`).
+  - Deterministic `normalize_advisor_locale()`, `search_knowledge_base()`, and `build_offline_knowledge_pack()` with canonical JSON `content_sha256`.
+  - Two-stage safety guardrails (`inspect_user_prompt_safety()`, `validate_advisory_output_safety()`) extending Phase 6 PlantHealth banned-chemical checks with Rotterdam/Stockholm POPs, unsafe mixing/PPE/container reuse detection, chemical dosage refusal, and unconfirmed diagnosis blocking.
+  - 5-layer hybrid pipeline (`generate_advisory_turn()`, `generate_contextual_recommendations()`) integrating persisted multi-engine context (excluding cloud-masked satellite scenes) and strictly post-filtering optional LLM output (`FALLBACK_SAFETY_BLOCKED` on violation).
+- `services/api/app/api/schemas_advisor.py` and `services/api/app/api/advisor.py` (`/api/v1/advisor`: `GET /knowledge-base`, `GET /knowledge-base/offline-pack` with `ETag`, `POST`/`GET /sessions`, `GET /sessions/{id}`, `POST /sessions/{id}/messages` with `VOICE_TRANSCRIPT` & `Idempotency-Key` replay, `POST /sessions/{id}/escalate` creating `ADVISORY_ESCALATION` alerts & expert notifications, `POST /recommendations/contextual`) registered in `services/api/app/main.py` with injectable `advisor_explanation_adapter`.
+- Phase 11 unit, red-team, and API test suites (`services/api/tests/test_agro_advisor_service.py`, `services/api/tests/test_agro_advisor_api.py`) bringing total backend tests to 71.
+- `docs/phases/PHASE_11_CLOSURE_REPORT.md`.
+
+#### Changed
+- Updated `ApiMetaResponse.phase` to `"Phase 11 — AgroAdvisor"`, `README.md`, and `docs/product/ROADMAP.md`.
+
 ### Phase 10 — CropGrowth Phenology Timelines, Harvest Records & Anomaly Detection (2026-12-22)
 
 #### Added
