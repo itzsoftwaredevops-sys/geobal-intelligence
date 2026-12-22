@@ -101,8 +101,7 @@ def sanitize_uploaded_image(raw: bytes, *, max_bytes: int) -> SanitizedImage:
             # Copy pure pixel buffer into a brand-new Image to strip EXIF, GPS, XMP, and polyglots.
             target_mode = "RGBA" if (img_format == "PNG" and img.mode in {"RGBA", "LA"}) else "RGB"
             converted = img.convert(target_mode)
-            clean = Image.new(target_mode, converted.size)
-            clean.putdata(list(converted.getdata()))
+            clean = Image.frombytes(target_mode, converted.size, converted.tobytes())
 
             out = io.BytesIO()
             if img_format == "JPEG":

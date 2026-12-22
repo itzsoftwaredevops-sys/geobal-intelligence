@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 14 — Production Hardening, Observability, Backup Drills & Security Audit (2026-12-23)
+
+#### Added
+- `services/api/app/core/observability.py`: thread-safe Prometheus `MetricsRegistry` (`GET /metrics` with constant-time `X-Metrics-Token` auth & UUID cardinality collapsing) and honest `get_telemetry_status()` for Sentry/OpenTelemetry.
+- `infrastructure/monitoring/prometheus.yml` and `infrastructure/monitoring/alert_rules.yml` (`High5xxErrorRate`, `HighApiP95Latency`, `ReadinessCheckFailed`, `AuthRateLimitSpike`).
+- `infrastructure/database/backup.sh` and `restore.sh` (compressed `pg_dump`, SHA-256 verification, mandatory `--confirm-restore` safety gate).
+- `services/api/app/services/backup_drill.py` (online SQLite snapshot, SHA-256 manifest, 40-table parity verification, tampered-backup rejection).
+- `scripts/security_audit.py` (automated OWASP static scanner wired into `.github/workflows/ci.yml`) and `scripts/load_test.py` (reproducible `--in-process` / `--base-url` benchmark harness).
+- Phase 14 tests (`services/api/tests/test_production_hardening.py` and `packages/ui/src/__tests__/a11yAudit.test.tsx`).
+- `docs/operations/OPERATIONAL_RUNBOOK.md`, `docs/security/PHASE_14_SECURITY_AUDIT.md`, and `docs/phases/PHASE_14_CLOSURE_REPORT.md`.
+
+#### Changed
+- Atomic Lua `INCR`+`EXPIRE` rate limiting in `RedisCacheAdapter.incr_with_ttl` and thread-safe TTL locking in `InMemoryCacheAdapter.incr_with_ttl` (`services/api/app/adapters/cache.py`, `core/security.py`).
+- Added CSP (`default-src 'none'; frame-ancestors 'none'`), `Cache-Control: no-store` on `/api/v1/auth/`, and `Strict-Transport-Security` (staging/production) in `services/api/app/main.py`; hardened `infrastructure/docker/nginx.conf` with `limit_req_zone` and external `/metrics` `403` block.
+- Eliminated 39 of 40 pytest warnings (`alembic.ini` `path_separator = os`, `media.py` `Image.frombytes`, `main.py` `HTTP_422_UNPROCESSABLE_CONTENT`).
+- Updated `ApiMetaResponse.phase` to `"Phase 14 — Production Hardening"`, `README.md`, and `docs/product/ROADMAP.md`.
+
 ### Phase 13 — Offline & Mobile Farmer PWA (2026-12-22)
 
 #### Added

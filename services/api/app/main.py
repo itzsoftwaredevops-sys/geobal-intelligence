@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -67,6 +68,7 @@ from app.api.reports import router as reports_router
 from app.api.users import router as users_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, request_id_ctx
+from app.core.observability import MetricsRegistry
 from app.core.schemas import ErrorBody, ErrorDetail, ErrorResponse
 from app.db.session import create_db_engine
 
@@ -245,6 +247,7 @@ def create_app(
     app.state.weather_providers = active_weather_providers
     app.state.satellite_providers = active_satellite_providers
     app.state.advisor_explanation_adapter = active_advisor_adapter
+    app.state.metrics = MetricsRegistry()
 
     app.add_middleware(
         CORSMiddleware,
@@ -269,7 +272,21 @@ def create_app(
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
             response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
-            elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+            if not request.url.path.startswith(("/api/v1/docs", "/api/v1/redoc")):
+                response.headers["Content-Security-Policy"] = (
+                    "default-src 'none'; frame-ancestors 'none'"
+                )
+            if request.url.path.startswith("/api/v1/auth/"):
+                response.headers["Cache-Control"] = "no-store"
+            if cfg.is_production_like:
+                response.headers["Strict-Transport-Security"] = (
+                    "max-age=31536000; includeSubDomains"
+                )
+            elapsed_s = time.perf_counter() - start
+            elapsed_ms = round(elapsed_s * 1000, 2)
+            app.state.metrics.record_request(
+                request.method, request.url.path, response.status_code, elapsed_s
+            )
             logger.info(
                 "http_request",
                 extra={
@@ -313,7 +330,7 @@ def create_app(
             for err in exc.errors()
         ]
         return _build_error_response(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             code="VALIDATION_ERROR",
             message="Request validation failed.",
             details=details,
@@ -326,6 +343,27 @@ def create_app(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             code="INTERNAL_SERVER_ERROR",
             message="An unexpected internal error occurred.",
+        )
+
+    @app.get("/metrics", include_in_schema=False)
+    def prometheus_metrics(request: Request) -> Response:
+        if not cfg.metrics_enabled:
+            return _build_error_response(
+                status_code=status.HTTP_404_NOT_FOUND,
+                code="RESOURCE_NOT_FOUND",
+                message="Metrics endpoint is disabled.",
+            )
+        if cfg.metrics_token:
+            supplied = request.headers.get("X-Metrics-Token", "")
+            if not hmac.compare_digest(supplied, cfg.metrics_token):
+                return _build_error_response(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    code="UNAUTHORIZED",
+                    message="Valid X-Metrics-Token header required.",
+                )
+        return Response(
+            content=app.state.metrics.render_prometheus_text(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
         )
 
     app.include_router(health_router)

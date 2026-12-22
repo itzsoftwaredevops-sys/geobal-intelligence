@@ -166,6 +166,12 @@ class Settings(BaseSettings):
             raise ValueError("REPORT_PRESIGN_TTL_SECONDS must be between 60 and 900")
         return value
 
+    # Observability & production hardening (Phase 14)
+    sentry_dsn: str = ""
+    otel_exporter_otlp_endpoint: str = ""
+    metrics_enabled: bool = True
+    metrics_token: str = ""
+
     @field_validator("access_token_ttl_minutes")
     @classmethod
     def _validate_access_ttl(cls, value: int) -> int:

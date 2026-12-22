@@ -151,14 +151,12 @@ def enforce_rate_limit(
     max_attempts: int,
     window_seconds: int,
 ) -> None:
-    """Fixed-window counter rate limiter backed by CacheBackend (Redis or in-memory)."""
+    """Atomic fixed-window counter rate limiter backed by CacheBackend (Redis Lua or locked)."""
     key = f"rl:{bucket_key}"
-    raw = cache.get(key)
-    count = int(raw) if raw is not None and raw.isdigit() else 0
-    if count >= max_attempts:
+    count = cache.incr_with_ttl(key, window_seconds)
+    if count > max_attempts:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many requests. Please wait before trying again.",
             headers={"Retry-After": str(window_seconds)},
         )
-    cache.set(key, str(count + 1), ttl_seconds=window_seconds)

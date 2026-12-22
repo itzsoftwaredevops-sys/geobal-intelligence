@@ -1,0 +1,40 @@
+groups:
+  - name: geobal_api_slo
+    rules:
+      - alert: High5xxErrorRate
+        expr: |
+          (sum(rate(geobal_http_errors_total[5m])) / clamp_min(sum(rate(geobal_http_requests_total[5m])), 0.001)) > 0.02
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GEOBAL API 5xx error rate exceeds 2%"
+          description: "Investigate API logs and dependency readiness immediately."
+
+      - alert: HighApiP95Latency
+        expr: |
+          histogram_quantile(0.95, sum(rate(geobal_http_request_duration_seconds_bucket[5m])) by (le)) > 1.0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GEOBAL API p95 latency exceeds 1s"
+          description: "Check DB indexes, Redis latency, and upstream weather/satellite timeouts."
+
+      - alert: ReadinessCheckFailed
+        expr: increase(geobal_http_requests_total{path="/health/ready",status="503"}[5m]) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GEOBAL API /health/ready returned 503"
+          description: "One or more core dependencies (PostgreSQL, Redis, S3) are unavailable."
+
+      - alert: AuthRateLimitSpike
+        expr: increase(geobal_rate_limit_blocks_total[5m]) > 25
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated HTTP 429 rate-limit blocks"
+          description: "Possible credential stuffing or misbehaving client retry loop."
