@@ -53,9 +53,9 @@ class RedisTaskQueue:
 
     def dequeue(self, timeout_seconds: int = 1) -> BackgroundJob | None:
         result = self._client.brpop([self.queue_name], timeout=timeout_seconds)
-        if result is None:
+        if not isinstance(result, (list, tuple)) or len(result) < 2:
             return None
-        _, raw = result
+        raw = result[1]
         return BackgroundJob.model_validate_json(str(raw))
 
     def send_to_dlq(self, job: BackgroundJob, error: str) -> None:

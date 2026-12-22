@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from app.adapters.queue import BackgroundJob, InMemoryTaskQueue
+from app.adapters.queue import BackgroundJob, InMemoryTaskQueue, RedisTaskQueue
 from app.adapters.storage import (
     LocalFilesystemStorageAdapter,
     S3ObjectStorageAdapter,
@@ -79,3 +79,35 @@ def test_worker_processes_retries_and_dlq() -> None:
     queue.enqueue(BackgroundJob(task_name="task.unknown"))
     runner.process_one()
     assert len(queue.dlq) == 2
+
+
+def test_redis_task_queue_dequeue_handles_none_tuple_and_list() -> None:
+    job = BackgroundJob(task_name="task.sample", payload={"field": "a"})
+    payload = job.model_dump_json()
+
+    class _StubRedis:
+        def __init__(self, responses: list[Any]) -> None:
+            self._responses = list(responses)
+
+        def brpop(self, _keys: list[str], timeout: int = 1) -> Any:
+            _ = timeout
+            return self._responses.pop(0)
+
+    q = RedisTaskQueue.__new__(RedisTaskQueue)
+    q.queue_name = "geobal:jobs"
+    q.dlq_name = "geobal:dlq"
+    q._client = _StubRedis(  # type: ignore[assignment]
+        [
+            None,
+            ("geobal:jobs", payload),
+            ["geobal:jobs", payload],
+            ("geobal:jobs",),
+        ]
+    )
+
+    assert q.dequeue() is None
+    from_tuple = q.dequeue()
+    assert from_tuple is not None and from_tuple.id == job.id
+    from_list = q.dequeue()
+    assert from_list is not None and from_list.id == job.id
+    assert q.dequeue() is None
