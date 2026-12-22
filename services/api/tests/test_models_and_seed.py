@@ -12,10 +12,18 @@ from sqlalchemy.orm import Session
 
 def test_seed_reference_data_is_idempotent(db_session: Session) -> None:
     first = seed_reference_data(db_session)
-    assert first == {"roles_added": 8, "crops_added": 3}
+    assert first["roles_added"] == 8
+    assert first["crops_added"] == 3
+    assert first["permissions_added"] > 10
+    assert first["role_permissions_added"] > 20
 
     second = seed_reference_data(db_session)
-    assert second == {"roles_added": 0, "crops_added": 0}
+    assert second == {
+        "roles_added": 0,
+        "crops_added": 0,
+        "permissions_added": 0,
+        "role_permissions_added": 0,
+    }
 
     role_count = db_session.scalar(sa.select(sa.func.count()).select_from(Role))
     crop_count = db_session.scalar(sa.select(sa.func.count()).select_from(Crop))

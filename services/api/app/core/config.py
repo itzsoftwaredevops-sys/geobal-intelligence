@@ -54,6 +54,36 @@ class Settings(BaseSettings):
     )
     max_upload_bytes: int = 10 * 1024 * 1024
 
+    # Authentication, sessions, MFA, and rate limiting (Phase 3)
+    access_token_ttl_minutes: int = 15
+    refresh_token_ttl_days: int = 14
+    password_reset_ttl_minutes: int = 30
+    auth_rate_limit_max_attempts: int = 10
+    auth_rate_limit_window_seconds: int = 300
+    jwt_issuer: str = "geobal-api"
+    jwt_audience: str = "geobal-clients"
+    cookie_secure: bool | None = None
+
+    @field_validator("access_token_ttl_minutes")
+    @classmethod
+    def _validate_access_ttl(cls, value: int) -> int:
+        if value < 5 or value > 60:
+            raise ValueError("ACCESS_TOKEN_TTL_MINUTES must be between 5 and 60")
+        return value
+
+    @field_validator("refresh_token_ttl_days")
+    @classmethod
+    def _validate_refresh_ttl(cls, value: int) -> int:
+        if value < 1 or value > 90:
+            raise ValueError("REFRESH_TOKEN_TTL_DAYS must be between 1 and 90")
+        return value
+
+    @property
+    def effective_cookie_secure(self) -> bool:
+        if self.cookie_secure is not None:
+            return self.cookie_secure
+        return self.is_production_like
+
     @field_validator("log_level")
     @classmethod
     def _normalize_log_level(cls, value: str) -> str:

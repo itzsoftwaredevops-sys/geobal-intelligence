@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 3 — Identity, Authentication, RBAC, MFA & Organizations (2026-12-22)
+
+#### Added
+- Phase 3 auth dependencies in `services/api`: `argon2-cffi`, `PyJWT`, `pyotp`, `cryptography`, `email-validator`.
+- `services/api/app/core/security.py`: Argon2id hashing + timing-parity dummy verification, password policy, JWT access tokens, opaque rotating refresh/reset tokens, HMAC IP hashing, Fernet-encrypted TOTP MFA secrets, and cache-backed rate limiter (`429 Retry-After`).
+- `services/api/app/services/audit.py`: append-only `audit_logs` helper with defensive sensitive-field redaction.
+- `services/api/app/core/rbac.py`: backend RBAC, privileged-role MFA gating (`ORGANIZATION_ADMIN`, `COUNTRY_ADMIN`, `GLOBAL_ADMIN`), privilege-escalation prevention, and strict `404` cross-tenant IDOR protection.
+- Expanded `seed_reference_data()` in `app/db/seed.py` to idempotently seed 17 canonical permissions and `role_permissions` mappings for all 8 RBAC roles.
+- FastAPI routers & Pydantic schemas:
+  - `/api/v1/auth` (`register`, `login`, `refresh` with reuse-attack revocation, `logout`, non-enumerating `password-reset` + `confirm`, `mfa/setup`, `mfa/verify`).
+  - `/api/v1/users` (`me` GET/PATCH, `me/export`, `me` DELETE PII erasure, org-scoped `/{user_id}`).
+  - `/api/v1/organizations` (create, list, get/update, memberships list/invite/update, `audit-logs`, `data-access-grants` create/list/revoke).
+- Phase 3 test suites (`test_auth.py`, `test_users_privacy.py`, `test_rbac_and_idor.py`) bringing total backend suite to 26 tests.
+- `docs/phases/PHASE_3_CLOSURE_REPORT.md`.
+
+#### Fixed
+- Preserved `HTTPException.headers` (e.g., `Retry-After` on `429`) inside `_build_error_response()` in `services/api/app/main.py` — caught by `test_login_rate_limiting_returns_429`.
+
+#### Changed
+- Updated `README.md`, `docs/product/ROADMAP.md`, and `/api/v1/meta` phase label.
+
 ### Phase 2 — Backend Core & Infrastructure (2026-12-22)
 
 #### Added

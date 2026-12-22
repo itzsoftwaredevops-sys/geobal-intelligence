@@ -25,8 +25,11 @@ from app.adapters.storage import (
     ObjectStorageBackend,
     S3ObjectStorageAdapter,
 )
+from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.meta import router as meta_router
+from app.api.organizations import router as organizations_router
+from app.api.users import router as users_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, request_id_ctx
 from app.core.schemas import ErrorBody, ErrorDetail, ErrorResponse
@@ -40,6 +43,7 @@ def _build_error_response(
     code: str,
     message: str,
     details: list[ErrorDetail | dict[str, Any]] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     body = ErrorResponse(
         error=ErrorBody(
@@ -50,7 +54,11 @@ def _build_error_response(
             timestamp=datetime.now(UTC),
         )
     )
-    return JSONResponse(status_code=status_code, content=body.model_dump(mode="json"))
+    return JSONResponse(
+        status_code=status_code,
+        content=body.model_dump(mode="json"),
+        headers=headers,
+    )
 
 
 def create_app(
@@ -179,6 +187,7 @@ def create_app(
             status_code=exc.status_code,
             code=code_map.get(exc.status_code, f"HTTP_{exc.status_code}"),
             message=str(exc.detail),
+            headers=dict(exc.headers) if exc.headers else None,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -207,6 +216,9 @@ def create_app(
 
     app.include_router(health_router)
     app.include_router(meta_router)
+    app.include_router(auth_router)
+    app.include_router(users_router)
+    app.include_router(organizations_router)
     return app
 
 

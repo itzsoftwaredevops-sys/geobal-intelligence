@@ -6,7 +6,16 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.core.schemas import UserRole
-from app.db.models import Crop, Farm, Field, Organization, Role, User
+from app.db.models import (
+    Crop,
+    Farm,
+    Field,
+    Organization,
+    Permission,
+    Role,
+    RolePermission,
+    User,
+)
 
 ROLE_DESCRIPTIONS: dict[UserRole, str] = {
     UserRole.FARMER: "Smallholder or commercial grower managing own farms and observations.",
@@ -17,6 +26,92 @@ ROLE_DESCRIPTIONS: dict[UserRole, str] = {
     UserRole.ORGANIZATION_ADMIN: "Administers a single organization tenant.",
     UserRole.COUNTRY_ADMIN: "Monitors anonymized country-level food-security indicators.",
     UserRole.GLOBAL_ADMIN: "Global platform administrator with mandatory MFA.",
+}
+
+PERMISSION_CATALOG: list[tuple[str, str, str]] = [
+    ("users:read_self", "users", "Read own user profile and memberships"),
+    ("users:write_self", "users", "Update own profile and privacy preferences"),
+    ("users:read_org", "users", "Read user profiles within own organization"),
+    ("orgs:create", "organizations", "Create an organization"),
+    ("orgs:read", "organizations", "Read organization metadata"),
+    ("orgs:write", "organizations", "Update organization settings"),
+    ("memberships:read", "organizations", "List organization memberships"),
+    ("memberships:write", "organizations", "Invite or modify organization memberships"),
+    ("audit_logs:read", "operations", "Read organization audit logs"),
+    ("data_access_grants:read", "operations", "List cross-org data access grants"),
+    ("data_access_grants:write", "operations", "Create or revoke cross-org data access grants"),
+    ("farms:read", "agriculture", "Read farms and fields"),
+    ("farms:write", "agriculture", "Create or update farms and fields"),
+    ("observations:write", "observations", "Submit field observations and photos"),
+    ("expert_reviews:write", "observations", "Submit expert diagnosis verification"),
+    ("ml:read", "ml", "Read ML registry and evaluation runs"),
+    ("ml:promote", "ml", "Promote validated ML models (MFA required)"),
+]
+
+ROLE_PERMISSION_MAP: dict[UserRole, list[str]] = {
+    UserRole.FARMER: [
+        "users:read_self",
+        "users:write_self",
+        "orgs:read",
+        "farms:read",
+        "farms:write",
+        "observations:write",
+    ],
+    UserRole.FARM_MANAGER: [
+        "users:read_self",
+        "users:write_self",
+        "orgs:read",
+        "farms:read",
+        "farms:write",
+        "observations:write",
+    ],
+    UserRole.EXTENSION_OFFICER: [
+        "users:read_self",
+        "users:write_self",
+        "users:read_org",
+        "orgs:read",
+        "memberships:read",
+        "farms:read",
+        "observations:write",
+    ],
+    UserRole.AGRONOMIST: [
+        "users:read_self",
+        "users:write_self",
+        "users:read_org",
+        "orgs:read",
+        "memberships:read",
+        "farms:read",
+        "expert_reviews:write",
+    ],
+    UserRole.RESEARCHER: [
+        "users:read_self",
+        "users:write_self",
+        "orgs:read",
+        "ml:read",
+    ],
+    UserRole.ORGANIZATION_ADMIN: [
+        "users:read_self",
+        "users:write_self",
+        "users:read_org",
+        "orgs:create",
+        "orgs:read",
+        "orgs:write",
+        "memberships:read",
+        "memberships:write",
+        "audit_logs:read",
+        "data_access_grants:read",
+        "data_access_grants:write",
+        "farms:read",
+        "farms:write",
+    ],
+    UserRole.COUNTRY_ADMIN: [
+        "users:read_self",
+        "users:write_self",
+        "orgs:read",
+        "audit_logs:read",
+        "data_access_grants:read",
+    ],
+    UserRole.GLOBAL_ADMIN: [code for code, _, _ in PERMISSION_CATALOG],
 }
 
 INITIAL_CROPS: list[dict[str, object]] = [
@@ -60,13 +155,43 @@ INITIAL_CROPS: list[dict[str, object]] = [
 
 
 def seed_reference_data(session: Session) -> dict[str, int]:
-    """Idempotently seed canonical RBAC roles (8) and initial crops (3)."""
+    """Idempotently seed canonical RBAC roles (8), permissions, mappings, and crops (3)."""
     roles_added = 0
+    role_by_enum: dict[UserRole, Role] = {}
     for role_enum, description in ROLE_DESCRIPTIONS.items():
-        exists = session.scalar(sa.select(Role).where(Role.name == role_enum.value))
-        if exists is None:
-            session.add(Role(name=role_enum.value, description=description))
+        role_row = session.scalar(sa.select(Role).where(Role.name == role_enum.value))
+        if role_row is None:
+            role_row = Role(name=role_enum.value, description=description)
+            session.add(role_row)
+            session.flush()
             roles_added += 1
+        role_by_enum[role_enum] = role_row
+
+    permissions_added = 0
+    perm_by_code: dict[str, Permission] = {}
+    for code, domain, desc in PERMISSION_CATALOG:
+        perm_row = session.scalar(sa.select(Permission).where(Permission.code == code))
+        if perm_row is None:
+            perm_row = Permission(code=code, domain=domain, description=desc)
+            session.add(perm_row)
+            session.flush()
+            permissions_added += 1
+        perm_by_code[code] = perm_row
+
+    mappings_added = 0
+    for role_enum, codes in ROLE_PERMISSION_MAP.items():
+        role_row = role_by_enum[role_enum]
+        for code in codes:
+            perm_row = perm_by_code[code]
+            existing_map = session.scalar(
+                sa.select(RolePermission).where(
+                    RolePermission.role_id == role_row.id,
+                    RolePermission.permission_id == perm_row.id,
+                )
+            )
+            if existing_map is None:
+                session.add(RolePermission(role_id=role_row.id, permission_id=perm_row.id))
+                mappings_added += 1
 
     crops_added = 0
     for crop_data in INITIAL_CROPS:
@@ -85,7 +210,12 @@ def seed_reference_data(session: Session) -> dict[str, int]:
             crops_added += 1
 
     session.commit()
-    return {"roles_added": roles_added, "crops_added": crops_added}
+    return {
+        "roles_added": roles_added,
+        "crops_added": crops_added,
+        "permissions_added": permissions_added,
+        "role_permissions_added": mappings_added,
+    }
 
 
 def seed_demo_data(session: Session, env: str) -> dict[str, int]:
