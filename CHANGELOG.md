@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 1 — Design System, Localization & Application UX Shells (2026-12-22)
+
+#### Added
+- Monorepo frontend workspace (`pnpm-workspace.yaml`, `package.json`, `tsconfig.base.json`, `eslint.config.mjs`, `vitest.config.ts`, `vitest.setup.ts`, `pnpm-lock.yaml`).
+- `packages/shared-types` (`@geobal/shared-types`): strict domain types for roles, locales, crops (`maize`, `rice`, `sorghum`), `CropVisionStatus`, `DiagnosisStatus`, `ProvenanceClass`, `SyncStatus`, and UI preview contracts.
+- `packages/design-system` (`@geobal/design-system`): brand palette, light/dark semantic CSS/TS tokens adjusted for WCAG 2.1 AA (≥ 4.5:1), Tailwind preset, exact contrast ratio utility, and automated AA contrast test suite.
+- `packages/localization` (`@geobal/localization`): complete keyed dictionaries for English (`en`), Hausa (`ha`), Yorùbá (`yo`), Igbo (`ig`), and French (`fr`), React `LocaleProvider` with `localStorage` persistence, template interpolation, and automated key-parity tests.
+- `packages/ui` (`@geobal/ui`): accessible component library (`GeobalLogo`, `ThemeProvider`, `ThemeToggle`, `LanguageSwitcher`, `Button`, `Card`, `Badge`, `Input`, `Select`, `Tabs`, `Modal`, `Table`, `MetricCard`, `LoadingSkeleton`, `EmptyState`, `ErrorState`, `OfflineStaleBanner`, `AiStatusBanner`, `SimulatedDataBanner`, `NdviDisclaimer`, `AppShell`, `MobileTabShell`, `NdviTrendChart`, `SeverityBarChart`, `ConfusionMatrixView`) and Vitest + Testing Library unit tests.
+- Four Next.js 15 / React 19 application shells (no premature backend/ML directories created):
+  - `apps/farmer-web` (port 3001): mobile-first PWA shell (`/`, `/farms`, `/scan`, `/advisor`, `/more`, `manifest.json`).
+  - `apps/operations-dashboard` (port 3002): cooperative & agronomist workspace (`/`, `/surveillance` split-pane Expert Verification Workbench, `/farms`, `/monitoring`, `/reports`).
+  - `apps/institutional-console` (port 3003): GEOBAL COMMAND executive console shell with k ≥ 10 farm aggregation indicator, provenance filter, and interactive regional SVG grid shell.
+  - `apps/research-workspace` (port 3004): ML workspace (`/`, `/datasets`, `/evaluation`) displaying honest `NOT_TRAINED` model baseline, `0 B` downloaded datasets, and empty confusion matrix state.
+- `docs/phases/PHASE_1_CLOSURE_REPORT.md`.
+
+#### Changed
+- Updated `docs/product/UX_SPECIFICATION.md` with WCAG 2.1 AA-verified semantic token adjustments.
+- Updated `docs/product/ROADMAP.md` and `README.md` to reflect Phase 1 status, structure, and commands.
+
+#### Security / Follow-up
+- Static scan across 77 source files found 0 `dangerouslySetInnerHTML`, 0 `eval(`, 0 explicit `any`, and 0 hardcoded secrets.
+- `pnpm audit --prod` flagged 4 transitive advisories in `next > postcss` (2 high, 2 moderate; patched in `postcss >= 8.5.23`); tracked as `SEC-P1-01` for override pinning.
+
 ### Phase 0 — Product Foundation & Architecture Specification (2026-12-22)
 
 #### Added

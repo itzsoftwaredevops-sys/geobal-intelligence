@@ -1,0 +1,94 @@
+:root,
+[data-theme="light"] {
+  --color-forest-950: #10291F;
+  --color-primary-700: #1E6B45;
+  --color-harvest-500: #45A56B;
+  --color-gold-500: #D6A84B;
+  --color-canvas-warm: #F7F8F3;
+  --color-surface-white: #FFFFFF;
+  --color-ink-900: #18251D;
+  --color-ink-500: #69766D;
+
+  --bg-canvas: #F7F8F3;
+  --bg-surface: #FFFFFF;
+  --bg-surface-elevated: #FFFFFF;
+  --bg-subtle: #EDF0E8;
+  --border-subtle: #D5DCD3;
+  --text-primary: #18251D;
+  --text-secondary: #56635A;
+  --brand-primary: #1E6B45;
+  --brand-primary-fg: #FFFFFF;
+  --brand-accent: #D6A84B;
+  --brand-accent-fg: #10291F;
+  --status-healthy: #1E6B45;
+  --status-warning: #8A5E0B;
+  --status-danger: #B43C2E;
+  --status-info: #1F5B70;
+  --status-simulated: #5F4391;
+  --sidebar-bg: #10291F;
+  --sidebar-text: #F2F5F1;
+  --sidebar-muted: #A7B8AC;
+  --sidebar-border: #234737;
+
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Manrope', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+}
+
+.dark,
+[data-theme="dark"] {
+  --bg-canvas: #0B1510;
+  --bg-surface: #10291F;
+  --bg-surface-elevated: #163629;
+  --bg-subtle: #132E22;
+  --border-subtle: #254B3A;
+  --text-primary: #F2F5F1;
+  --text-secondary: #A7B8AC;
+  --brand-primary: #45A56B;
+  --brand-primary-fg: #0B1510;
+  --brand-accent: #E2B963;
+  --brand-accent-fg: #10291F;
+  --status-healthy: #5CC483;
+  --status-warning: #E2B963;
+  --status-danger: #F08A7D;
+  --status-info: #7CC0DB;
+  --status-simulated: #C7B2EB;
+  --sidebar-bg: #08100C;
+  --sidebar-text: #F2F5F1;
+  --sidebar-muted: #9EB2A4;
+  --sidebar-border: #1E3D2F;
+}
+
+html {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  margin: 0;
+  min-height: 100vh;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}

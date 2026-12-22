@@ -1,0 +1,66 @@
+"use client";
+
+import React from "react";
+import { useTranslation } from "@geobal/localization";
+import {
+  Badge,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeaderCell
+} from "@geobal/ui";
+import { ResearchShell } from "@/components/ResearchShell";
+import { DATASET_CANDIDATES } from "@/lib/registryData";
+
+export default function ResearchDatasetsPage() {
+  const { t } = useTranslation();
+
+  return (
+    <ResearchShell pageTitle={t.nav.datasets}>
+      <div className="flex flex-col gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>Anti-Leakage Split Policy</CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm text-ink-secondary">
+            Random image-level splits are strictly prohibited. All dataset versions must group splits by farm, plot, plant, collection session, or geographic region, preserving an immutable independent external test set.
+          </CardContent>
+        </Card>
+
+        <TableContainer>
+          <TableHead>
+            <tr>
+              <TableHeaderCell>Dataset</TableHeaderCell>
+              <TableHeaderCell>Crops</TableHeaderCell>
+              <TableHeaderCell>Capture Type</TableHeaderCell>
+              <TableHeaderCell>License Gate</TableHeaderCell>
+              <TableHeaderCell>Downloaded</TableHeaderCell>
+              <TableHeaderCell>Bias / Domain Shift Notes</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <TableBody>
+            {DATASET_CANDIDATES.map((ds) => (
+              <tr key={ds.id}>
+                <TableCell className="font-semibold">{ds.name}</TableCell>
+                <TableCell>{ds.cropsCovered}</TableCell>
+                <TableCell>{ds.captureType}</TableCell>
+                <TableCell>
+                  <Badge variant={ds.licenseStatus === "VERIFIED_APPROVED" ? "healthy" : "warning"}>
+                    {ds.licenseStatus}
+                  </Badge>
+                </TableCell>
+                <TableCell className="tabular-nums">{ds.downloadedBytes} B</TableCell>
+                <TableCell className="max-w-xs text-xs text-ink-secondary">{ds.domainShiftNotes}</TableCell>
+              </tr>
+            ))}
+          </TableBody>
+        </TableContainer>
+      </div>
+    </ResearchShell>
+  );
+}

@@ -43,18 +43,21 @@ Key anti-patterns explicitly banned:
 | `--bg-canvas` | `#F7F8F3` | `#0B1510` | Application backdrop |
 | `--bg-surface` | `#FFFFFF` | `#10291F` | Cards, panels, drawers |
 | `--bg-surface-elevated` | `#FFFFFF` | `#163629` | Modals, popovers, dropdowns |
-| `--border-subtle` | `#DCE1DA` | `#234737` | Structural dividers & card outlines |
+| `--bg-subtle` | `#EDF0E8` | `#132E22` | Subtle badge/pill and secondary panel surface |
+| `--border-subtle` | `#D5DCD3` | `#254B3A` | Structural dividers & card outlines |
 | `--text-primary` | `#18251D` | `#F2F5F1` | Headings & primary body |
-| `--text-secondary` | `#69766D` | `#A5B5AA` | Metadata & captions (check AA contrast on all surfaces) |
+| `--text-secondary` | `#56635A` | `#A7B8AC` | Metadata & captions (WCAG AA ≥ 4.5:1 verified) |
 | `--brand-primary` | `#1E6B45` | `#45A56B` | Primary CTAs & active indicators |
+| `--brand-primary-fg` | `#FFFFFF` | `#0B1510` | Foreground on primary CTAs |
 | `--brand-accent` | `#D6A84B` | `#E2B963` | Harvest highlight & attention accent |
-| `--status-healthy` | `#1E6B45` | `#45A56B` | Healthy crop / synced / verified |
-| `--status-warning` | `#B07D1E` | `#E2B963` | Uncertain AI / moderate risk / stale offline cache |
-| `--status-danger` | `#B43C2E` | `#E06B5C` | High pest/disease alert / validation error / failed sync |
-| `--status-info` | `#24637A` | `#5FA8C4` | Satellite metadata / informational callouts |
-| `--status-simulated` | `#6B4E9B` | `#B49CE0` | Persistent badge for `is_simulated = true` demo records |
+| `--brand-accent-fg` | `#10291F` | `#10291F` | Foreground on accent surfaces |
+| `--status-healthy` | `#1E6B45` | `#5CC483` | Healthy crop / synced / verified |
+| `--status-warning` | `#8A5E0B` | `#E2B963` | Uncertain AI / moderate risk / stale offline cache |
+| `--status-danger` | `#B43C2E` | `#F08A7D` | High pest/disease alert / validation error / failed sync |
+| `--status-info` | `#1F5B70` | `#7CC0DB` | Satellite metadata / informational callouts |
+| `--status-simulated` | `#5F4391` | `#C7B2EB` | Persistent badge for `is_simulated = true` demo records |
 
-> **Contrast Gate (Phase 1):** Every foreground/background token pair must be verified against WCAG 2.1 AA (≥ 4.5:1 for normal text, ≥ 3:1 for large text and UI components). Notably, `--color-ink-500` (`#69766D`) on `#F7F8F3` vs `#FFFFFF` and white text on `#45A56B` / `#D6A84B` must be adjusted if automated checks fall below 4.5:1.
+> **Contrast Gate (Verified Phase 1):** Raw brand tokens (`#10291F`, `#1E6B45`, `#45A56B`, `#D6A84B`, `#F7F8F3`, `#FFFFFF`, `#18251D`, `#69766D`) are preserved in `packages/design-system/src/tokens.ts`. Semantic text/status tokens were refined for WCAG 2.1 AA (≥ 4.5:1 across `bg-canvas`, `bg-surface`, `bg-surface-elevated`, and `bg-subtle`) and automatically verified in both light and dark modes by `packages/design-system/src/__tests__/contrast.test.ts`.
 
 ---
 

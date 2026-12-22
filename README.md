@@ -13,7 +13,8 @@ GEOBAL INTELLIGENCE is a globally deployable, research-backed Agricultural Intel
 | Phase | Name | Status | Notes |
 | --- | --- | --- | --- |
 | **Phase 0** | Product Foundation & Architecture Specification | **COMPLETE** | Governance files, PRD, SRS, UX, Roadmap, System/DB/API/Geospatial/Infra Architecture, ML/Dataset/Evaluation, Security/Privacy/Risk, Release Policy, and Closure Report. |
-| **Phase 1–15** | Application, Infrastructure, AI, Geospatial, Offline, Hardening & Pilot | **PLANNED** | No application code, trained models, or downloaded datasets exist yet. See [Development Roadmap](docs/product/ROADMAP.md). |
+| **Phase 1** | Design System, Localization & Application UX Shells | **CONDITIONALLY VERIFIED** | Shared packages (`shared-types`, `design-system`, `localization`, `ui`) and all 4 Next.js 15 app shells built and verified via typecheck, lint, tests, build, and HTTP SSR smoke checks. Manual browser viewport inspection (`360×740`, `1280×720`) and `SEC-P1-01` (`next>postcss` override) remain open. See [Phase 1 Closure Report](docs/phases/PHASE_1_CLOSURE_REPORT.md). |
+| **Phase 2–15** | Backend, Infrastructure, AI, Geospatial, Offline, Hardening & Pilot | **PLANNED** | No backend API, database migrations, trained models, or downloaded datasets exist yet. See [Development Roadmap](docs/product/ROADMAP.md). |
 
 > **Scientific & Data Honesty Notice:** No machine learning models have been trained yet (all CropVision inference contracts default to explicit `NOT_TRAINED` / `MODEL_UNAVAILABLE` states), no external datasets have been downloaded, and no production statistics exist. Any future demonstration environments must visibly label synthetic records with `is_simulated = true`.
 
@@ -67,38 +68,31 @@ GEOBAL INTELLIGENCE is a globally deployable, research-backed Agricultural Intel
 
 ## Repository Structure
 
-Phase 0 deliberately contains only root governance files and architecture documentation — **no empty application directories are created** ahead of their implementation phases.
+Only Phase 0 documentation/governance and Phase 1 frontend packages/apps exist today — **no empty backend, ML, or infrastructure directories are created** ahead of their implementation phases.
 
-### Created in Phase 0
+### Created in Phases 0–1
 
 ```text
 geobal-intelligence/
 ├── .github/
 │   └── PULL_REQUEST_TEMPLATE.md
+├── apps/
+│   ├── farmer-web/               # GEOBAL FARMER PWA shell (port 3001)
+│   ├── institutional-console/    # GEOBAL COMMAND console shell (port 3003)
+│   ├── operations-dashboard/     # GEOBAL OPERATIONS dashboard shell (port 3002)
+│   └── research-workspace/       # GEOBAL RESEARCH ML workspace shell (port 3004)
+├── packages/
+│   ├── design-system/            # Brand tokens, light/dark themes, WCAG AA contrast tests
+│   ├── localization/             # en, ha, yo, ig, fr dictionaries & React LocaleProvider
+│   ├── shared-types/             # Shared strict TypeScript domain contracts
+│   └── ui/                       # Accessible component library, shells, state banners & charts
 ├── docs/
 │   ├── architecture/
-│   │   ├── API_ARCHITECTURE.md
-│   │   ├── DATABASE_ARCHITECTURE.md
-│   │   ├── GEOSPATIAL_ARCHITECTURE.md
-│   │   ├── INFRASTRUCTURE_SPECIFICATION.md
-│   │   └── SYSTEM_ARCHITECTURE.md
 │   ├── phases/
-│   │   └── PHASE_0_CLOSURE_REPORT.md
 │   ├── product/
-│   │   ├── PRD.md
-│   │   ├── ROADMAP.md
-│   │   ├── SRS.md
-│   │   └── UX_SPECIFICATION.md
 │   ├── releases/
-│   │   └── RELEASE_POLICY.md
 │   ├── research/
-│   │   ├── DATASET_DOCUMENTATION.md
-│   │   ├── ML_STRATEGY.md
-│   │   └── MODEL_EVALUATION.md
 │   └── security/
-│       ├── PRIVACY_POLICY_REQUIREMENTS.md
-│       ├── RISK_REGISTER.md
-│       └── SECURITY_ARCHITECTURE.md
 ├── .editorconfig
 ├── .gitattributes
 ├── .gitignore
@@ -106,17 +100,40 @@ geobal-intelligence/
 ├── CONTRIBUTING.md
 ├── LICENSE
 ├── README.md
-└── SECURITY.md
+├── SECURITY.md
+├── eslint.config.mjs
+├── package.json
+├── pnpm-lock.yaml
+├── pnpm-workspace.yaml
+├── tsconfig.base.json
+├── vitest.config.ts
+└── vitest.setup.ts
 ```
 
-### Planned in Phases 1–15
+### Planned in Phases 2–15
 
-- `apps/` (`farmer-web`, `operations-dashboard`, `institutional-console`, `research-workspace`)
 - `services/` (`api`, `cropvision`, `planthealth`, `agroclimate`, `geoagro`, `pestrisk`, `cropgrowth`, `agroadvisor`, `foodsecurity`)
-- `packages/` (`shared-types`, `api-contracts`, `ui`, `design-system`, `localization`)
+- `packages/` (`api-contracts`)
 - `ml/` (`datasets`, `training`, `evaluation`, `inference`, `model-registry`, `experiments`)
 - `infrastructure/` (`docker`, `database`, `deployment`, `monitoring`, `security`)
 - `scripts/` and `tests/`
+
+---
+
+## Frontend Workspace Commands (Phase 1)
+
+```bash
+pnpm install            # Install workspace dependencies
+pnpm typecheck          # Strict TypeScript check across all packages & apps
+pnpm lint               # ESLint 9 + react-hooks + jsx-a11y check
+pnpm test               # Vitest (WCAG contrast, 5-locale parity, UI component tests)
+pnpm build              # Build all 4 Next.js 15 applications
+
+pnpm dev:farmer         # http://localhost:3001
+pnpm dev:operations     # http://localhost:3002
+pnpm dev:command        # http://localhost:3003
+pnpm dev:research       # http://localhost:3004
+```
 
 ---
 
