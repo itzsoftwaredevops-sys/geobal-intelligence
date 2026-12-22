@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useTranslation } from "@geobal/localization";
+import type { CropCode } from "@geobal/shared-types";
 import {
   Badge,
   Button,
@@ -11,15 +12,43 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Input
+  Input,
+  Select
 } from "@geobal/ui";
 import { FarmerShell } from "@/components/FarmerShell";
-import { OFFLINE_KNOWLEDGE_CARDS } from "@/lib/demoData";
+import { useOffline } from "@/components/OfflineProvider";
 
 export default function FarmerAdvisorPage() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
+  const { knowledgePack, queueAdvisorQuestion, refreshKnowledgePack, isEffectivelyOnline } =
+    useOffline();
   const [question, setQuestion] = useState("");
+  const [cropFilter, setCropFilter] = useState<CropCode>("maize");
+  const [searchQuery, setSearchQuery] = useState("");
   const [submittedNotice, setSubmittedNotice] = useState(false);
+
+  const filteredArticles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return knowledgePack.articles.filter((art) => {
+      if (!q) return true;
+      const title = (art.title[locale] ?? art.title.en).toLowerCase();
+      const summary = (art.summary[locale] ?? art.summary.en).toLowerCase();
+      return (
+        title.includes(q) ||
+        summary.includes(q) ||
+        art.category.toLowerCase().includes(q) ||
+        art.applicableCrops.some((c) => c.includes(q))
+      );
+    });
+  }, [knowledgePack.articles, locale, searchQuery]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!question.trim()) return;
+    await queueAdvisorQuestion(question.trim(), cropFilter);
+    setSubmittedNotice(true);
+    setQuestion("");
+  };
 
   return (
     <FarmerShell pageTitle={t.nav.advisor} showSimulatedBanner={false}>
@@ -28,38 +57,48 @@ export default function FarmerAdvisorPage() {
           <CardContent className="flex items-start gap-2.5 p-4 text-sm">
             <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-status-info" aria-hidden="true" />
             <p className="text-ink-primary">
-              <strong>AgroAdvisor Safety Policy:</strong> Hybrid pipeline (validated rules → curated retrieval → model signals → explanation). LLMs never invent pesticide dosages or issue confirmed diagnoses.
+              <strong>AgroAdvisor Safety Policy:</strong> Hybrid pipeline (validated rules → curated
+              retrieval → model signals → explanation). LLMs never invent pesticide dosages or issue
+              confirmed diagnoses.
             </p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Ask a Question (Phase 11 Integration)</CardTitle>
+            <CardTitle>Ask a Question (Offline-Queued)</CardTitle>
             <CardDescription>
-              Conversational advisory and multilingual voice support connect in Phase 11.
+              {isEffectivelyOnline
+                ? "Questions queue locally with an Idempotency-Key for safe submission to /api/v1/advisor."
+                : "You are offline. Questions are saved locally and sync once connected."}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setSubmittedNotice(true);
-              }}
-              className="flex flex-col gap-3"
-            >
+            <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-3">
+              <Select
+                label="Crop context"
+                value={cropFilter}
+                onChange={(e) => setCropFilter(e.target.value as CropCode)}
+                options={[
+                  { value: "maize", label: t.crops.maize },
+                  { value: "rice", label: t.crops.rice },
+                  { value: "sorghum", label: t.crops.sorghum }
+                ]}
+              />
               <Input
                 label="Describe what you observe in your field"
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 placeholder="Example: Yellowing lower leaves in maize after heavy rain"
+                required
               />
               <Button type="submit" size="touch">
-                Preview Safety Check
+                Queue Advisory Question
               </Button>
               {submittedNotice && (
-                <p role="status" className="text-xs text-ink-secondary">
-                  No live LLM or dosage engine is enabled in Phase 1. Refer urgent symptoms to a qualified extension officer or agronomist.
+                <p role="status" className="text-xs text-status-healthy">
+                  Question queued locally. No automated pesticide dosage or confirmed diagnosis will
+                  ever be generated without qualified agronomist review.
                 </p>
               )}
             </form>
@@ -67,20 +106,54 @@ export default function FarmerAdvisorPage() {
         </Card>
 
         <div className="flex flex-col gap-3">
-          <h2 className="font-display text-base font-semibold text-ink-primary">
-            Offline Reference Library (Preview Draft)
-          </h2>
-          {OFFLINE_KNOWLEDGE_CARDS.map((card) => (
-            <Card key={card.id}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold text-ink-primary">
+                Offline Knowledge Pack ({knowledgePack.packVersion})
+              </h2>
+              <p className="text-xs text-ink-secondary">
+                Source: {knowledgePack.source} · Integrity: {knowledgePack.contentSha256.slice(0, 18)}
+                …
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void refreshKnowledgePack(locale)}
+            >
+              Cache Locale ({locale.toUpperCase()})
+            </Button>
+          </div>
+
+          <Input
+            label="Search offline library"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search armyworm, rice, sorghum, NDVI, safety..."
+          />
+
+          {filteredArticles.map((art) => (
+            <Card key={art.articleId}>
               <CardHeader>
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="text-base">{card.title}</CardTitle>
-                  <Badge variant="info">{t.crops[card.crop]}</Badge>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="text-base">{art.title[locale] ?? art.title.en}</CardTitle>
+                  <div className="flex flex-wrap gap-1">
+                    {art.applicableCrops.map((crop) => (
+                      <Badge key={crop} variant="info">
+                        {t.crops[crop]}
+                      </Badge>
+                    ))}
+                  </div>
                 </div>
-                <CardDescription>{card.source}</CardDescription>
+                <CardDescription>
+                  {art.citation} · {art.validationStatus}
+                </CardDescription>
               </CardHeader>
-              <CardContent className="text-sm text-ink-primary">
-                {card.summary}
+              <CardContent className="flex flex-col gap-2 text-sm text-ink-primary">
+                <p>{art.summary[locale] ?? art.summary.en}</p>
+                <p className="text-xs text-ink-secondary">
+                  Voice script: {art.voiceScript[locale] ?? art.voiceScript.en}
+                </p>
               </CardContent>
             </Card>
           ))}

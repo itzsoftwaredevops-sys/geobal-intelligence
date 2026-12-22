@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Plus } from "lucide-react";
 import { useTranslation } from "@geobal/localization";
+import type { CropCode } from "@geobal/shared-types";
 import {
   Badge,
   Button,
@@ -18,17 +19,21 @@ import {
   SimulatedBadge
 } from "@geobal/ui";
 import { FarmerShell } from "@/components/FarmerShell";
+import { useOffline } from "@/components/OfflineProvider";
 import { SIMULATED_FARMS, SIMULATED_FIELDS } from "@/lib/demoData";
 
 export default function FarmerFarmsPage() {
   const { t } = useTranslation();
+  const { localFields, queueFieldDraft, storageBackend } = useOffline();
   const [modalOpen, setModalOpen] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [fieldName, setFieldName] = useState("");
-  const [crop, setCrop] = useState("maize");
+  const [crop, setCrop] = useState<CropCode>("maize");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!fieldName.trim()) return;
+    await queueFieldDraft({ name: fieldName.trim(), crop });
     setSavedNotice(true);
     setModalOpen(false);
     setFieldName("");
@@ -52,8 +57,38 @@ export default function FarmerFarmsPage() {
             role="status"
             className="rounded-card border border-status-info/40 bg-subtle px-4 py-3 text-sm text-ink-primary"
           >
-            UI form flow verified locally. Backend persistence with PostGIS polygon validation connects in Phase 4.
+            Field draft saved locally ({storageBackend}) and queued with an Idempotency-Key for sync.
           </div>
+        )}
+
+        {localFields.length > 0 && (
+          <Card className="border-brand-primary/40">
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>Local Offline Drafts</CardTitle>
+                <Badge variant="warning">{t.sync.pendingUpload}</Badge>
+              </div>
+              <CardDescription>
+                Stored in local {storageBackend} storage until synced with /api/v1/fields/.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-2">
+              {localFields.map((field) => (
+                <div
+                  key={field.id}
+                  className="rounded-input border border-border-subtle bg-canvas p-3 text-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-ink-primary">{field.name}</span>
+                    <Badge variant="warning">{t.sync.pendingUpload}</Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-ink-secondary">
+                    {t.crops[field.crop]} · {field.stageLabel} · Saved {field.plantingDate}
+                  </p>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
         )}
 
         {SIMULATED_FARMS.map((farm) => {
@@ -105,10 +140,10 @@ export default function FarmerFarmsPage() {
         <Modal
           open={modalOpen}
           onClose={() => setModalOpen(false)}
-          title="Register Field (Phase 1 UI Preview)"
-          description="Database and PostGIS geometry persistence are implemented in Phase 4."
+          title="Register Field (Offline-First Draft)"
+          description="Saves immediately to local IndexedDB and queues for idempotent sync."
         >
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-4">
             <Input
               label="Field name"
               value={fieldName}
@@ -119,7 +154,7 @@ export default function FarmerFarmsPage() {
             <Select
               label="Primary crop"
               value={crop}
-              onChange={(e) => setCrop(e.target.value)}
+              onChange={(e) => setCrop(e.target.value as CropCode)}
               options={[
                 { value: "maize", label: t.crops.maize },
                 { value: "rice", label: t.crops.rice },

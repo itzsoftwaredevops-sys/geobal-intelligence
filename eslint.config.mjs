@@ -28,6 +28,16 @@ export default tseslint.config(
     }
   },
   {
+    files: ["apps/**/public/sw.js"],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "script",
+      globals: {
+        ...globals.serviceworker
+      }
+    }
+  },
+  {
     files: ["packages/**/*.{ts,tsx}", "apps/**/*.{ts,tsx}"],
     languageOptions: {
       ecmaVersion: 2022,

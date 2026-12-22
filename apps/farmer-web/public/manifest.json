@@ -1,10 +1,41 @@
 {
+  "id": "/geobal-farmer-pwa",
   "name": "GEOBAL FARMER",
   "short_name": "GEOBAL",
-  "description": "Mobile-first agricultural intelligence companion for farmers.",
+  "description": "Mobile-first offline-capable agricultural intelligence companion for farmers.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#F7F8F3",
   "theme_color": "#10291F",
-  "orientation": "portrait"
+  "orientation": "portrait",
+  "categories": ["agriculture", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/geobal-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Scan Crop",
+      "short_name": "Scan",
+      "url": "/scan",
+      "description": "Capture leaf photos offline with client-side compression."
+    },
+    {
+      "name": "AgroAdvisor",
+      "short_name": "Advisor",
+      "url": "/advisor",
+      "description": "Search the offline multilingual agricultural knowledge library."
+    },
+    {
+      "name": "Sync Queue",
+      "short_name": "Sync",
+      "url": "/more",
+      "description": "Inspect queued uploads, resolve conflicts, and check sync status."
+    }
+  ]
 }

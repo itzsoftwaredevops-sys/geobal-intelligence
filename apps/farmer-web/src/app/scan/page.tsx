@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import { Camera, CheckCircle2 } from "lucide-react";
+import { Camera, CheckCircle2, Cpu } from "lucide-react";
 import { useTranslation } from "@geobal/localization";
-import type { CropVisionStatus } from "@geobal/shared-types";
+import type { CropCode, CropVisionStatus, LocalImageDraftRecord } from "@geobal/shared-types";
 import {
   AiStatusBanner,
+  Badge,
   Button,
   Card,
   CardContent,
@@ -15,21 +16,60 @@ import {
   Select
 } from "@geobal/ui";
 import { FarmerShell } from "@/components/FarmerShell";
+import { useOffline } from "@/components/OfflineProvider";
+import {
+  compressImageForLowBandwidth,
+  validateImageFileForCapture
+} from "@/lib/offline/imageCompression";
 
 export default function FarmerScanPage() {
   const { t } = useTranslation();
-  const [selectedCrop, setSelectedCrop] = useState("maize");
+  const { onnxGate, queueObservationCapture, imageDrafts, storageBackend } = useOffline();
+  const [selectedCrop, setSelectedCrop] = useState<CropCode>("maize");
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [compressionNote, setCompressionNote] = useState<string | null>(null);
+  const [captureError, setCaptureError] = useState<string | null>(null);
   const [statusPreview, setStatusPreview] = useState<CropVisionStatus>("NOT_TRAINED");
   const [reviewRequested, setReviewRequested] = useState(false);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setCaptureError(null);
+    setCompressionNote(null);
+
+    const validation = validateImageFileForCapture(file);
+    if (!validation.valid) {
+      setCaptureError(validation.reason ?? "Invalid image file.");
+      return;
+    }
+
+    const compressed = await compressImageForLowBandwidth(file, { maxEdgePx: 1280, quality: 0.78 });
     setFileName(file.name);
-    const url = URL.createObjectURL(file);
-    setPreviewUrl(url);
+    setPreviewUrl(compressed.dataUrl);
+
+    const draft: LocalImageDraftRecord = {
+      id: `img-${Date.now().toString(36)}`,
+      fileName: file.name,
+      mimeType: compressed.mimeType,
+      originalBytes: compressed.originalBytes,
+      compressedBytes: compressed.compressedBytes,
+      widthPx: compressed.widthPx,
+      heightPx: compressed.heightPx,
+      cropCode: selectedCrop,
+      dataUrl: compressed.dataUrl,
+      capturedAt: new Date().toISOString(),
+      exifStrippedClientSide: compressed.exifStrippedClientSide
+    };
+    await queueObservationCapture(draft);
+
+    const origKb = Math.max(1, Math.round(compressed.originalBytes / 1024));
+    const compKb = Math.max(1, Math.round(compressed.compressedBytes / 1024));
+    setCompressionNote(
+      `Saved locally (${storageBackend}) & queued for sync: ${origKb} KB → ${compKb} KB` +
+        (compressed.exifStrippedClientSide ? " (EXIF stripped client-side)." : ".")
+    );
   };
 
   return (
@@ -39,14 +79,15 @@ export default function FarmerScanPage() {
           <CardHeader>
             <CardTitle>CropVision Scanner</CardTitle>
             <CardDescription>
-              Capture clear leaf or plant photographs. Client-side compression and server-side magic-byte/EXIF checks connect in Phases 4–5.
+              Offline-ready photo capture with low-bandwidth JPEG compression (max 1280px) and
+              queued Idempotency-Key upload.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <Select
               label="Crop"
               value={selectedCrop}
-              onChange={(e) => setSelectedCrop(e.target.value)}
+              onChange={(e) => setSelectedCrop(e.target.value as CropCode)}
               options={[
                 { value: "maize", label: t.crops.maize },
                 { value: "rice", label: t.crops.rice },
@@ -62,16 +103,30 @@ export default function FarmerScanPage() {
               <span className="text-sm font-medium text-ink-primary">
                 {fileName ? `Selected: ${fileName}` : "Tap to take or select crop photo"}
               </span>
-              <span className="text-xs text-ink-secondary">JPEG, PNG, or WebP (local preview only)</span>
+              <span className="text-xs text-ink-secondary">
+                JPEG, PNG, or WebP (max 10 MB; compressed locally for low bandwidth)
+              </span>
               <input
                 id="crop-photo-input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 capture="environment"
-                onChange={handleFileChange}
+                onChange={(e) => void handleFileChange(e)}
                 className="sr-only"
               />
             </label>
+
+            {captureError && (
+              <p role="alert" className="text-xs font-medium text-status-danger">
+                {captureError}
+              </p>
+            )}
+
+            {compressionNote && (
+              <p role="status" className="text-xs font-medium text-status-healthy">
+                {compressionNote}
+              </p>
+            )}
 
             {previewUrl && (
               <img
@@ -79,6 +134,12 @@ export default function FarmerScanPage() {
                 alt="Selected crop leaf preview"
                 className="max-h-64 w-full rounded-card border border-border-subtle object-cover"
               />
+            )}
+
+            {imageDrafts.length > 0 && (
+              <p className="text-xs text-ink-secondary tabular-nums">
+                Local encrypted-origin drafts cached: {imageDrafts.length} photo(s).
+              </p>
             )}
 
             <ul className="flex flex-col gap-1.5 text-xs text-ink-secondary">
@@ -100,25 +161,48 @@ export default function FarmerScanPage() {
 
         <Card>
           <CardHeader>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Cpu className="h-5 w-5 text-brand-primary" aria-hidden="true" />
+                <CardTitle>On-Device ONNX Gate</CardTitle>
+              </div>
+              <Badge variant="neutral">{onnxGate.status}</Badge>
+            </div>
+            <CardDescription>{onnxGate.reason}</CardDescription>
+          </CardHeader>
+          <CardContent className="text-xs text-ink-secondary tabular-nums">
+            WebAssembly: {onnxGate.webAssemblySupported ? "Supported" : "Unavailable"} · Budget:{" "}
+            {Math.round(onnxGate.maxAllowedBytes / (1024 * 1024))} MB max · Enabled:{" "}
+            {onnxGate.enabled ? "Yes" : "No"}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
             <CardTitle>Inference Status Contract</CardTitle>
             <CardDescription>
-              Actual Phase 1 default is <strong>NOT_TRAINED</strong>. Preview alternate honest API states below:
+              Actual baseline default is <strong>NOT_TRAINED</strong>. Preview alternate honest API
+              states below:
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <div className="flex flex-wrap gap-2">
-              {(["NOT_TRAINED", "MODEL_UNAVAILABLE", "UNCERTAIN_HUMAN_REVIEW_REQUIRED"] as CropVisionStatus[]).map(
-                (st) => (
-                  <Button
-                    key={st}
-                    size="sm"
-                    variant={statusPreview === st ? "primary" : "outline"}
-                    onClick={() => setStatusPreview(st)}
-                  >
-                    {st}
-                  </Button>
-                )
-              )}
+              {(
+                [
+                  "NOT_TRAINED",
+                  "MODEL_UNAVAILABLE",
+                  "UNCERTAIN_HUMAN_REVIEW_REQUIRED"
+                ] as CropVisionStatus[]
+              ).map((st) => (
+                <Button
+                  key={st}
+                  size="sm"
+                  variant={statusPreview === st ? "primary" : "outline"}
+                  onClick={() => setStatusPreview(st)}
+                >
+                  {st}
+                </Button>
+              ))}
             </div>
 
             <AiStatusBanner
@@ -128,7 +212,8 @@ export default function FarmerScanPage() {
 
             {reviewRequested && (
               <p role="status" className="text-xs font-medium text-status-healthy">
-                Agronomist escalation queue UI verified. Real submission connects in Phase 6.
+                Agronomist escalation request queued locally. Qualified review is required before
+                action.
               </p>
             )}
           </CardContent>

@@ -7,10 +7,11 @@ import { Camera, Home, MapPin, MessageSquareText, MoreHorizontal } from "lucide-
 import { useTranslation } from "@geobal/localization";
 import type { SyncStatus } from "@geobal/shared-types";
 import { LanguageSwitcher, MobileTabShell, type MobileTabItem } from "@geobal/ui";
+import { useOffline } from "@/components/OfflineProvider";
 
 export function FarmerShell({
   pageTitle,
-  syncStatus = "SYNCED",
+  syncStatus,
   showSimulatedBanner = true,
   children
 }: {
@@ -21,6 +22,8 @@ export function FarmerShell({
 }) {
   const pathname = usePathname();
   const { t } = useTranslation();
+  const { overallSyncStatus } = useOffline();
+  const effectiveSyncStatus = syncStatus ?? overallSyncStatus;
 
   const tabs: MobileTabItem[] = [
     { href: "/", label: t.nav.home, icon: <Home className="h-5 w-5" />, active: pathname === "/" },
@@ -34,7 +37,7 @@ export function FarmerShell({
     <MobileTabShell
       appName={t.brand.farmerApp}
       pageTitle={pageTitle}
-      syncStatus={syncStatus}
+      syncStatus={effectiveSyncStatus}
       showSimulatedBanner={showSimulatedBanner}
       tabs={tabs}
       headerActions={<LanguageSwitcher id="farmer-header-locale" />}

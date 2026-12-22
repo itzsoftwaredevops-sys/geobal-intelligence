@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 13 — Offline & Mobile Farmer PWA (2026-12-22)
+
+#### Added
+- Shared strict TypeScript offline contracts in `packages/shared-types/src/index.ts` (`OfflineMutationKind`, `OfflineMutationState`, `ConflictResolutionStrategy`, `QueuedMutationRecord`, `LocalImageDraftRecord`, `OfflineKnowledgeArticle`, `OfflineKnowledgePackCache`, `CachedWeatherSnapshot`, `OnDeviceOnnxGateStatus`).
+- PWA brand icon (`apps/farmer-web/public/icons/geobal-icon.svg`), expanded `apps/farmer-web/public/manifest.json` (shortcuts for `/scan`, `/advisor`, `/more`), and Service Worker (`apps/farmer-web/public/sw.js`) precaching the app shell, never caching `/api/v1/auth/`, returning honest `503 OFFLINE_LIVE_DATA_UNAVAILABLE` for offline `/api/v1/climate/` and `/api/v1/geo/` requests, and supporting Background Sync (`geobal-offline-sync`).
+- Offline-first storage & sync library under `apps/farmer-web/src/lib/offline/`:
+  - `indexedDbStore.ts`: native IndexedDB (`geobal-farmer-offline`, 5 object stores) with SSR/test `InMemoryOfflineStore` fallback.
+  - `imageCompression.ts`: MIME/size validation (`jpeg`/`png`/`webp`, 10 MB max), aspect-ratio dimension constraining (`maxEdgePx=1280`), and Canvas JPEG re-encoding stripping camera EXIF client-side for low-bandwidth devices.
+  - `syncEngine.ts`: `Idempotency-Key` queueing, offline skip, `200`/`201` sync, `409` conflict capture + manual resolution (`KEEP_SERVER`, `KEEP_CLIENT_RETRY`, `DISCARD_LOCAL`), bounded retry backoff, non-retryable `4xx` handling, `deriveOverallSyncStatus()`, and graceful SW/Background Sync registration.
+  - `onnxDeviceGate.ts`: honest on-device ONNX gate (`15 MB` budget, WebAssembly & SHA-256/eval validation; strictly defaults to `NOT_TRAINED`).
+  - `defaultOfflinePack.ts`: bundled 5-locale (`en`/`ha`/`yo`/`ig`/`fr`) draft offline knowledge pack.
+- `apps/farmer-web/src/components/OfflineProvider.tsx` integrated across `layout.tsx`, `FarmerShell.tsx`, and all 5 Farmer PWA routes (`/`, `/farms`, `/scan`, `/advisor`, `/more`).
+- Phase 13 unit & UI tests (`apps/farmer-web/src/lib/offline/__tests__/offline.test.ts`, `apps/farmer-web/src/components/__tests__/offlineUi.test.tsx`).
+- `docs/phases/PHASE_13_CLOSURE_REPORT.md`.
+
+#### Changed
+- Updated `eslint.config.mjs` (serviceworker globals for `apps/**/public/sw.js`), `vitest.config.ts` (`@` alias and `apps/farmer-web` test include), `README.md`, and `docs/product/ROADMAP.md`.
+
 ### Phase 12 — FoodSecurity Regional Intelligence, k-Anonymity, Cross-Org Grants & Audited Exports (2026-12-22)
 
 #### Added

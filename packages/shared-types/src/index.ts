@@ -175,3 +175,96 @@ export interface ConfusionMatrixData {
   sampleCount: number;
   modelVersion: string;
 }
+
+export type OfflineMutationKind =
+  | "FIELD_DRAFT_CREATE"
+  | "OBSERVATION_CREATE"
+  | "ADVISOR_MESSAGE"
+  | "GROWTH_RECORD_CREATE";
+
+export type OfflineMutationState =
+  | "PENDING"
+  | "SYNCING"
+  | "SYNCED"
+  | "CONFLICT"
+  | "FAILED"
+  | "DISCARDED";
+
+export type ConflictResolutionStrategy =
+  | "KEEP_SERVER"
+  | "KEEP_CLIENT_RETRY"
+  | "DISCARD_LOCAL";
+
+export interface QueuedMutationRecord {
+  id: string;
+  idempotencyKey: string;
+  kind: OfflineMutationKind;
+  endpoint: string;
+  method: "POST" | "PATCH";
+  label: string;
+  payload: Record<string, unknown>;
+  state: OfflineMutationState;
+  attempts: number;
+  maxAttempts: number;
+  createdAt: string;
+  updatedAt: string;
+  lastError: string | null;
+  conflictReason: string | null;
+  serverSnapshot: Record<string, unknown> | null;
+  resolvedBy: ConflictResolutionStrategy | null;
+}
+
+export interface LocalImageDraftRecord {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  originalBytes: number;
+  compressedBytes: number;
+  widthPx: number;
+  heightPx: number;
+  cropCode: CropCode;
+  dataUrl: string;
+  capturedAt: string;
+  exifStrippedClientSide: boolean;
+}
+
+export interface OfflineKnowledgeArticle {
+  articleId: string;
+  category: string;
+  applicableCrops: CropCode[];
+  title: Record<SupportedLocale, string>;
+  summary: Record<SupportedLocale, string>;
+  voiceScript: Record<SupportedLocale, string>;
+  citation: string;
+  validationStatus: "DRAFT_PENDING_NARS_VALIDATION";
+}
+
+export interface OfflineKnowledgePackCache {
+  packVersion: string;
+  languageCode: SupportedLocale;
+  contentSha256: string;
+  downloadedAt: string;
+  source: "BUNDLED_FALLBACK" | "SYNCED_API";
+  articles: OfflineKnowledgeArticle[];
+}
+
+export interface CachedWeatherSnapshot {
+  id: string;
+  locationLabel: string;
+  retrievedAt: string;
+  summary: string;
+  tempC: number | null;
+  humidityPct: number | null;
+  isStale: boolean;
+  attribution: string;
+}
+
+export interface OnDeviceOnnxGateStatus {
+  status: CropVisionStatus;
+  enabled: boolean;
+  webAssemblySupported: boolean;
+  modelVersion: string | null;
+  artifactBytes: number | null;
+  maxAllowedBytes: number;
+  reason: string;
+}

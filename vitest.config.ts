@@ -9,13 +9,17 @@ export default defineConfig({
       "@geobal/shared-types": path.resolve(__dirname, "packages/shared-types/src"),
       "@geobal/design-system": path.resolve(__dirname, "packages/design-system/src"),
       "@geobal/localization": path.resolve(__dirname, "packages/localization/src"),
-      "@geobal/ui": path.resolve(__dirname, "packages/ui/src")
+      "@geobal/ui": path.resolve(__dirname, "packages/ui/src"),
+      "@": path.resolve(__dirname, "apps/farmer-web/src")
     }
   },
   test: {
     environment: "jsdom",
     globals: true,
     setupFiles: ["./vitest.setup.ts"],
-    include: ["packages/**/__tests__/*.test.{ts,tsx}"]
+    include: [
+      "packages/**/__tests__/*.test.{ts,tsx}",
+      "apps/farmer-web/src/**/__tests__/*.test.{ts,tsx}"
+    ]
   }
 });

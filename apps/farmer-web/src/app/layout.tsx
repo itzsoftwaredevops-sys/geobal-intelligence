@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { LocaleProvider } from "@geobal/localization";
 import { ThemeProvider } from "@geobal/ui";
+import { OfflineProvider } from "@/components/OfflineProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -24,7 +25,9 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body>
         <ThemeProvider defaultTheme="light">
-          <LocaleProvider defaultLocale="en">{children}</LocaleProvider>
+          <LocaleProvider defaultLocale="en">
+            <OfflineProvider>{children}</OfflineProvider>
+          </LocaleProvider>
         </ThemeProvider>
       </body>
     </html>

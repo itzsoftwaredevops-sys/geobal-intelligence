@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+import { InMemoryOfflineStore } from "@/lib/offline/indexedDbStore";
+import {
+  computeConstrainedDimensions,
+  validateImageFileForCapture
+} from "@/lib/offline/imageCompression";
+import { evaluateOnDeviceOnnxGate, MAX_MOBILE_ONNX_BYTES } from "@/lib/offline/onnxDeviceGate";
+import {
+  deriveOverallSyncStatus,
+  enqueueOfflineMutation,
+  resolveMutationConflict,
+  syncPendingMutations,
+  type OfflineSyncTransport
+} from "@/lib/offline/syncEngine";
+import { buildBundledOfflinePack } from "@/lib/offline/defaultOfflinePack";
+
+describe("Phase 13 offline sync engine, compression & ONNX gate", () => {
+  it("queues mutations with Idempotency-Key and skips sync cleanly while offline", async () => {
+    const store = new InMemoryOfflineStore();
+    const mut = await enqueueOfflineMutation(store, {
+      kind: "FIELD_DRAFT_CREATE",
+      endpoint: "/api/v1/fields/",
+      label: "North Plot",
+      payload: { name: "North Plot" }
+    });
+    expect(mut.state).toBe("PENDING");
+    expect(mut.idempotencyKey).toMatch(/^field_draft_create-/);
+
+    const transport: OfflineSyncTransport = {
+      async send() {
+        throw new Error("Should not be called while offline");
+      }
+    };
+
+    const offlineSummary = await syncPendingMutations(store, transport, { isOnline: false });
+    expect(offlineSummary.skippedOffline).toBe(true);
+    expect(offlineSummary.attempted).toBe(0);
+    expect((await store.getMutation(mut.id))?.attempts).toBe(0);
+    expect(
+      deriveOverallSyncStatus({ isOnline: false, mutations: await store.listMutations() })
+    ).toBe("OFFLINE_CACHED");
+  });
+
+  it("handles 201 synced, 409 conflict + all 3 resolutions, 503 retries & 400 non-retryable", async () => {
+    const store = new InMemoryOfflineStore();
+    const mOk = await enqueueOfflineMutation(store, {
+      kind: "FIELD_DRAFT_CREATE",
+      endpoint: "/api/v1/fields/",
+      label: "OK Field",
+      payload: { n: 1 }
+    });
+    const mConflict = await enqueueOfflineMutation(store, {
+      kind: "FIELD_DRAFT_CREATE",
+      endpoint: "/api/v1/fields/",
+      label: "Conflict Field",
+      payload: { n: 2 }
+    });
+    const mTemp = await enqueueOfflineMutation(store, {
+      kind: "OBSERVATION_CREATE",
+      endpoint: "/api/v1/crop-health/observations",
+      label: "Transient 503",
+      payload: { n: 3 }
+    });
+    const mBad = await enqueueOfflineMutation(store, {
+      kind: "OBSERVATION_CREATE",
+      endpoint: "/api/v1/crop-health/observations",
+      label: "Bad 400",
+      payload: { n: 4 }
+    });
+
+    const transport: OfflineSyncTransport = {
+      async send(m) {
+        if (m.id === mOk.id) return { status: 201, body: { id: "srv-1" } };
+        if (m.id === mConflict.id) {
+          return { status: 409, body: { message: "Diverged on server" } };
+        }
+        if (m.id === mTemp.id) return { status: 503, errorMessage: "HTTP 503" };
+        return { status: 400, errorMessage: "HTTP 400" };
+      }
+    };
+
+    const summary = await syncPendingMutations(store, transport, { isOnline: true });
+    expect(summary).toEqual({
+      skippedOffline: false,
+      attempted: 4,
+      synced: 1,
+      conflicts: 1,
+      failed: 2
+    });
+    expect((await store.getMutation(mOk.id))?.state).toBe("SYNCED");
+    expect((await store.getMutation(mConflict.id))?.state).toBe("CONFLICT");
+    expect((await store.getMutation(mTemp.id))?.attempts).toBe(1);
+    expect((await store.getMutation(mBad.id))?.attempts).toBe(mBad.maxAttempts);
+    expect(
+      deriveOverallSyncStatus({ isOnline: true, mutations: await store.listMutations() })
+    ).toBe("SYNC_FAILED");
+
+    const origKey = (await store.getMutation(mConflict.id))?.idempotencyKey;
+    const retried = await resolveMutationConflict(store, mConflict.id, "KEEP_CLIENT_RETRY");
+    expect(retried?.state).toBe("PENDING");
+    expect(retried?.idempotencyKey).not.toBe(origKey);
+
+    const keptServer = await resolveMutationConflict(store, mConflict.id, "KEEP_SERVER");
+    expect(keptServer?.state).toBe("SYNCED");
+    expect(keptServer?.resolvedBy).toBe("KEEP_SERVER");
+
+    const discarded = await resolveMutationConflict(store, mConflict.id, "DISCARD_LOCAL");
+    expect(discarded?.state).toBe("DISCARDED");
+  });
+
+  it("validates capture MIME/size and constrains dimensions without upscaling", () => {
+    expect(validateImageFileForCapture({ type: "image/jpeg", size: 2048 }).valid).toBe(true);
+    expect(validateImageFileForCapture({ type: "image/svg+xml", size: 512 }).valid).toBe(false);
+    expect(validateImageFileForCapture({ type: "image/png", size: 12 * 1024 * 1024 }).valid).toBe(
+      false
+    );
+    expect(computeConstrainedDimensions(4000, 2000, 1280)).toEqual({ width: 1280, height: 640 });
+    expect(computeConstrainedDimensions(800, 600, 1280)).toEqual({ width: 800, height: 600 });
+  });
+
+  it("enforces honest on-device ONNX gate states and ships 5-locale bundled KB", () => {
+    const noModel = evaluateOnDeviceOnnxGate({
+      webAssemblyAvailable: true,
+      validatedManifest: null
+    });
+    expect(noModel.status).toBe("NOT_TRAINED");
+    expect(noModel.enabled).toBe(false);
+
+    const noWasm = evaluateOnDeviceOnnxGate({
+      webAssemblyAvailable: false,
+      validatedManifest: {
+        modelVersion: "cv-mini-1",
+        artifactBytes: 1024,
+        sha256: "a".repeat(64),
+        independentEvalPassed: true
+      }
+    });
+    expect(noWasm.status).toBe("MODEL_UNAVAILABLE");
+
+    const oversize = evaluateOnDeviceOnnxGate({
+      webAssemblyAvailable: true,
+      validatedManifest: {
+        modelVersion: "cv-mini-1",
+        artifactBytes: MAX_MOBILE_ONNX_BYTES + 1,
+        sha256: "a".repeat(64),
+        independentEvalPassed: true
+      }
+    });
+    expect(oversize.status).toBe("MODEL_UNAVAILABLE");
+
+    const pack = buildBundledOfflinePack("ha");
+    expect(pack.articles.length).toBeGreaterThanOrEqual(5);
+    const first = pack.articles[0];
+    expect(first).toBeDefined();
+    expect(first?.title.ha.length ?? 0).toBeGreaterThan(5);
+    expect(first?.voiceScript.fr.length ?? 0).toBeGreaterThan(5);
+  });
+});
