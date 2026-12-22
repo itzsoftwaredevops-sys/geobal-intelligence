@@ -25,6 +25,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app import __version__
 from app.adapters.cache import CacheBackend, InMemoryCacheAdapter, RedisCacheAdapter
 from app.adapters.queue import InMemoryTaskQueue, RedisTaskQueue, TaskQueueBackend
+from app.adapters.satellite import (
+    CopernicusSentinel2Adapter,
+    FaoWaporAdapter,
+    SatelliteProvider,
+)
 from app.adapters.storage import (
     LocalFilesystemStorageAdapter,
     ObjectStorageBackend,
@@ -42,6 +47,7 @@ from app.api.crops import router as crops_router
 from app.api.diagnoses import router as diagnoses_router
 from app.api.farms import router as farms_router
 from app.api.fields import router as fields_router
+from app.api.geo import router as geo_router
 from app.api.health import router as health_router
 from app.api.meta import router as meta_router
 from app.api.ml import router as ml_router
@@ -87,6 +93,7 @@ def create_app(
     queue: TaskQueueBackend | None = None,
     inference_backend: InferenceBackend | None = None,
     weather_providers: list[WeatherProvider] | None = None,
+    satellite_providers: list[SatelliteProvider] | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
     configure_logging(level=cfg.log_level, service_name=cfg.service_name)
@@ -180,6 +187,30 @@ def create_app(
                 )
             )
 
+    active_satellite_providers: list[SatelliteProvider]
+    if satellite_providers is not None:
+        active_satellite_providers = list(satellite_providers)
+    else:
+        active_satellite_providers = [
+            CopernicusSentinel2Adapter(
+                stac_url=cfg.sentinel_stac_url,
+                client_id=cfg.sentinel_client_id,
+                client_secret=cfg.sentinel_client_secret,
+                timeout_seconds=cfg.geo_timeout_seconds,
+                max_retries=cfg.geo_max_retries,
+                retry_backoff_seconds=cfg.geo_retry_backoff_seconds,
+            )
+        ]
+        if cfg.wapor_api_url:
+            active_satellite_providers.append(
+                FaoWaporAdapter(
+                    api_url=cfg.wapor_api_url,
+                    timeout_seconds=cfg.geo_timeout_seconds,
+                    max_retries=min(cfg.geo_max_retries, 1),
+                    retry_backoff_seconds=cfg.geo_retry_backoff_seconds,
+                )
+            )
+
     app.state.settings = cfg
     app.state.db_engine = engine
     app.state.cache = cache_backend
@@ -187,6 +218,7 @@ def create_app(
     app.state.queue = queue_backend
     app.state.inference_backend = active_inference
     app.state.weather_providers = active_weather_providers
+    app.state.satellite_providers = active_satellite_providers
 
     app.add_middleware(
         CORSMiddleware,
@@ -283,6 +315,7 @@ def create_app(
     app.include_router(diagnoses_router)
     app.include_router(plant_health_router)
     app.include_router(climate_router)
+    app.include_router(geo_router)
     return app
 
 

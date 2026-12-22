@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 8 — GeoAgro Satellite Adapters, SCL Cloud Masking, Spectral Indices & MapLibre Layer (2026-12-22)
+
+#### Added
+- Typed GeoAgro configuration settings & validators in `services/api/app/core/config.py`, `VegetationIndexType` enum in `services/api/app/core/schemas.py`, documented non-secret defaults in `.env.example`, and decoupled Python 3.12 raster dependency manifest (`infrastructure/docker/requirements-geo.txt` — not installed locally on Windows Python 3.14).
+- Pure-Python geometry helpers in `services/api/app/services/geospatial.py`: `extract_geometry_bbox()`, `bbox_to_polygon_ewkt()`, `bboxes_intersect()`, and zoom-dependent Ramer-Douglas-Peucker `simplify_geojson_for_zoom()`.
+- `services/api/app/adapters/satellite.py`:
+  - `SatelliteProvider` protocol, `SpectralBandSamples`, `SatelliteScenePayload`, `SatelliteProviderError`, and `SatelliteProviderUnconfiguredError`.
+  - `CopernicusSentinel2Adapter` (STAC search with bounded retries, Copernicus attribution formatting, honest `PROVIDER_UNAVAILABLE` when credentials are unset) and optional `FaoWaporAdapter` (CC BY-NC-SA 3.0 IGO attribution).
+- `services/api/app/services/geo_agro.py`:
+  - Sentinel-2 L2A SCL cloud/shadow/water masking (`SCL ∈ {4, 5}`), L2A DN (`*10000`) reflectance normalization, quality gating (`cloud_cover_pct < 40%` and `valid_pixel_pct >= 70%`), and pixel-wise `NDVI`, `EVI`, and `NDWI` (NDMI canopy water-content variant) zonal stats with exact formulas documented.
+  - Temporal anomaly detection (`evaluate_vegetation_anomaly`) requiring ≥ 2 prior valid observations (`INSUFFICIENT_HISTORY` otherwise) and mandatory `disclaimer_code = "ANOMALY_NOT_DISEASE_CONFIRMATION"`.
+  - Idempotent `ingest_satellite_scene()` storing metadata only on failed quality gates (never persisting cloud-corrupted index values).
+- `services/api/app/api/schemas_geo.py` and `services/api/app/api/geo.py` (`/api/v1/geo`: `/fields/compare`, `/fields/{field_id}/satellite-observations`, `/fields/{field_id}/vegetation-indices`, `/fields/{field_id}/sync`, `/fields/{field_id}/ingest-scene`, `/layers/ndvi`) registered in `services/api/app/main.py` with injectable `satellite_providers`.
+- Offline Phase 8 test suites (`services/api/tests/test_geo_agro_service.py`, `services/api/tests/test_geo_agro_api.py`) bringing total backend tests to 57.
+- `docs/phases/PHASE_8_CLOSURE_REPORT.md`.
+
+#### Changed
+- Updated `ApiMetaResponse.phase` to `"Phase 8 — GeoAgro"`, `README.md`, and `docs/product/ROADMAP.md`.
+
 ### Phase 7 — AgroClimate Weather Provider Abstraction, Fallback Caching & Risk Indicators (2026-12-22)
 
 #### Added

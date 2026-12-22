@@ -95,6 +95,38 @@ class Settings(BaseSettings):
             raise ValueError("WEATHER_MAX_RETRIES must be between 0 and 5")
         return value
 
+    # GeoAgro satellite provider configuration (Phase 8)
+    sentinel_stac_url: str = "https://catalogue.dataspace.copernicus.eu/stac/search"
+    sentinel_client_id: str = ""
+    sentinel_client_secret: str = ""
+    wapor_api_url: str = ""
+    geo_timeout_seconds: float = 8.0
+    geo_max_retries: int = 2
+    geo_retry_backoff_seconds: float = 0.2
+    geo_max_cloud_cover_pct: float = 40.0
+    geo_min_valid_pixel_pct: float = 70.0
+
+    @field_validator("geo_timeout_seconds")
+    @classmethod
+    def _validate_geo_timeout(cls, value: float) -> float:
+        if value < 0.2 or value > 60.0:
+            raise ValueError("GEO_TIMEOUT_SECONDS must be between 0.2 and 60.0")
+        return value
+
+    @field_validator("geo_max_retries")
+    @classmethod
+    def _validate_geo_retries(cls, value: int) -> int:
+        if value < 0 or value > 5:
+            raise ValueError("GEO_MAX_RETRIES must be between 0 and 5")
+        return value
+
+    @field_validator("geo_max_cloud_cover_pct", "geo_min_valid_pixel_pct")
+    @classmethod
+    def _validate_geo_pct(cls, value: float) -> float:
+        if value < 0.0 or value > 100.0:
+            raise ValueError("Geo percentage thresholds must be between 0.0 and 100.0")
+        return value
+
     @field_validator("access_token_ttl_minutes")
     @classmethod
     def _validate_access_ttl(cls, value: int) -> int:

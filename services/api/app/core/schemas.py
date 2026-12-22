@@ -63,6 +63,12 @@ class ClimateRiskLevel(StrEnum):
     CRITICAL = "CRITICAL"
 
 
+class VegetationIndexType(StrEnum):
+    NDVI = "NDVI"
+    EVI = "EVI"
+    NDWI = "NDWI"
+
+
 class ProvenanceClass(StrEnum):
     OBSERVED = "OBSERVED"
     MODEL_ESTIMATE = "MODEL_ESTIMATE"
@@ -130,7 +136,7 @@ class HealthReadyResponse(BaseModel):
 class ApiMetaResponse(BaseModel):
     product: str = "GEOBAL INTELLIGENCE"
     api_version: str = "v1"
-    phase: str = "Phase 7 — AgroClimate"
+    phase: str = "Phase 8 — GeoAgro"
     environment: str
     cropvision_default_status: CropVisionStatus = CropVisionStatus.NOT_TRAINED
     supported_locales: list[str] = Field(default_factory=lambda: ["en", "ha", "yo", "ig", "fr"])

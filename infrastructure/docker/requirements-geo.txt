@@ -1,0 +1,7 @@
+# Decoupled Python 3.12 container geospatial raster dependencies (Phase 8 — GeoAgro).
+# Do NOT install heavy GDAL/Rasterio wheels into constrained Windows Python 3.14 environments.
+rasterio>=1.4.0,<2.0.0
+shapely>=2.0.6,<3.0.0
+geopandas>=1.0.1,<2.0.0
+pyproj>=3.7.0,<4.0.0
+numpy>=1.26.0,<3.0.0

@@ -239,3 +239,124 @@ def ewkt_to_geojson(value: Any) -> dict[str, Any] | None:
                 coords.append([float(parts[0]), float(parts[1])])
         return {"type": "Polygon", "coordinates": [coords]}
     return None
+
+
+def extract_geometry_bbox(
+    geojson: dict[str, Any] | None,
+    *,
+    point_buffer_deg: float = 0.001,
+) -> tuple[float, float, float, float] | None:
+    """Return clamped (min_lon, min_lat, max_lon, max_lat) bbox for Point or Polygon GeoJSON."""
+    if geojson is None:
+        return None
+    geom_type = geojson.get("type")
+    if geom_type == "Point":
+        pair = _is_valid_coord_pair(geojson.get("coordinates"))
+        if pair is None:
+            return None
+        lon, lat = pair
+        return (
+            max(-180.0, lon - point_buffer_deg),
+            max(-90.0, lat - point_buffer_deg),
+            min(180.0, lon + point_buffer_deg),
+            min(90.0, lat + point_buffer_deg),
+        )
+    if geom_type == "Polygon":
+        coords = geojson.get("coordinates")
+        if not isinstance(coords, list) or not coords or not isinstance(coords[0], list):
+            return None
+        pairs = [_is_valid_coord_pair(pt) for pt in coords[0]]
+        valid_pairs = [p for p in pairs if p is not None]
+        if not valid_pairs:
+            return None
+        lons = [p[0] for p in valid_pairs]
+        lats = [p[1] for p in valid_pairs]
+        return (
+            max(-180.0, min(lons)),
+            max(-90.0, min(lats)),
+            min(180.0, max(lons)),
+            min(90.0, max(lats)),
+        )
+    return None
+
+
+def bbox_to_polygon_ewkt(bbox: tuple[float, float, float, float]) -> str:
+    """Serialize (min_lon, min_lat, max_lon, max_lat) bbox as EPSG:4326 POLYGON EWKT."""
+    min_lon, min_lat, max_lon, max_lat = bbox
+    return (
+        f"SRID=4326;POLYGON(({min_lon:.7f} {min_lat:.7f}, {max_lon:.7f} {min_lat:.7f}, "
+        f"{max_lon:.7f} {max_lat:.7f}, {min_lon:.7f} {max_lat:.7f}, "
+        f"{min_lon:.7f} {min_lat:.7f}))"
+    )
+
+
+def bboxes_intersect(
+    a: tuple[float, float, float, float],
+    b: tuple[float, float, float, float],
+) -> bool:
+    """Return True if two (min_lon, min_lat, max_lon, max_lat) bounding boxes overlap."""
+    return not (a[2] < b[0] or a[0] > b[2] or a[3] < b[1] or a[1] > b[3])
+
+
+def _point_to_segment_distance(
+    pt: tuple[float, float],
+    start: tuple[float, float],
+    end: tuple[float, float],
+) -> float:
+    dx = end[0] - start[0]
+    dy = end[1] - start[1]
+    if abs(dx) < 1e-12 and abs(dy) < 1e-12:
+        return math.hypot(pt[0] - start[0], pt[1] - start[1])
+    denom = dx * dx + dy * dy
+    t = max(0.0, min(1.0, ((pt[0] - start[0]) * dx + (pt[1] - start[1]) * dy) / denom))
+    proj_x = start[0] + t * dx
+    proj_y = start[1] + t * dy
+    return math.hypot(pt[0] - proj_x, pt[1] - proj_y)
+
+
+def _rdp_simplify(
+    points: list[tuple[float, float]],
+    tolerance: float,
+) -> list[tuple[float, float]]:
+    if len(points) <= 2:
+        return list(points)
+    start, end = points[0], points[-1]
+    max_dist = -1.0
+    max_idx = 0
+    for idx in range(1, len(points) - 1):
+        dist = _point_to_segment_distance(points[idx], start, end)
+        if dist > max_dist:
+            max_dist = dist
+            max_idx = idx
+    if max_dist > tolerance:
+        left = _rdp_simplify(points[: max_idx + 1], tolerance)
+        right = _rdp_simplify(points[max_idx:], tolerance)
+        return left[:-1] + right
+    return [start, end]
+
+
+def simplify_geojson_for_zoom(geojson: dict[str, Any], zoom: float) -> dict[str, Any]:
+    """Simplify Polygon rings via RDP when zoom < 13 while preserving ring closure."""
+    if geojson.get("type") != "Polygon" or zoom >= 13.0:
+        return geojson
+    coords = geojson.get("coordinates")
+    if not isinstance(coords, list) or not coords or not isinstance(coords[0], list):
+        return geojson
+    raw_ring = [_is_valid_coord_pair(pt) for pt in coords[0]]
+    ring = [p for p in raw_ring if p is not None]
+    if len(ring) <= 5:
+        return geojson
+
+    tolerance = 0.0002 * (2.0 ** max(0.0, 13.0 - zoom))
+    open_pts = ring[:-1] if ring[0] == ring[-1] else ring
+    simplified = _rdp_simplify(open_pts, tolerance)
+    if len(simplified) < 3:
+        # Preserve minimal valid triangle from spread vertices if aggressive zoom collapses ring
+        step = max(1, len(open_pts) // 3)
+        simplified = [open_pts[0], open_pts[step], open_pts[min(2 * step, len(open_pts) - 1)]]
+    closed = simplified + [simplified[0]]
+    return {
+        "type": "Polygon",
+        "coordinates": [[[round(p[0], 7), round(p[1], 7)] for p in closed]],
+    }
+
