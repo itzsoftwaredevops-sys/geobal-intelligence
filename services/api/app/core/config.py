@@ -68,6 +68,33 @@ class Settings(BaseSettings):
     cropvision_service_url: str = ""
     cropvision_timeout_seconds: float = 5.0
 
+    # AgroClimate weather provider abstraction (Phase 7)
+    weather_provider_primary: str = "open_meteo"
+    open_meteo_forecast_url: str = "https://api.open-meteo.com/v1/forecast"
+    open_meteo_archive_url: str = "https://archive-api.open-meteo.com/v1/archive"
+    weather_timeout_seconds: float = 5.0
+    weather_max_retries: int = 2
+    weather_retry_backoff_seconds: float = 0.2
+    weather_forecast_cache_ttl_seconds: int = 1800
+    weather_history_cache_ttl_seconds: int = 21600
+    weather_stale_max_age_seconds: int = 86400
+    weather_secondary_api_url: str = ""
+    weather_secondary_api_key: str = ""
+
+    @field_validator("weather_timeout_seconds")
+    @classmethod
+    def _validate_weather_timeout(cls, value: float) -> float:
+        if value < 0.2 or value > 30.0:
+            raise ValueError("WEATHER_TIMEOUT_SECONDS must be between 0.2 and 30.0")
+        return value
+
+    @field_validator("weather_max_retries")
+    @classmethod
+    def _validate_weather_retries(cls, value: int) -> int:
+        if value < 0 or value > 5:
+            raise ValueError("WEATHER_MAX_RETRIES must be between 0 and 5")
+        return value
+
     @field_validator("access_token_ttl_minutes")
     @classmethod
     def _validate_access_ttl(cls, value: int) -> int:

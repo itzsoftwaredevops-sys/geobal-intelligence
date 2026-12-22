@@ -56,6 +56,13 @@ class RecommendationSourceType(StrEnum):
     EXPERT_AUTHORED = "EXPERT_AUTHORED"
 
 
+class ClimateRiskLevel(StrEnum):
+    LOW = "LOW"
+    MODERATE = "MODERATE"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+
 class ProvenanceClass(StrEnum):
     OBSERVED = "OBSERVED"
     MODEL_ESTIMATE = "MODEL_ESTIMATE"
@@ -123,7 +130,7 @@ class HealthReadyResponse(BaseModel):
 class ApiMetaResponse(BaseModel):
     product: str = "GEOBAL INTELLIGENCE"
     api_version: str = "v1"
-    phase: str = "Phase 6 — PlantHealth"
+    phase: str = "Phase 7 — AgroClimate"
     environment: str
     cropvision_default_status: CropVisionStatus = CropVisionStatus.NOT_TRAINED
     supported_locales: list[str] = Field(default_factory=lambda: ["en", "ha", "yo", "ig", "fr"])

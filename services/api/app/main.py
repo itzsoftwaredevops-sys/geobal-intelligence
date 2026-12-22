@@ -30,7 +30,13 @@ from app.adapters.storage import (
     ObjectStorageBackend,
     S3ObjectStorageAdapter,
 )
+from app.adapters.weather import (
+    OpenMeteoWeatherAdapter,
+    SecondaryHttpWeatherAdapter,
+    WeatherProvider,
+)
 from app.api.auth import router as auth_router
+from app.api.climate import router as climate_router
 from app.api.crop_health import router as crop_health_router
 from app.api.crops import router as crops_router
 from app.api.diagnoses import router as diagnoses_router
@@ -80,6 +86,7 @@ def create_app(
     storage: ObjectStorageBackend | None = None,
     queue: TaskQueueBackend | None = None,
     inference_backend: InferenceBackend | None = None,
+    weather_providers: list[WeatherProvider] | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
     configure_logging(level=cfg.log_level, service_name=cfg.service_name)
@@ -149,12 +156,37 @@ def create_app(
     else:
         active_inference = NotTrainedInferenceBackend()
 
+    active_weather_providers: list[WeatherProvider]
+    if weather_providers is not None:
+        active_weather_providers = list(weather_providers)
+    else:
+        active_weather_providers = [
+            OpenMeteoWeatherAdapter(
+                forecast_url=cfg.open_meteo_forecast_url,
+                archive_url=cfg.open_meteo_archive_url,
+                timeout_seconds=cfg.weather_timeout_seconds,
+                max_retries=cfg.weather_max_retries,
+                retry_backoff_seconds=cfg.weather_retry_backoff_seconds,
+            )
+        ]
+        if cfg.weather_secondary_api_url:
+            active_weather_providers.append(
+                SecondaryHttpWeatherAdapter(
+                    base_url=cfg.weather_secondary_api_url,
+                    api_key=cfg.weather_secondary_api_key,
+                    timeout_seconds=cfg.weather_timeout_seconds,
+                    max_retries=min(cfg.weather_max_retries, 1),
+                    retry_backoff_seconds=cfg.weather_retry_backoff_seconds,
+                )
+            )
+
     app.state.settings = cfg
     app.state.db_engine = engine
     app.state.cache = cache_backend
     app.state.storage = storage_backend
     app.state.queue = queue_backend
     app.state.inference_backend = active_inference
+    app.state.weather_providers = active_weather_providers
 
     app.add_middleware(
         CORSMiddleware,
@@ -250,6 +282,7 @@ def create_app(
     app.include_router(crop_health_router)
     app.include_router(diagnoses_router)
     app.include_router(plant_health_router)
+    app.include_router(climate_router)
     return app
 
 

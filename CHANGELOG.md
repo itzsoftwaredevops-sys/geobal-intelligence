@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 7 — AgroClimate Weather Provider Abstraction, Fallback Caching & Risk Indicators (2026-12-22)
+
+#### Added
+- Typed AgroClimate configuration settings & validators in `services/api/app/core/config.py` and documented defaults in `.env.example`.
+- `ClimateRiskLevel` enum in `services/api/app/core/schemas.py`.
+- `services/api/app/adapters/weather.py`:
+  - `WeatherProvider` protocol, `DailyWeatherPoint`, `WeatherSeriesResult`, `WeatherProviderError`, and physical-bounds sanitizer (`temp_c`, `humidity_pct`, `rainfall_mm`, `wind_speed_ms`, `soil_moisture`).
+  - `OpenMeteoWeatherAdapter` rounding outbound coordinates to 2 decimal places for plot privacy, bounded retries on timeout/network/`429`/`5xx`, CC BY 4.0 attribution & license note, and strict JSON validation.
+  - `SecondaryHttpWeatherAdapter` optional normalized fallback provider with Bearer API key support (never logged).
+- `services/api/app/services/agro_climate.py`:
+  - Privacy-preserving `compute_location_hash()` (~1.1 km grid cell) and `extract_field_coordinates()` (field point → polygon centroid → farm centroid).
+  - `fetch_weather_with_fallback()` orchestrating fresh cache → live provider chain → stale cache → persisted `weather_observations` DB fallback → honest `ClimateUnavailableError` (`503`).
+  - `compute_climate_indicators()` (crop-specific heat thresholds: Maize/Rice `35°C`, Sorghum `38°C`; dry-spell/drought indicators; heavy-rain days; non-diagnostic high-humidity advisory; soil-moisture availability) and `generate_weather_recommendations()` validated through Phase 6 `validate_recommendation_safety`.
+- `services/api/app/api/schemas_climate.py` and `services/api/app/api/climate.py` (`/api/v1/climate`: `/forecast`, `/history`, `/indicators`, `/fields/{field_id}/summary`, `/observations/ingest`) registered in `services/api/app/main.py` with injectable `weather_providers`.
+- Offline Phase 7 test suites (`services/api/tests/test_agro_climate_service.py`, `services/api/tests/test_agro_climate_api.py`) bringing total backend tests to 50.
+- `docs/phases/PHASE_7_CLOSURE_REPORT.md`.
+
+#### Fixed
+- Anchored cache `expires_at` / `stale_until` to the injected `current_time` parameter inside `_serialize_series()` so freshness/staleness evaluation is deterministic (caught by `test_provider_failover_stale_cache_db_fallback_and_honest_outage`).
+
+#### Changed
+- Updated `ApiMetaResponse.phase` to `"Phase 7 — AgroClimate"`, `README.md`, and `docs/product/ROADMAP.md`.
+
 ### Phase 6 — PlantHealth Diagnostics, Expert Review Queue & Safety-Gated Guidance (2026-12-22)
 
 #### Added
