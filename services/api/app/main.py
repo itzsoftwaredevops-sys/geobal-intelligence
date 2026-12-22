@@ -33,12 +33,14 @@ from app.adapters.storage import (
 from app.api.auth import router as auth_router
 from app.api.crop_health import router as crop_health_router
 from app.api.crops import router as crops_router
+from app.api.diagnoses import router as diagnoses_router
 from app.api.farms import router as farms_router
 from app.api.fields import router as fields_router
 from app.api.health import router as health_router
 from app.api.meta import router as meta_router
 from app.api.ml import router as ml_router
 from app.api.organizations import router as organizations_router
+from app.api.plant_health import router as plant_health_router
 from app.api.users import router as users_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, request_id_ctx
@@ -246,6 +248,8 @@ def create_app(
     app.include_router(fields_router)
     app.include_router(crops_router)
     app.include_router(crop_health_router)
+    app.include_router(diagnoses_router)
+    app.include_router(plant_health_router)
     return app
 
 

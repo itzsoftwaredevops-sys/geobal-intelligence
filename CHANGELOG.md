@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 6 — PlantHealth Diagnostics, Expert Review Queue & Safety-Gated Guidance (2026-12-22)
+
+#### Added
+- Shared PlantHealth enums in `services/api/app/core/schemas.py`: `DiagnosisStatus`, `SeverityLevel`, `ExpertReviewDecision`, and `RecommendationSourceType`.
+- `services/api/app/services/plant_health.py` domain engine:
+  - Growth-stage context resolution against `crop_calendars` without inventing missing/out-of-range stages.
+  - Curated non-diagnostic nutrient-deficiency indicator catalog (N, P, K, Zn/Fe, Mg) for Maize, Rice, and Sorghum with differentiation notes and verification disclaimers.
+  - Deterministic recommendation safety guardrail (`validate_recommendation_safety`) blocking banned WHO Class Ia/Ib hazardous substances for all roles and blocking unverified numeric chemical dosage rates for non-expert-authored sources.
+  - Non-chemical IPM draft guidance generator (`planthealth-ipm-v1.0`) with localized title/escalation headers (`en`, `ha`, `yo`, `ig`, `fr`), draft FAO/IITA/AfricaRice/ICRISAT references, and mandatory confirmation gating.
+- `services/api/app/api/schemas_plant_health.py`, `services/api/app/api/diagnoses.py` (`/api/v1/diagnoses`), and `services/api/app/api/plant_health.py` (`/api/v1/plant-health`):
+  - Diagnoses CRUD (`POST /`, `GET /`, `GET /{diagnosis_id}`, `PATCH /{diagnosis_id}`) strictly blocking direct `EXPERT_CONFIRMED` / `REJECTED` transitions and direct edits to confirmed diagnoses.
+  - Severity-prioritized `GET /api/v1/diagnoses/review-queue` (declared ahead of `/{diagnosis_id}`) and immutable `POST`/`GET /api/v1/diagnoses/{diagnosis_id}/expert-reviews` gated strictly to `expert_reviews:write` (`AGRONOMIST` / `GLOBAL_ADMIN`).
+  - Field summaries (`GET /fields/{field_id}/summary`), chronological diagnosis + field-report history (`GET /fields/{field_id}/history`), nutrient screening (`GET /nutrient-indicators`), `field-reports` CRUD, and safety-checked `recommendations` with explicit agronomist approval (`POST /recommendations/{id}/approve`).
+- Registered both routers in `services/api/app/main.py` (no Alembic migration needed — all tables already existed in `20261222_0001`).
+- Phase 6 test suites (`services/api/tests/test_plant_health_service.py`, `services/api/tests/test_plant_health_api.py`) bringing total backend tests to 45.
+- `docs/phases/PHASE_6_CLOSURE_REPORT.md`.
+
+#### Changed
+- Updated `ApiMetaResponse.phase` to `"Phase 6 — PlantHealth"`, `README.md`, and `docs/product/ROADMAP.md`.
+
 ### Phase 5 — CropVision AI Infrastructure, Governance & Inference Contract (2026-12-22)
 
 #### Added

@@ -27,6 +27,35 @@ class CropVisionStatus(StrEnum):
     MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
 
 
+class DiagnosisStatus(StrEnum):
+    POSSIBLE_SYMPTOM = "POSSIBLE_SYMPTOM"
+    AI_SCREENING = "AI_SCREENING"
+    UNCERTAIN = "UNCERTAIN"
+    EXPERT_CONFIRMED = "EXPERT_CONFIRMED"
+    REJECTED = "REJECTED"
+
+
+class SeverityLevel(StrEnum):
+    UNKNOWN = "UNKNOWN"
+    LOW = "LOW"
+    MODERATE = "MODERATE"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+
+class ExpertReviewDecision(StrEnum):
+    CONFIRM = "CONFIRM"
+    RECLASSIFY = "RECLASSIFY"
+    REJECT = "REJECT"
+    NEEDS_MORE_DATA = "NEEDS_MORE_DATA"
+
+
+class RecommendationSourceType(StrEnum):
+    RULE_ENGINE = "RULE_ENGINE"
+    KNOWLEDGE_BASE = "KNOWLEDGE_BASE"
+    EXPERT_AUTHORED = "EXPERT_AUTHORED"
+
+
 class ProvenanceClass(StrEnum):
     OBSERVED = "OBSERVED"
     MODEL_ESTIMATE = "MODEL_ESTIMATE"
@@ -94,7 +123,7 @@ class HealthReadyResponse(BaseModel):
 class ApiMetaResponse(BaseModel):
     product: str = "GEOBAL INTELLIGENCE"
     api_version: str = "v1"
-    phase: str = "Phase 5 — CropVision AI"
+    phase: str = "Phase 6 — PlantHealth"
     environment: str
     cropvision_default_status: CropVisionStatus = CropVisionStatus.NOT_TRAINED
     supported_locales: list[str] = Field(default_factory=lambda: ["en", "ha", "yo", "ig", "fr"])
