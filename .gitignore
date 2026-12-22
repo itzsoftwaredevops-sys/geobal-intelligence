@@ -1,0 +1,84 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node.js / Next.js / Frontend
+node_modules/
+.next/
+.turbo/
+out/
+coverage/
+*.tsbuildinfo
+.pnpm-store/
+
+# Machine Learning & Large Geospatial Artifacts
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.tflite
+*.h5
+*.hdf5
+*.tif
+*.tiff
+*.geotiff
+*.nc
+*.grib
+*.shp
+*.shx
+*.dbf
+ml/datasets/raw/
+ml/datasets/processed/
+ml/model-registry/artifacts/
+mlruns/
+
+# Databases & Local Storage
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.sql.gz
+postgres_data/
+redis_data/
+minio_data/
+
+# Logs & Temporary Files
+logs/
+*.log
+tmp/
+temp/
+*.tmp
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
