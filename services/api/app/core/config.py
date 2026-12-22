@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     jwt_audience: str = "geobal-clients"
     cookie_secure: bool | None = None
 
+    # CropVision inference worker (Phase 5) — empty defaults to honest NOT_TRAINED backend
+    cropvision_service_url: str = ""
+    cropvision_timeout_seconds: float = 5.0
+
     @field_validator("access_token_ttl_minutes")
     @classmethod
     def _validate_access_ttl(cls, value: int) -> int:

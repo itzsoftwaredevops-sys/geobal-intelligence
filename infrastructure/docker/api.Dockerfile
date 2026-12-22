@@ -23,6 +23,7 @@ COPY --from=builder /install /usr/local
 COPY services/api/alembic.ini ./alembic.ini
 COPY services/api/alembic ./alembic
 COPY services/api/app ./app
+COPY ml ./ml
 
 USER geobal
 EXPOSE 8000

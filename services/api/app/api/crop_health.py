@@ -19,6 +19,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from ml.inference.quality import assess_image_quality
 from sqlalchemy.orm import Session
 
 from app.api.schemas_agriculture import (
@@ -33,6 +34,7 @@ from app.core.rbac import AuthContext, get_auth_context, get_db_session, require
 from app.core.schemas import CropVisionStatus, PaginatedResponse, PaginationMeta
 from app.core.security import enforce_rate_limit
 from app.db.models import (
+    Crop,
     CropCycle,
     CropImage,
     Farm,
@@ -41,6 +43,7 @@ from app.db.models import (
     InferenceRecord,
     Membership,
     Observation,
+    Prediction,
 )
 from app.services.audit import record_audit_event
 from app.services.geospatial import ewkt_to_geojson, geometry_to_ewkt, validate_geojson_point
@@ -49,7 +52,7 @@ from app.services.media import sanitize_uploaded_image
 router = APIRouter(prefix="/api/v1/crop-health", tags=["Crop Health & Observations"])
 
 
-def _to_image_response(img: CropImage) -> CropImageResponse:
+def _to_image_response(img: CropImage, issues: list[str] | None = None) -> CropImageResponse:
     return CropImageResponse(
         id=img.id,
         observation_id=img.observation_id,
@@ -58,7 +61,9 @@ def _to_image_response(img: CropImage) -> CropImageResponse:
         height_px=img.height_px,
         size_bytes=img.size_bytes,
         sha256_hash=img.sha256_hash,
+        quality_score=img.quality_score,
         quality_status=img.quality_status,
+        quality_issues=issues or [],
         captured_at=img.captured_at,
         is_simulated=img.is_simulated,
     )
@@ -268,6 +273,7 @@ async def upload_observation_image(
 
     object_key = f"orgs/{obs.organization_id}/obs/{obs.id}/{uuid4()}.{sanitized.extension}"
     request.app.state.storage.put_bytes(object_key, sanitized.content, sanitized.mime_type)
+    quality = assess_image_quality(sanitized.content)
 
     crop_image = CropImage(
         organization_id=obs.organization_id,
@@ -278,7 +284,8 @@ async def upload_observation_image(
         width_px=sanitized.width_px,
         height_px=sanitized.height_px,
         size_bytes=sanitized.size_bytes,
-        quality_status="PENDING",
+        quality_score=quality.quality_score,
+        quality_status=quality.quality_status,
     )
     db.add(crop_image)
     db.flush()
@@ -294,11 +301,12 @@ async def upload_observation_image(
             "observation_id": str(obs.id),
             "mime_type": sanitized.mime_type,
             "size_bytes": sanitized.size_bytes,
+            "quality_status": quality.quality_status,
         },
     )
     db.commit()
     db.refresh(crop_image)
-    return _to_image_response(crop_image)
+    return _to_image_response(crop_image, issues=quality.issues)
 
 
 @router.get(
@@ -343,10 +351,11 @@ def get_observation_image_url(
 )
 def analyze_observation(
     obs_id: UUID,
+    request: Request,
     auth: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db_session),
 ) -> AnalyzeObservationResponse:
-    """Honest pre-Phase-5 CropVision contract returning explicit NOT_TRAINED."""
+    """Invoke replaceable CropVision backend and persist InferenceRecord + Prediction."""
     obs = db.get(Observation, obs_id)
     if obs is None:
         raise HTTPException(
@@ -361,37 +370,73 @@ def analyze_observation(
         .order_by(CropImage.captured_at.asc())
         .limit(1)
     )
+    image_bytes: bytes | None = None
+    if first_image is not None:
+        try:
+            image_bytes = request.app.state.storage.get_bytes(first_image.object_key)
+        except OSError:
+            image_bytes = None
+
+    crop_code: str | None = None
+    if obs.crop_cycle_id is not None:
+        cycle = db.get(CropCycle, obs.crop_cycle_id)
+        if cycle is not None:
+            crop = db.get(Crop, cycle.crop_id)
+            crop_code = crop.code if crop is not None else None
+
+    out = request.app.state.inference_backend.predict(image_bytes, crop_code=crop_code)
+    status_enum = CropVisionStatus(out.status)
+
     record = InferenceRecord(
         organization_id=obs.organization_id,
         crop_image_id=first_image.id if first_image is not None else None,
         model_version_id=None,
-        status=CropVisionStatus.NOT_TRAINED.value,
-        latency_ms=0.0,
+        status=status_enum.value,
+        latency_ms=out.latency_ms,
         request_id=request_id_ctx.get(),
     )
     db.add(record)
     db.flush()
+
+    prediction = Prediction(
+        organization_id=obs.organization_id,
+        inference_record_id=record.id,
+        engine="CROPVISION",
+        status=status_enum.value,
+        predicted_label=out.predicted_label,
+        confidence=out.confidence,
+        calibrated_probabilities=out.calibrated_probabilities,
+        uncertainty_flags=out.uncertainty_flags,
+    )
+    db.add(prediction)
+    db.flush()
+
     record_audit_event(
         db,
-        action="cropvision.analyze_not_trained",
+        action="cropvision.analyze",
         resource_type="inference_record",
         resource_id=record.id,
         actor_user_id=auth.user.id,
         organization_id=obs.organization_id,
         request_id=request_id_ctx.get(),
+        metadata={"status": status_enum.value, "model_version": out.model_version},
     )
     db.commit()
     db.refresh(record)
     return AnalyzeObservationResponse(
         inference_record_id=record.id,
+        prediction_id=prediction.id,
         observation_id=obs.id,
-        status=CropVisionStatus.NOT_TRAINED,
-        model_version="none",
-        predicted_label=None,
-        confidence=None,
-        message=(
-            "No validated CropVision model is registered yet (Phase 5). "
-            "Refer this observation to a qualified agronomist."
-        ),
+        status=status_enum,
+        model_version=out.model_version,
+        predicted_label=out.predicted_label,
+        confidence=out.confidence,
+        calibrated_probabilities=out.calibrated_probabilities,
+        uncertainty_flags=out.uncertainty_flags,
+        latency_ms=out.latency_ms,
+        quality_score=out.quality.quality_score if out.quality else None,
+        quality_status=out.quality.quality_status if out.quality else None,
+        quality_issues=out.quality.issues if out.quality else [],
+        message=out.message,
         executed_at=record.executed_at,
     )

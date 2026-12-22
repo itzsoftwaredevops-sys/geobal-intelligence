@@ -1,0 +1,233 @@
+"""Tests for anti-leakage splits, metrics, confidence gating, quality checks, and inference."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from ml.datasets.splitting import SampleRecord, build_grouped_splits
+from ml.evaluation.metrics import (
+    apply_confidence_policy,
+    compute_classification_metrics,
+    validate_promotion_gate,
+)
+from ml.inference.engine import (
+    HttpInferenceClient,
+    NotTrainedInferenceBackend,
+    OnnxRuntimeInferenceBackend,
+)
+from ml.inference.quality import assess_image_quality
+from ml.training.train_cropvision import (
+    TrainingConfig,
+    TrainingDependencyError,
+    TrainingGateError,
+    train_and_export_onnx,
+)
+from PIL import Image, ImageDraw
+
+
+def _make_textured_jpeg(size: tuple[int, int] = (256, 256)) -> bytes:
+    img = Image.new("RGB", size, color=(60, 120, 60))
+    draw = ImageDraw.Draw(img)
+    for x in range(0, size[0], 12):
+        draw.line([(x, 0), (x, size[1])], fill=(210, 230, 190), width=2)
+    for y in range(0, size[1], 12):
+        draw.line([(0, y), (size[0], y)], fill=(25, 55, 25), width=2)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=92)
+    return buf.getvalue()
+
+
+def _make_solid_jpeg(rgb: tuple[int, int, int], size: tuple[int, int] = (200, 200)) -> bytes:
+    img = Image.new("RGB", size, color=rgb)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
+def test_grouped_splits_prevent_leakage_and_reject_random_or_simulated() -> None:
+    records = [
+        SampleRecord(
+            sample_id=f"s-{g}-{i}",
+            label="healthy" if g % 2 == 0 else "blight",
+            group_id=f"farm-{g}",
+        )
+        for g in range(10)
+        for i in range(3)
+    ]
+    manifest = build_grouped_splits(records, "FARM_GROUPED", seed=7)
+    manifest.assert_zero_leakage()
+    assert len(manifest.train) + len(manifest.val) + len(manifest.independent_test) == 30
+    assert len(manifest.manifest_hash_sha256) == 64
+
+    # Deterministic repeatability
+    manifest_2 = build_grouped_splits(records, "FARM_GROUPED", seed=7)
+    assert manifest.manifest_hash_sha256 == manifest_2.manifest_hash_sha256
+
+    # Rejects RANDOM
+    with pytest.raises(ValueError, match="prohibited"):
+        build_grouped_splits(records, "RANDOM")
+
+    # Rejects simulated records
+    with pytest.raises(ValueError, match="Simulated"):
+        build_grouped_splits(
+            records
+            + [
+                SampleRecord(
+                    sample_id="sim-1",
+                    label="healthy",
+                    group_id="farm-99",
+                    is_simulated=True,
+                )
+            ],
+            "FARM_GROUPED",
+        )
+
+
+def test_evaluation_metrics_calibration_and_confidence_policy() -> None:
+    labels = ["healthy", "blight"]
+    y_true = ["healthy", "healthy", "blight", "blight"]
+    y_pred = ["healthy", "blight", "blight", "blight"]
+    y_probs = [[0.9, 0.1], [0.4, 0.6], [0.2, 0.8], [0.1, 0.9]]
+
+    report = compute_classification_metrics(y_true, y_pred, labels, y_probs=y_probs)
+    assert report.accuracy == 0.75
+    assert report.sample_count == 4
+    assert report.confusion_matrix == [[1, 1], [0, 2]]
+    assert report.per_class["blight"].recall == 1.0
+    assert report.ece_calibration is not None and 0.0 <= report.ece_calibration <= 1.0
+    assert report.brier_score is not None and 0.0 <= report.brier_score <= 1.0
+
+    confident = apply_confidence_policy([0.92, 0.08], labels)
+    assert confident.status == "PREDICTED"
+    assert confident.predicted_label == "healthy"
+    assert confident.uncertainty_flags == []
+
+    uncertain = apply_confidence_policy([0.52, 0.48], labels)
+    assert uncertain.status == "UNCERTAIN_HUMAN_REVIEW_REQUIRED"
+    assert "LOW_CONFIDENCE" in uncertain.uncertainty_flags
+    assert "HIGH_ENTROPY_OOD" in uncertain.uncertainty_flags
+
+
+def test_promotion_gate_enforces_scientific_evidence() -> None:
+    assert validate_promotion_gate(
+        "EXPERIMENT",
+        "CANDIDATE",
+        artifact_uri=None,
+        onnx_sha256=None,
+        eval_types_present=set(),
+        agronomist_signoff=False,
+    )
+    assert (
+        validate_promotion_gate(
+            "EXPERIMENT",
+            "CANDIDATE",
+            artifact_uri="s3://bucket/m.onnx",
+            onnx_sha256="a" * 64,
+            eval_types_present=set(),
+            agronomist_signoff=False,
+        )
+        == []
+    )
+    assert validate_promotion_gate(
+        "CANDIDATE",
+        "STAGING",
+        artifact_uri="s3://bucket/m.onnx",
+        onnx_sha256="a" * 64,
+        eval_types_present=set(),
+        agronomist_signoff=False,
+    )
+    assert validate_promotion_gate(
+        "STAGING",
+        "PRODUCTION",
+        artifact_uri="s3://bucket/m.onnx",
+        onnx_sha256="a" * 64,
+        eval_types_present={"INDEPENDENT_TEST"},
+        agronomist_signoff=False,
+    )
+    assert (
+        validate_promotion_gate(
+            "STAGING",
+            "PRODUCTION",
+            artifact_uri="s3://bucket/m.onnx",
+            onnx_sha256="a" * 64,
+            eval_types_present={"INDEPENDENT_TEST", "EXTERNAL_OOD"},
+            agronomist_signoff=True,
+        )
+        == []
+    )
+
+
+def test_image_quality_gate_detects_sharp_dark_glare_and_blurry() -> None:
+    sharp = assess_image_quality(_make_textured_jpeg())
+    assert sharp.quality_status == "PASSED"
+    assert sharp.issues == []
+
+    dark = assess_image_quality(_make_solid_jpeg((10, 10, 10)))
+    assert dark.quality_status == "POOR_QUALITY_RECAPTURE"
+    assert "TOO_DARK" in dark.issues
+    assert "BLURRY_MOTION_OR_FOCUS" in dark.issues
+
+    glare = assess_image_quality(_make_solid_jpeg((250, 250, 250)))
+    assert glare.quality_status == "POOR_QUALITY_RECAPTURE"
+    assert "OVEREXPOSED_GLARE" in glare.issues
+
+
+def test_inference_backends_and_cropvision_microservice(tmp_path: Path) -> None:
+    img_bytes = _make_textured_jpeg()
+    nt = NotTrainedInferenceBackend().predict(img_bytes, crop_code="maize")
+    assert nt.status == "NOT_TRAINED"
+    assert nt.predicted_label is None
+    assert nt.quality is not None and nt.quality.quality_status == "PASSED"
+
+    fake_artifact = tmp_path / "model.onnx"
+    fake_artifact.write_bytes(b"corrupted-bytes")
+    onnx_bad = OnnxRuntimeInferenceBackend(fake_artifact, "0" * 64, "cv-1", ["healthy"]).predict(
+        img_bytes
+    )
+    assert onnx_bad.status == "MODEL_UNAVAILABLE"
+
+    http_down = HttpInferenceClient("http://127.0.0.1:1", timeout_seconds=0.3).predict(img_bytes)
+    assert http_down.status == "MODEL_UNAVAILABLE"
+
+    # Standalone CropVision microservice contract (isolated load avoids colliding with API app)
+    import importlib.util
+
+    cv_main_path = Path(__file__).resolve().parents[2] / "cropvision" / "app" / "main.py"
+    spec = importlib.util.spec_from_file_location("geobal_cropvision_main", cv_main_path)
+    assert spec is not None and spec.loader is not None
+    cv_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cv_module)
+    create_cropvision_app = cv_module.create_cropvision_app
+
+    cv_app = create_cropvision_app(backend=NotTrainedInferenceBackend())
+    with TestClient(cv_app) as client:
+        ready = client.get("/health/ready")
+        assert ready.status_code == 200
+        assert ready.json()["model_loaded"] is False
+        assert ready.json()["default_status"] == "NOT_TRAINED"
+
+        res = client.post(
+            "/v1/infer",
+            data={"crop_code": "rice"},
+            files={"file": ("leaf.jpg", img_bytes, "image/jpeg")},
+        )
+        assert res.status_code == 200
+        assert res.json()["status"] == "NOT_TRAINED"
+        assert res.json()["quality_status"] == "PASSED"
+
+
+def test_training_preflight_blocks_unverified_license() -> None:
+    records = [
+        SampleRecord(sample_id=f"s-{g}", label="healthy", group_id=f"g-{g}") for g in range(6)
+    ]
+    manifest = build_grouped_splits(records, "FARM_GROUPED")
+    cfg = TrainingConfig(crop="maize", architecture="mobilenet_v3_small")
+
+    with pytest.raises(TrainingGateError, match="license"):
+        train_and_export_onnx(license_verified=False, split_manifest=manifest, config=cfg)
+
+    with pytest.raises(TrainingDependencyError):
+        train_and_export_onnx(license_verified=True, split_manifest=manifest, config=cfg)

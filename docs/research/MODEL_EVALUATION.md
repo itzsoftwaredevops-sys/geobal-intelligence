@@ -17,6 +17,8 @@
 
 > **Honesty Rule:** No benchmark scores, accuracy percentages, or latency numbers exist yet. Zero fabricated evaluation numbers may appear in docs, UI mockups, or pitch views.
 
+> **Phase 5 Harness Status (2026-12-22):** The deterministic evaluation harness (`ml/evaluation/metrics.py`), anti-leakage grouped split generator (`ml/datasets/splitting.py`), confidence/OOD rejection policy, promotion gate enforcement (`POST /api/v1/ml/models/{id}/promote`), and image quality gate (`ml/inference/quality.py`) are implemented and unit/API-tested with synthetic fixtures. No licensed dataset has been downloaded (`0 B`) and no real model has been trained or evaluated; every CropVision baseline row above remains honestly **`NOT_TRAINED`**.
+
 ---
 
 ## 2. Mandatory Evaluation Metrics

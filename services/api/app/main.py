@@ -14,6 +14,11 @@ from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from ml.inference.engine import (
+    HttpInferenceClient,
+    InferenceBackend,
+    NotTrainedInferenceBackend,
+)
 from sqlalchemy.engine import Engine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -32,6 +37,7 @@ from app.api.farms import router as farms_router
 from app.api.fields import router as fields_router
 from app.api.health import router as health_router
 from app.api.meta import router as meta_router
+from app.api.ml import router as ml_router
 from app.api.organizations import router as organizations_router
 from app.api.users import router as users_router
 from app.core.config import Settings, get_settings
@@ -71,6 +77,7 @@ def create_app(
     cache: CacheBackend | None = None,
     storage: ObjectStorageBackend | None = None,
     queue: TaskQueueBackend | None = None,
+    inference_backend: InferenceBackend | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
     configure_logging(level=cfg.log_level, service_name=cfg.service_name)
@@ -130,11 +137,22 @@ def create_app(
         lifespan=lifespan,
     )
 
+    active_inference: InferenceBackend
+    if inference_backend is not None:
+        active_inference = inference_backend
+    elif cfg.cropvision_service_url:
+        active_inference = HttpInferenceClient(
+            cfg.cropvision_service_url, timeout_seconds=cfg.cropvision_timeout_seconds
+        )
+    else:
+        active_inference = NotTrainedInferenceBackend()
+
     app.state.settings = cfg
     app.state.db_engine = engine
     app.state.cache = cache_backend
     app.state.storage = storage_backend
     app.state.queue = queue_backend
+    app.state.inference_backend = active_inference
 
     app.add_middleware(
         CORSMiddleware,
@@ -220,6 +238,7 @@ def create_app(
 
     app.include_router(health_router)
     app.include_router(meta_router)
+    app.include_router(ml_router)
     app.include_router(auth_router)
     app.include_router(users_router)
     app.include_router(organizations_router)

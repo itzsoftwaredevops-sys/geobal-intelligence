@@ -17,7 +17,8 @@ GEOBAL INTELLIGENCE is a globally deployable, research-backed Agricultural Intel
 | **Phase 2** | Backend Core & Infrastructure | **CONDITIONALLY VERIFIED** | FastAPI modular monolith (`services/api`), 39 domain entities (+ join = 40 tables), Alembic initial migration, PostGIS GiST DDL, Redis/S3/queue adapters, worker runtime, Docker Compose, Nginx, and GitHub Actions CI implemented and verified via `ruff`, `mypy`, `pytest` (18/18), and PG `--sql` DDL. Live Docker/PostGIS/Redis execution pending container environment/CI. See [Phase 2 Closure Report](docs/phases/PHASE_2_CLOSURE_REPORT.md). |
 | **Phase 3** | Identity, RBAC, MFA & Organizations | **CONDITIONALLY VERIFIED** | Argon2id auth, JWT + rotating refresh (reuse revocation), encrypted TOTP MFA, rate limiting (`429 Retry-After`), 8-role permission seeds, `/auth`, `/users` (privacy export/erasure), `/organizations`, `data_access_grants`, immutable `audit_logs`, and strict `404` cross-tenant IDOR protection verified via `ruff`, `mypy`, `pytest` (26/26), and static security scan. Live PG/Redis execution pending Docker/CI. See [Phase 3 Closure Report](docs/phases/PHASE_3_CLOSURE_REPORT.md). |
 | **Phase 4** | Farm, Field, Crop & Secure Observation Uploads | **CONDITIONALLY VERIFIED** | `/farms`, `/fields` (EPSG:4326 validation + geodesic area), `/crops` (localized catalog, draft `NG` calendars, cycles, activities), `/crop-health` (`Idempotency-Key` replay, 7-step magic-byte/EXIF-stripping image upload, presigned URLs, honest `NOT_TRAINED` `/analyze`), and farm-level RBAC/IDOR checks verified via `ruff`, `mypy`, `pytest` (33/33). Live PostGIS/MinIO execution pending Docker/CI. See [Phase 4 Closure Report](docs/phases/PHASE_4_CLOSURE_REPORT.md). |
-| **Phase 5–15** | CropVision AI, PlantHealth, Climate, GeoAgro, Offline, Hardening & Pilot | **PLANNED** | No trained ML models, live weather/satellite feeds, or downloaded datasets exist yet. See [Development Roadmap](docs/product/ROADMAP.md). |
+| **Phase 5** | CropVision AI Infrastructure, Governance & Inference | **CONDITIONALLY VERIFIED** | `ml/` package (anti-leakage grouped splitting, evaluation/calibration metrics, promotion gate, Pillow blur/brightness/resolution quality gate, replaceable `NotTrained`/`ONNX`/`HTTP` inference backends, license-gated training blueprint), standalone `services/cropvision` microservice + Dockerfile/Compose (`ml` profile), and `/api/v1/ml` governance APIs wired to `/crop-health` persistence. Default remains honest `NOT_TRAINED`; `0` datasets downloaded, `0` models trained. See [Phase 5 Closure Report](docs/phases/PHASE_5_CLOSURE_REPORT.md). |
+| **Phase 6–15** | PlantHealth, Climate, GeoAgro, PestRisk, Growth, Advisor, FoodSecurity, Offline, Hardening & Pilot | **PLANNED** | No trained ML models, live weather/satellite feeds, or downloaded datasets exist yet. See [Development Roadmap](docs/product/ROADMAP.md). |
 
 > **Scientific & Data Honesty Notice:** No machine learning models have been trained yet (all CropVision inference contracts default to explicit `NOT_TRAINED` / `MODEL_UNAVAILABLE` states), no external datasets have been downloaded, and no production statistics exist. Any future demonstration environments must visibly label synthetic records with `is_simulated = true`.
 
@@ -73,7 +74,7 @@ GEOBAL INTELLIGENCE is a globally deployable, research-backed Agricultural Intel
 
 Only Phase 0 documentation/governance and Phase 1 frontend packages/apps exist today — **no empty backend, ML, or infrastructure directories are created** ahead of their implementation phases.
 
-### Created in Phases 0–2
+### Created in Phases 0–5
 
 ```text
 geobal-intelligence/
@@ -87,14 +88,21 @@ geobal-intelligence/
 │   └── research-workspace/       # GEOBAL RESEARCH ML workspace shell (port 3004)
 ├── infrastructure/
 │   ├── database/init/            # PostGIS & pgcrypto init SQL
-│   └── docker/                   # api/worker Python 3.12 Dockerfiles + nginx.conf
+│   └── docker/                   # api/worker/cropvision Dockerfiles + nginx.conf
+├── ml/
+│   ├── datasets/                 # Anti-leakage grouped split manifests (SHA-256)
+│   ├── evaluation/               # Classification, calibration, OOD & promotion gates
+│   ├── inference/                # Image quality gate & replaceable inference backends
+│   ├── training/                 # License-gated MobileNetV3/EfficientNet blueprint
+│   └── requirements-train.txt    # Decoupled Python 3.12 training deps (not installed locally)
 ├── packages/
 │   ├── design-system/            # Brand tokens, light/dark themes, WCAG AA contrast tests
 │   ├── localization/             # en, ha, yo, ig, fr dictionaries & React LocaleProvider
 │   ├── shared-types/             # Shared strict TypeScript domain contracts
 │   └── ui/                       # Accessible component library, shells, state banners & charts
 ├── services/
-│   └── api/                      # FastAPI modular monolith, 40 tables, Alembic, adapters, worker
+│   ├── api/                      # FastAPI modular monolith, 40 tables, Alembic, RBAC, ML API
+│   └── cropvision/               # Standalone CPU-compatible CropVision inference service (:8001)
 ├── docs/
 │   ├── architecture/
 │   ├── phases/
@@ -103,15 +111,15 @@ geobal-intelligence/
 │   ├── research/
 │   └── security/
 ├── .env.example
-├── docker-compose.yml            # Profiles: core (pg/redis/minio/api/worker), edge (+nginx)
+├── docker-compose.yml            # Profiles: core, edge (+nginx), ml (+cropvision)
 └── ...root configs & governance files
 ```
 
-### Planned in Phases 3–15
+### Planned in Phases 6–15
 
-- `services/` (`cropvision`, `planthealth`, `agroclimate`, `geoagro`, `pestrisk`, `cropgrowth`, `agroadvisor`, `foodsecurity`)
+- `services/` (`planthealth`, `agroclimate`, `geoagro`, `pestrisk`, `cropgrowth`, `agroadvisor`, `foodsecurity`)
 - `packages/` (`api-contracts`)
-- `ml/` (`datasets`, `training`, `evaluation`, `inference`, `model-registry`, `experiments`)
+- `ml/` (`model-registry` artifacts, `experiments` runs — only after dataset licensing & approval)
 - `scripts/` and `tests/`
 
 ---
@@ -180,6 +188,8 @@ pnpm dev:research       # http://localhost:3004
 - [Security Disclosure Policy](SECURITY.md)
 - [Changelog](CHANGELOG.md)
 - [Phase 0 Closure Report](docs/phases/PHASE_0_CLOSURE_REPORT.md)
+- [Phase 4 Closure Report](docs/phases/PHASE_4_CLOSURE_REPORT.md)
+- [Phase 5 Closure Report](docs/phases/PHASE_5_CLOSURE_REPORT.md)
 
 ---
 

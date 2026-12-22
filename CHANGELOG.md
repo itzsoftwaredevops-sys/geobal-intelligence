@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 5 — CropVision AI Infrastructure, Governance & Inference Contract (2026-12-22)
+
+#### Added
+- `ml/` scientific ML package (decoupled from heavy GPU wheels; `ml/requirements-train.txt` targets approved Python 3.12 training environments and is NOT installed locally):
+  - `ml/datasets/splitting.py`: anti-leakage grouped splitting (`FARM_GROUPED`, `GEO_GROUPED`, `SESSION_GROUPED`, `PLANT_GROUPED`), blocking `RANDOM` and `is_simulated=True` rows, emitting deterministic SHA-256 `SplitManifest` with `assert_zero_leakage()`.
+  - `ml/evaluation/metrics.py`: classification metrics (accuracy, per-class precision/recall/F1, macro F1, confusion matrix), ECE/Brier calibration, entropy-aware confidence/OOD rejection policy (`apply_confidence_policy`), and lifecycle promotion gate (`validate_promotion_gate`).
+  - `ml/inference/quality.py`: deterministic Pillow image quality assessment (resolution, brightness, discrete Laplacian blur variance → `PASSED` / `POOR_QUALITY_RECAPTURE`).
+  - `ml/inference/engine.py`: replaceable `InferenceBackend` protocol with `NotTrainedInferenceBackend` (honest default), `OnnxRuntimeInferenceBackend` (mandatory SHA-256 verification), and `HttpInferenceClient` (`MODEL_UNAVAILABLE` on unreachable/HTTP errors).
+  - `ml/training/train_cropvision.py`: MobileNetV3-small / EfficientNet-B0 training & ONNX export blueprint enforcing license-verification and zero-leakage pre-flight gates.
+- Standalone `services/cropvision/` microservice (`GET /health/live`, `GET /health/ready`, `POST /v1/infer`), `infrastructure/docker/cropvision.Dockerfile`, and `docker-compose.yml` `ml` profile service.
+- `/api/v1/ml` governance router & schemas (`services/api/app/api/ml.py`, `schemas_ml.py`): `/status`, `/datasets`, `/datasets/{id}/verify-license`, `/datasets/{id}/versions`, `/experiments`, `/models`, `/models/{id}/evaluations`, `/models/{id}/promote`, and `/inference/{record_id}` with RBAC, MFA gates for `GLOBAL_ADMIN` license/promotion actions, audit logging, and strict `404` / tenant checks.
+- Phase 5 test suites (`services/api/tests/test_ml_pipeline.py`, `services/api/tests/test_ml_api.py`) bringing total backend tests to 40.
+- `docs/phases/PHASE_5_CLOSURE_REPORT.md`.
+
+#### Changed
+- `services/api/app/api/crop_health.py` computes and persists real image quality metrics on upload and delegates `/analyze` to injectable `app.state.inference_backend`, persisting both `InferenceRecord` and `Prediction`.
+- `services/api/app/api/meta.py` removed duplicate `/ml/status` route (consolidated under `/api/v1/ml/status`).
+- `infrastructure/docker/api.Dockerfile` copies `ml/` into the API image; `services/api/pyproject.toml` configures `mypy_path` and `pythonpath` for `ml/`.
+- Updated `README.md`, `docs/product/ROADMAP.md`, `docs/research/MODEL_EVALUATION.md`, and `/api/v1/meta` phase label.
+
+#### Fixed
+- Isolated `services/cropvision/app/main.py` import via `importlib.util.spec_from_file_location` in `test_ml_pipeline.py` to avoid `sys.modules["app"]` collision with `services/api/app`.
+- Replaced FastAPI default calls with `Annotated` parameters in `services/cropvision/app/main.py` and resolved `ruff` lint/import-order rules across `ml/`, `services/api/`, and `services/cropvision/`.
+
 ### Phase 4 — Farm, Field, Crop Management & Secure Observation Uploads (2026-12-22)
 
 #### Added

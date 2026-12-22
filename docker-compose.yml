@@ -118,6 +118,16 @@ services:
     depends_on:
       - api
 
+  cropvision:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/cropvision.Dockerfile
+    profiles: ["ml"]
+    ports:
+      - "8001:8001"
+    environment:
+      PYTHONUNBUFFERED: "1"
+
 volumes:
   postgres_data:
   minio_data:

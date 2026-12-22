@@ -199,7 +199,9 @@ class CropImageResponse(BaseModel):
     height_px: int
     size_bytes: int
     sha256_hash: str
+    quality_score: float | None = None
     quality_status: str
+    quality_issues: list[str] = Field(default_factory=list)
     captured_at: datetime
     is_simulated: bool
 
@@ -229,10 +231,17 @@ class PresignedImageUrlResponse(BaseModel):
 
 class AnalyzeObservationResponse(BaseModel):
     inference_record_id: UUID
+    prediction_id: UUID | None = None
     observation_id: UUID
     status: CropVisionStatus = CropVisionStatus.NOT_TRAINED
     model_version: str = "none"
     predicted_label: str | None = None
     confidence: float | None = None
+    calibrated_probabilities: dict[str, float] = Field(default_factory=dict)
+    uncertainty_flags: list[str] = Field(default_factory=list)
+    latency_ms: float = 0.0
+    quality_score: float | None = None
+    quality_status: str | None = None
+    quality_issues: list[str] = Field(default_factory=list)
     message: str
     executed_at: datetime
