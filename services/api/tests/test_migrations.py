@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlalchemy as sa
 from alembic import command
 from app.db.session import create_db_engine
+
 from conftest import make_alembic_config
 
 REQUIRED_39_ENTITIES = {
