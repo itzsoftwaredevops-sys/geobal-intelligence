@@ -76,6 +76,13 @@ class PestIncidenceLevel(StrEnum):
     CRITICAL = "CRITICAL"
 
 
+class GrowthObservationSource(StrEnum):
+    FARMER = "FARMER"
+    EXTENSION_OFFICER = "EXTENSION_OFFICER"
+    AGRONOMIST = "AGRONOMIST"
+    SATELLITE_PROXY = "SATELLITE_PROXY"
+
+
 class ProvenanceClass(StrEnum):
     OBSERVED = "OBSERVED"
     MODEL_ESTIMATE = "MODEL_ESTIMATE"
@@ -143,7 +150,7 @@ class HealthReadyResponse(BaseModel):
 class ApiMetaResponse(BaseModel):
     product: str = "GEOBAL INTELLIGENCE"
     api_version: str = "v1"
-    phase: str = "Phase 9 — PestRisk"
+    phase: str = "Phase 10 — CropGrowth"
     environment: str
     cropvision_default_status: CropVisionStatus = CropVisionStatus.NOT_TRAINED
     supported_locales: list[str] = Field(default_factory=lambda: ["en", "ha", "yo", "ig", "fr"])

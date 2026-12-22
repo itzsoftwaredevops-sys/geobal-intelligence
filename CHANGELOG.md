@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 10 — CropGrowth Phenology Timelines, Harvest Records & Anomaly Detection (2026-12-22)
+
+#### Added
+- `GrowthObservationSource` enum (`FARMER`, `EXTENSION_OFFICER`, `AGRONOMIST`, `SATELLITE_PROXY`) in `services/api/app/core/schemas.py`.
+- `services/api/app/services/crop_growth.py`:
+  - `compute_yield_t_per_ha()`, `evaluate_stage_alignment()`, and `detect_growth_anomalies()` covering `STAGE_DELAY` (`FIELD_OBSERVED`/`OBSERVED`), `HEIGHT_BELOW_EXPECTED_RANGE` (draft conservative height envelopes pending NARS calibration), `VEGETATION_DROP_PROXY` / `SATELLITE_VIGOR_LOW` (`SATELLITE_PROXY`/`MODEL_ESTIMATE` with `ANOMALY_NOT_DISEASE_CONFIRMATION`), and `HARVEST_OVERDUE` (`CALENDAR_REFERENCE`).
+  - Explicit `PHENOLOGY_DISCLAIMER` separating direct field observations from calendar estimates and satellite proxies.
+- `services/api/app/api/schemas_crop_growth.py` and `services/api/app/api/crop_growth.py` (`/api/v1/crop-growth`: `POST`/`GET /growth-records` with `Idempotency-Key` replay, `POST /cycles/{cycle_id}/harvest`, `GET /cycles/{cycle_id}/timeline`, `GET /cycles/{cycle_id}/anomalies`) registered in `services/api/app/main.py` (strictly excluding cloud-masked satellite scenes).
+- Phase 10 test suites (`services/api/tests/test_crop_growth_service.py`, `services/api/tests/test_crop_growth_api.py`) bringing total backend tests to 64.
+- `docs/phases/PHASE_10_CLOSURE_REPORT.md`.
+
+#### Changed
+- Updated `ApiMetaResponse.phase` to `"Phase 10 — CropGrowth"`, `README.md`, and `docs/product/ROADMAP.md`.
+
 ### Phase 9 — PestRisk Heuristic Scoring, Regional Overview & Outbreak Alerting (2026-12-22)
 
 #### Added

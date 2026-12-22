@@ -43,6 +43,7 @@ from app.adapters.weather import (
 from app.api.alerts import router as alerts_router
 from app.api.auth import router as auth_router
 from app.api.climate import router as climate_router
+from app.api.crop_growth import router as crop_growth_router
 from app.api.crop_health import router as crop_health_router
 from app.api.crops import router as crops_router
 from app.api.diagnoses import router as diagnoses_router
@@ -320,6 +321,7 @@ def create_app(
     app.include_router(geo_router)
     app.include_router(pest_risk_router)
     app.include_router(alerts_router)
+    app.include_router(crop_growth_router)
     return app
 
 
