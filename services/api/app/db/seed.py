@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.schemas import UserRole
 from app.db.models import (
     Crop,
+    CropCalendar,
     Farm,
     Field,
     Organization,
@@ -103,6 +104,7 @@ ROLE_PERMISSION_MAP: dict[UserRole, list[str]] = {
         "data_access_grants:write",
         "farms:read",
         "farms:write",
+        "observations:write",
     ],
     UserRole.COUNTRY_ADMIN: [
         "users:read_self",
@@ -113,6 +115,26 @@ ROLE_PERMISSION_MAP: dict[UserRole, list[str]] = {
     ],
     UserRole.GLOBAL_ADMIN: [code for code, _, _ in PERMISSION_CATALOG],
 }
+
+INITIAL_CALENDARS: list[tuple[str, str, str, str, str, int, int]] = [
+    # (country_code, region, crop_code, stage_code, stage_name, start_day, end_day)
+    ("NG", "Northern Savannah (Draft)", "maize", "EMERGENCE", "Emergence", 0, 10),
+    ("NG", "Northern Savannah (Draft)", "maize", "VEGETATIVE", "Vegetative (V1-VT)", 11, 55),
+    ("NG", "Northern Savannah (Draft)", "maize", "FLOWERING", "Tasseling & Silking", 56, 75),
+    ("NG", "Northern Savannah (Draft)", "maize", "GRAIN_FILL", "Grain Fill & Harvest", 76, 115),
+    ("NG", "Fadama Lowland (Draft)", "rice", "ESTABLISHMENT", "Transplanting / Emergence", 0, 20),
+    ("NG", "Fadama Lowland (Draft)", "rice", "TILLERING", "Tillering & Vegetative", 21, 60),
+    ("NG", "Fadama Lowland (Draft)", "rice", "FLOWERING", "Panicle & Flowering", 61, 90),
+    ("NG", "Fadama Lowland (Draft)", "rice", "MATURITY", "Grain Fill & Harvest", 91, 125),
+    ("NG", "Dryland Savannah (Draft)", "sorghum", "EMERGENCE", "Emergence", 0, 12),
+    ("NG", "Dryland Savannah (Draft)", "sorghum", "VEGETATIVE", "Vegetative Growth", 13, 55),
+    ("NG", "Dryland Savannah (Draft)", "sorghum", "BOOTING", "Booting & Flowering", 56, 85),
+    ("NG", "Dryland Savannah (Draft)", "sorghum", "MATURITY", "Grain Fill & Harvest", 86, 125),
+]
+
+DRAFT_CALENDAR_ATTRIBUTION = (
+    "GEOBAL Baseline Agronomic Calendar Draft — Pending NARS/FAO Country Validation"
+)
 
 INITIAL_CROPS: list[dict[str, object]] = [
     {
@@ -193,21 +215,49 @@ def seed_reference_data(session: Session) -> dict[str, int]:
                 session.add(RolePermission(role_id=role_row.id, permission_id=perm_row.id))
                 mappings_added += 1
 
+    crop_by_code: dict[str, Crop] = {}
     crops_added = 0
     for crop_data in INITIAL_CROPS:
         code = str(crop_data["code"])
-        crop_exists = session.scalar(sa.select(Crop).where(Crop.code == code))
-        if crop_exists is None:
+        crop_row = session.scalar(sa.select(Crop).where(Crop.code == code))
+        if crop_row is None:
+            crop_row = Crop(
+                code=code,
+                common_name=str(crop_data["common_name"]),
+                scientific_name=str(crop_data["scientific_name"]),
+                localized_names=crop_data["localized_names"],  # type: ignore[arg-type]
+                active=True,
+            )
+            session.add(crop_row)
+            session.flush()
+            crops_added += 1
+        crop_by_code[code] = crop_row
+
+    calendars_added = 0
+    for country, region, crop_code, stage_code, stage_name, start_day, end_day in INITIAL_CALENDARS:
+        crop_row = crop_by_code[crop_code]
+        cal_exists = session.scalar(
+            sa.select(CropCalendar).where(
+                CropCalendar.country_code == country,
+                CropCalendar.region == region,
+                CropCalendar.crop_id == crop_row.id,
+                CropCalendar.stage_code == stage_code,
+            )
+        )
+        if cal_exists is None:
             session.add(
-                Crop(
-                    code=code,
-                    common_name=str(crop_data["common_name"]),
-                    scientific_name=str(crop_data["scientific_name"]),
-                    localized_names=crop_data["localized_names"],  # type: ignore[arg-type]
-                    active=True,
+                CropCalendar(
+                    country_code=country,
+                    region=region,
+                    crop_id=crop_row.id,
+                    stage_code=stage_code,
+                    stage_name=stage_name,
+                    start_day_offset=start_day,
+                    end_day_offset=end_day,
+                    source_attribution=DRAFT_CALENDAR_ATTRIBUTION,
                 )
             )
-            crops_added += 1
+            calendars_added += 1
 
     session.commit()
     return {
@@ -215,6 +265,7 @@ def seed_reference_data(session: Session) -> dict[str, int]:
         "crops_added": crops_added,
         "permissions_added": permissions_added,
         "role_permissions_added": mappings_added,
+        "calendars_added": calendars_added,
     }
 
 

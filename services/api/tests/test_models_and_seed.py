@@ -16,6 +16,7 @@ def test_seed_reference_data_is_idempotent(db_session: Session) -> None:
     assert first["crops_added"] == 3
     assert first["permissions_added"] > 10
     assert first["role_permissions_added"] > 20
+    assert first["calendars_added"] == 12
 
     second = seed_reference_data(db_session)
     assert second == {
@@ -23,6 +24,7 @@ def test_seed_reference_data_is_idempotent(db_session: Session) -> None:
         "crops_added": 0,
         "permissions_added": 0,
         "role_permissions_added": 0,
+        "calendars_added": 0,
     }
 
     role_count = db_session.scalar(sa.select(sa.func.count()).select_from(Role))

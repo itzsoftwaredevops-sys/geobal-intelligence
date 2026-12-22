@@ -94,7 +94,7 @@ class HealthReadyResponse(BaseModel):
 class ApiMetaResponse(BaseModel):
     product: str = "GEOBAL INTELLIGENCE"
     api_version: str = "v1"
-    phase: str = "Phase 3 — Identity, RBAC & Organizations"
+    phase: str = "Phase 4 — Farm & Crop Management"
     environment: str
     cropvision_default_status: CropVisionStatus = CropVisionStatus.NOT_TRAINED
     supported_locales: list[str] = Field(default_factory=lambda: ["en", "ha", "yo", "ig", "fr"])

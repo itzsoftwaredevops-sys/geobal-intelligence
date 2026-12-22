@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 4 — Farm, Field, Crop Management & Secure Observation Uploads (2026-12-22)
+
+#### Added
+- `python-multipart` and `pillow` dependency declarations in `services/api/pyproject.toml` and `requirements.txt`.
+- `services/api/app/services/geospatial.py`: pure-Python EPSG:4326 GeoJSON Point/Polygon validator, self-intersection & vertex-cap (`2000`) guards, spherical-excess geodesic area calculator (`> 5000 ha` review flag), and EWKT conversion helpers.
+- `services/api/app/services/media.py`: secure image upload sanitizer (empty/`413` size caps, magic-byte JPEG/PNG/WebP allowlist, `MAX_IMAGE_PIXELS` bomb cap, pixel-buffer re-encode stripping EXIF/GPS/polyglots).
+- `require_farm_access()` in `services/api/app/core/rbac.py` enforcing org isolation (`404`), permission checks (`403`), and farm-level `OWNER`/`MANAGER`/`VIEWER` access.
+- Idempotent draft `NG` crop calendar seeding (12 stage entries across Maize, Rice, Sorghum) in `app/db/seed.py`.
+- FastAPI routers & Pydantic schemas:
+  - `/api/v1/farms` (CRUD, soft-archive, `/{farm_id}/members`).
+  - `/api/v1/fields` (`validate-geometry`, CRUD with geodesic area computation).
+  - `/api/v1/crops` (`catalog`, `calendars`, `cycles`, `activities`).
+  - `/api/v1/crop-health` (`observations` with `Idempotency-Key` deduplication, multipart `images` upload, presigned read URLs, honest `NOT_TRAINED` `/analyze` persisting `inference_records`).
+- Phase 4 test suites (`test_geospatial.py`, `test_farms_fields_crops.py`, `test_observations_and_uploads.py`) bringing total backend tests to 33.
+- `docs/phases/PHASE_4_CLOSURE_REPORT.md`.
+
+#### Fixed
+- Granted `observations:write` permission to `ORGANIZATION_ADMIN` in `app/db/seed.py` (caught by `test_observations_and_uploads.py`).
+
+#### Changed
+- Updated `README.md`, `docs/product/ROADMAP.md`, and `/api/v1/meta` phase label.
+
 ### Phase 3 — Identity, Authentication, RBAC, MFA & Organizations (2026-12-22)
 
 #### Added

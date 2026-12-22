@@ -1,0 +1,397 @@
+"""Field observations, secure image uploads, and honest NOT_TRAINED analysis (/crop-health)."""
+
+from __future__ import annotations
+
+import math
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+import sqlalchemy as sa
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from sqlalchemy.orm import Session
+
+from app.api.schemas_agriculture import (
+    AnalyzeObservationResponse,
+    CropImageResponse,
+    ObservationCreateRequest,
+    ObservationResponse,
+    PresignedImageUrlResponse,
+)
+from app.core.logging import request_id_ctx
+from app.core.rbac import AuthContext, get_auth_context, get_db_session, require_farm_access
+from app.core.schemas import CropVisionStatus, PaginatedResponse, PaginationMeta
+from app.core.security import enforce_rate_limit
+from app.db.models import (
+    CropCycle,
+    CropImage,
+    Farm,
+    FarmMembership,
+    Field,
+    InferenceRecord,
+    Membership,
+    Observation,
+)
+from app.services.audit import record_audit_event
+from app.services.geospatial import ewkt_to_geojson, geometry_to_ewkt, validate_geojson_point
+from app.services.media import sanitize_uploaded_image
+
+router = APIRouter(prefix="/api/v1/crop-health", tags=["Crop Health & Observations"])
+
+
+def _to_image_response(img: CropImage) -> CropImageResponse:
+    return CropImageResponse(
+        id=img.id,
+        observation_id=img.observation_id,
+        mime_type=img.mime_type,
+        width_px=img.width_px,
+        height_px=img.height_px,
+        size_bytes=img.size_bytes,
+        sha256_hash=img.sha256_hash,
+        quality_status=img.quality_status,
+        captured_at=img.captured_at,
+        is_simulated=img.is_simulated,
+    )
+
+
+def _to_observation_response(db: Session, obs: Observation) -> ObservationResponse:
+    images = db.scalars(
+        sa.select(CropImage)
+        .where(CropImage.observation_id == obs.id)
+        .order_by(CropImage.captured_at.asc())
+    ).all()
+    return ObservationResponse(
+        id=obs.id,
+        organization_id=obs.organization_id,
+        farm_id=obs.farm_id,
+        field_id=obs.field_id,
+        crop_cycle_id=obs.crop_cycle_id,
+        submitted_by=obs.submitted_by,
+        observed_at=obs.observed_at,
+        location=ewkt_to_geojson(obs.location),
+        notes=obs.notes,
+        sync_source=obs.sync_source,
+        client_idempotency_key=obs.client_idempotency_key,
+        is_simulated=obs.is_simulated,
+        images=[_to_image_response(img) for img in images],
+        created_at=obs.created_at,
+    )
+
+
+@router.post(
+    "/observations",
+    response_model=ObservationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_observation(
+    payload: ObservationCreateRequest,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db_session),
+) -> ObservationResponse:
+    field = db.get(Field, payload.field_id)
+    if field is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The requested field could not be found in your scope.",
+        )
+    farm = require_farm_access(db, auth, field.farm_id, "observations:write", write=True)
+
+    clean_idem = idempotency_key.strip()[:128] if idempotency_key else None
+    if clean_idem:
+        existing = db.scalar(
+            sa.select(Observation).where(
+                Observation.organization_id == farm.organization_id,
+                Observation.client_idempotency_key == clean_idem,
+            )
+        )
+        if existing is not None:
+            response.status_code = status.HTTP_200_OK
+            return _to_observation_response(db, existing)
+
+    if payload.crop_cycle_id is not None:
+        cycle = db.get(CropCycle, payload.crop_cycle_id)
+        if cycle is None or cycle.field_id != field.id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Crop cycle not found on this field.",
+            )
+
+    location_ewkt: str | None = None
+    if payload.location is not None:
+        check_pt = validate_geojson_point(payload.location)
+        if not check_pt.valid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="; ".join(check_pt.errors),
+            )
+        location_ewkt = geometry_to_ewkt(payload.location)
+
+    obs = Observation(
+        organization_id=farm.organization_id,
+        farm_id=farm.id,
+        field_id=field.id,
+        crop_cycle_id=payload.crop_cycle_id,
+        submitted_by=auth.user.id,
+        observed_at=payload.observed_at or datetime.now(UTC),
+        location=location_ewkt,
+        notes=payload.notes,
+        sync_source=payload.sync_source,
+        client_idempotency_key=clean_idem,
+    )
+    db.add(obs)
+    db.flush()
+    record_audit_event(
+        db,
+        action="observations.create",
+        resource_type="observation",
+        resource_id=obs.id,
+        actor_user_id=auth.user.id,
+        organization_id=farm.organization_id,
+        request_id=request_id_ctx.get(),
+        metadata={"field_id": str(field.id), "sync_source": payload.sync_source},
+    )
+    db.commit()
+    db.refresh(obs)
+    return _to_observation_response(db, obs)
+
+
+@router.get("/observations", response_model=PaginatedResponse[ObservationResponse])
+def list_observations(
+    field_id: UUID | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db_session),
+) -> PaginatedResponse[ObservationResponse]:
+    base_stmt = sa.select(Observation).join(Farm, Observation.farm_id == Farm.id)
+    if field_id is not None:
+        field = db.get(Field, field_id)
+        if field is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="The requested field could not be found in your scope.",
+            )
+        require_farm_access(db, auth, field.farm_id, "farms:read", write=False)
+        base_stmt = base_stmt.where(Observation.field_id == field.id)
+    elif not auth.is_global_admin:
+        org_ids = sa.select(Membership.organization_id).where(
+            Membership.user_id == auth.user.id,
+            Membership.status == "ACTIVE",
+        )
+        member_farm_ids = sa.select(FarmMembership.farm_id).where(
+            FarmMembership.user_id == auth.user.id
+        )
+        base_stmt = base_stmt.where(
+            Observation.organization_id.in_(org_ids),
+            sa.or_(Farm.owner_user_id == auth.user.id, Farm.id.in_(member_farm_ids)),
+        )
+
+    total = int(db.scalar(sa.select(sa.func.count()).select_from(base_stmt.subquery())) or 0)
+    rows = db.scalars(
+        base_stmt.order_by(Observation.observed_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    items = [_to_observation_response(db, obs) for obs in rows]
+    return PaginatedResponse(
+        data=items,
+        meta=PaginationMeta(
+            page=page,
+            page_size=page_size,
+            total_items=total,
+            total_pages=math.ceil(total / page_size) if total else 0,
+            request_id=request_id_ctx.get(),
+            contains_simulated=any(i.is_simulated for i in items),
+        ),
+    )
+
+
+@router.get("/observations/{obs_id}", response_model=ObservationResponse)
+def get_observation(
+    obs_id: UUID,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db_session),
+) -> ObservationResponse:
+    obs = db.get(Observation, obs_id)
+    if obs is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The requested observation could not be found in your scope.",
+        )
+    require_farm_access(db, auth, obs.farm_id, "farms:read", write=False)
+    return _to_observation_response(db, obs)
+
+
+@router.post(
+    "/observations/{obs_id}/images",
+    response_model=CropImageResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_observation_image(
+    obs_id: UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db_session),
+) -> CropImageResponse:
+    obs = db.get(Observation, obs_id)
+    if obs is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The requested observation could not be found in your scope.",
+        )
+    require_farm_access(db, auth, obs.farm_id, "observations:write", write=True)
+
+    settings = request.app.state.settings
+    enforce_rate_limit(
+        request.app.state.cache,
+        f"upload:{auth.user.id}",
+        max_attempts=30,
+        window_seconds=300,
+    )
+
+    # Read up to max_upload_bytes + 1 to reject oversized payloads safely without unbounded RAM.
+    raw = await file.read(settings.max_upload_bytes + 1)
+    sanitized = sanitize_uploaded_image(raw, max_bytes=settings.max_upload_bytes)
+
+    object_key = f"orgs/{obs.organization_id}/obs/{obs.id}/{uuid4()}.{sanitized.extension}"
+    request.app.state.storage.put_bytes(object_key, sanitized.content, sanitized.mime_type)
+
+    crop_image = CropImage(
+        organization_id=obs.organization_id,
+        observation_id=obs.id,
+        object_key=object_key,
+        sha256_hash=sanitized.sha256_hash,
+        mime_type=sanitized.mime_type,
+        width_px=sanitized.width_px,
+        height_px=sanitized.height_px,
+        size_bytes=sanitized.size_bytes,
+        quality_status="PENDING",
+    )
+    db.add(crop_image)
+    db.flush()
+    record_audit_event(
+        db,
+        action="crop_images.upload",
+        resource_type="crop_image",
+        resource_id=crop_image.id,
+        actor_user_id=auth.user.id,
+        organization_id=obs.organization_id,
+        request_id=request_id_ctx.get(),
+        metadata={
+            "observation_id": str(obs.id),
+            "mime_type": sanitized.mime_type,
+            "size_bytes": sanitized.size_bytes,
+        },
+    )
+    db.commit()
+    db.refresh(crop_image)
+    return _to_image_response(crop_image)
+
+
+@router.get(
+    "/observations/{obs_id}/images/{image_id}/url",
+    response_model=PresignedImageUrlResponse,
+)
+def get_observation_image_url(
+    obs_id: UUID,
+    image_id: UUID,
+    request: Request,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db_session),
+) -> PresignedImageUrlResponse:
+    obs = db.get(Observation, obs_id)
+    if obs is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The requested observation could not be found in your scope.",
+        )
+    require_farm_access(db, auth, obs.farm_id, "farms:read", write=False)
+
+    crop_image = db.scalar(
+        sa.select(CropImage).where(
+            CropImage.id == image_id,
+            CropImage.observation_id == obs.id,
+        )
+    )
+    if crop_image is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The requested image could not be found.",
+        )
+
+    ttl = min(int(request.app.state.settings.s3_presign_ttl_seconds), 900)
+    url = request.app.state.storage.presign_url(crop_image.object_key, method="GET", expires_in=ttl)
+    return PresignedImageUrlResponse(image_id=crop_image.id, url=url, expires_in_seconds=ttl)
+
+
+@router.post(
+    "/observations/{obs_id}/analyze",
+    response_model=AnalyzeObservationResponse,
+)
+def analyze_observation(
+    obs_id: UUID,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db_session),
+) -> AnalyzeObservationResponse:
+    """Honest pre-Phase-5 CropVision contract returning explicit NOT_TRAINED."""
+    obs = db.get(Observation, obs_id)
+    if obs is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The requested observation could not be found in your scope.",
+        )
+    require_farm_access(db, auth, obs.farm_id, "observations:write", write=True)
+
+    first_image = db.scalar(
+        sa.select(CropImage)
+        .where(CropImage.observation_id == obs.id)
+        .order_by(CropImage.captured_at.asc())
+        .limit(1)
+    )
+    record = InferenceRecord(
+        organization_id=obs.organization_id,
+        crop_image_id=first_image.id if first_image is not None else None,
+        model_version_id=None,
+        status=CropVisionStatus.NOT_TRAINED.value,
+        latency_ms=0.0,
+        request_id=request_id_ctx.get(),
+    )
+    db.add(record)
+    db.flush()
+    record_audit_event(
+        db,
+        action="cropvision.analyze_not_trained",
+        resource_type="inference_record",
+        resource_id=record.id,
+        actor_user_id=auth.user.id,
+        organization_id=obs.organization_id,
+        request_id=request_id_ctx.get(),
+    )
+    db.commit()
+    db.refresh(record)
+    return AnalyzeObservationResponse(
+        inference_record_id=record.id,
+        observation_id=obs.id,
+        status=CropVisionStatus.NOT_TRAINED,
+        model_version="none",
+        predicted_label=None,
+        confidence=None,
+        message=(
+            "No validated CropVision model is registered yet (Phase 5). "
+            "Refer this observation to a qualified agronomist."
+        ),
+        executed_at=record.executed_at,
+    )

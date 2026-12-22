@@ -26,6 +26,10 @@ from app.adapters.storage import (
     S3ObjectStorageAdapter,
 )
 from app.api.auth import router as auth_router
+from app.api.crop_health import router as crop_health_router
+from app.api.crops import router as crops_router
+from app.api.farms import router as farms_router
+from app.api.fields import router as fields_router
 from app.api.health import router as health_router
 from app.api.meta import router as meta_router
 from app.api.organizations import router as organizations_router
@@ -219,6 +223,10 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(users_router)
     app.include_router(organizations_router)
+    app.include_router(farms_router)
+    app.include_router(fields_router)
+    app.include_router(crops_router)
+    app.include_router(crop_health_router)
     return app
 
 

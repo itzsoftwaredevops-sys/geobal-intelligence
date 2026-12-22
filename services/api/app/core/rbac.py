@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.schemas import UserRole
 from app.core.security import decode_access_token
-from app.db.models import Membership, Permission, Role, RolePermission, User
+from app.db.models import Farm, FarmMembership, Membership, Permission, Role, RolePermission, User
 from app.db.models import Session as AuthSession
 from app.db.session import make_session_factory
 
@@ -207,3 +207,53 @@ def ensure_role_assignment_allowed(actor_roles: set[str], target_role: UserRole)
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only GLOBAL_ADMIN may assign COUNTRY_ADMIN or GLOBAL_ADMIN roles.",
         )
+
+
+_ORG_WIDE_FARM_ROLES: frozenset[str] = frozenset(
+    {
+        UserRole.ORGANIZATION_ADMIN.value,
+        UserRole.EXTENSION_OFFICER.value,
+        UserRole.AGRONOMIST.value,
+        UserRole.GLOBAL_ADMIN.value,
+    }
+)
+
+
+def require_farm_access(
+    db: Session,
+    auth: AuthContext,
+    farm_id: UUID,
+    permission_code: str,
+    *,
+    write: bool = False,
+) -> Farm:
+    """Enforce org isolation (404 cross-tenant), permission code, and farm-level membership."""
+    farm = db.scalar(sa.select(Farm).where(Farm.id == farm_id, Farm.deleted_at.is_(None)))
+    if farm is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The requested farm could not be found in your scope.",
+        )
+
+    roles = require_org_permission(db, auth, farm.organization_id, permission_code)
+
+    if any(r in _ORG_WIDE_FARM_ROLES for r in roles) or farm.owner_user_id == auth.user.id:
+        return farm
+
+    membership = db.scalar(
+        sa.select(FarmMembership).where(
+            FarmMembership.farm_id == farm.id,
+            FarmMembership.user_id == auth.user.id,
+        )
+    )
+    if membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The requested farm could not be found in your scope.",
+        )
+    if write and membership.access_level not in {"OWNER", "MANAGER"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Farm VIEWER access cannot perform write operations.",
+        )
+    return farm
