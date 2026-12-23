@@ -21,16 +21,20 @@ Rules checked across `services/`, `ml/`, `scripts/`, `packages/`, and `apps/`:
 
 ---
 
-## 2. Production Dependency Audit (`pnpm audit --prod`) — Open Findings
+## 2. Production Dependency Audit (`pnpm audit --prod`) — Remediated on 2026-12-23
 
-Executed live on 2026-12-23 (`pnpm audit --prod`, exit `1`): **5 vulnerabilities found** (`1 critical | 2 high | 2 moderate`).
+> **Remediation Update (2026-12-23):** Both production/toolchain advisories below (`SEC-P14-01` and `SEC-P1-01`) were **remediated and verified**. `pnpm audit --prod` now reports **`No known vulnerabilities found`** (exit `0`). See [DEPENDENCY_SECURITY_REMEDIATION_REPORT.md](DEPENDENCY_SECURITY_REMEDIATION_REPORT.md) for exact commands, lockfile diffs, and regression evidence.
+>
+> **Remaining Dev-Only Advisories (`pnpm audit` full, exit `1`):** 6 pre-existing `devDependencies`-only advisories remain open for separate major-version review (`tinypool` `GHSA-5gmw-xhrv-c9v3`/`GHSA-85c8-ppgw-ccpr` critical, `parse5` `GHSA-wp8c-jm64-5g84` high, `vitest`/`@vitest/mocker` `GHSA-82fw-gwwq-j7x9`/`GHSA-qxg6-89mg-rqv8` moderate). None are bundled into production Next.js apps.
+
+Original baseline (`2026-12-23`, pre-remediation `pnpm audit --prod`, exit `1`): **5 vulnerabilities found** (`1 critical | 2 high | 2 moderate`).
 
 | Package | Severity | Vulnerable Range | Patched Version | Path / Root Cause | Disposition |
 | --- | --- | --- | --- | --- | --- |
-| `pnpm` | **CRITICAL** | `>=12.0.0 <12.10.0` | `>=12.10.0` | `packageManagerDependencies>pnpm` (`GHSA-jg5c-8mvg-5wph`) — dev/CI package manager version pinned in `package.json` (`pnpm@12.8.1`). | **OPEN** — Requires owner approval to upgrade `packageManager` to `>=12.10.0` (and matching CI `pnpm/action-setup` version). |
-| `postcss` | **HIGH / MODERATE** | `<=8.5.22` | `>=8.5.23` | `next>postcss` (`GHSA-6g55-p6wh-862q`, `GHSA-fxqj-rqcc-2cmp`, carried forward as `SEC-P1-01`). | **OPEN** — Build-time CSS tool (not exposed to untrusted user CSS at runtime); remediate via `pnpm.overrides` / Next.js upgrade with owner approval. |
+| `pnpm` | **CRITICAL** | `>=12.0.0 <12.10.0` | `>=12.10.0` | `packageManagerDependencies>pnpm` (`GHSA-jg5c-8mvg-5wph`) — previously pinned to `pnpm@12.8.1`. | **REMEDIATED (2026-12-23)** — Upgraded to exact `pnpm@12.30.1` in `package.json`, `pnpm-lock.yaml`, and `.github/workflows/ci.yml`. |
+| `postcss` | **HIGH / MODERATE** | `<=8.5.22` | `>=8.5.23` | `next>postcss` (`GHSA-6g55-p6wh-862q`, `GHSA-r28c-9q8g-f849`, `GHSA-qx2v-qp2m-jg93`, `GHSA-fxqj-rqcc-2cmp`; `SEC-P1-01`). | **REMEDIATED (2026-12-23)** — Added `overrides: { postcss: "^8.5.23" }` in `pnpm-workspace.yaml` (pnpm v12 config home); all workspace resolutions unified at `postcss@8.5.35`. |
 
-> **Honesty Disclosure:** Zero critical/high vulnerabilities exist in custom GEOBAL application source code, while **2 upstream dependency packages (`pnpm` and `postcss`) remain open** pending lockfile/toolchain upgrades. Do **not** declare v1.0 GA production-ready until both are upgraded and re-audited to `0` critical/high.
+> **Honesty Disclosure:** Production `pnpm audit --prod` is now clean (`0` vulnerabilities), and static scan reports `0` findings across 209 files. Full `pnpm audit` still reports the 6 dev-only advisories listed above (Vitest/Tinypool/jsdom-parse5), and Python `pip-audit`/container scanning remain open before v1.0 GA.
 
 ---
 

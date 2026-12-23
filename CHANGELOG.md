@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Dependency Security Remediation — pnpm & PostCSS (2026-12-23)
+
+#### Security
+- Upgraded pinned package manager from `pnpm@12.8.1` to exact `pnpm@12.30.1` across `package.json`, `pnpm-lock.yaml` (regenerated via pnpm), and `.github/workflows/ci.yml`, remediating `GHSA-jg5c-8mvg-5wph` (critical, `SEC-P14-01`).
+- Added `overrides: { postcss: "^8.5.23" }` in `pnpm-workspace.yaml` (pnpm v12 configuration home; pnpm v12 ignores `"pnpm.overrides"` in `package.json`) and regenerated `pnpm-lock.yaml`, unifying all workspace resolutions including `next@15.5.31 > postcss` onto `postcss@8.5.35` and remediating `GHSA-6g55-p6wh-862q` (high), `GHSA-r28c-9q8g-f849` (high), `GHSA-qx2v-qp2m-jg93` (moderate), and `GHSA-fxqj-rqcc-2cmp` (moderate) (`SEC-P1-01`).
+- `pnpm audit --prod` now reports `0` known vulnerabilities (down from 5); 6 pre-existing dev-only advisories (`tinypool`, `parse5`, `vitest`/`@vitest/mocker`) are documented as out of scope.
+- Added `docs/security/DEPENDENCY_SECURITY_REMEDIATION_REPORT.md` and updated `docs/security/PHASE_14_SECURITY_AUDIT.md` and `docs/releases/V1_GO_NO_GO_CHECKLIST.md`.
+
 ### Phase 15 — Pilot & Production Release Readiness + Live PostGIS Fix (2026-12-23)
 
 #### Fixed
