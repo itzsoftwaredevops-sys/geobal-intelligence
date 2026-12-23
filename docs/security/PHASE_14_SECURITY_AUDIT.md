@@ -34,7 +34,7 @@ Original baseline (`2026-12-23`, pre-remediation `pnpm audit --prod`, exit `1`):
 | `pnpm` | **CRITICAL** | `>=12.0.0 <12.10.0` | `>=12.10.0` | `packageManagerDependencies>pnpm` (`GHSA-jg5c-8mvg-5wph`) — previously pinned to `pnpm@12.8.1`. | **REMEDIATED (2026-12-23)** — Upgraded to exact `pnpm@12.30.1` in `package.json`, `pnpm-lock.yaml`, and `.github/workflows/ci.yml`. |
 | `postcss` | **HIGH / MODERATE** | `<=8.5.22` | `>=8.5.23` | `next>postcss` (`GHSA-6g55-p6wh-862q`, `GHSA-r28c-9q8g-f849`, `GHSA-qx2v-qp2m-jg93`, `GHSA-fxqj-rqcc-2cmp`; `SEC-P1-01`). | **REMEDIATED (2026-12-23)** — Added `overrides: { postcss: "^8.5.23" }` in `pnpm-workspace.yaml` (pnpm v12 config home); all workspace resolutions unified at `postcss@8.5.35`. |
 
-> **Honesty Disclosure:** Both `pnpm audit --prod` and full `pnpm audit` are now clean (`0` vulnerabilities), and static scan reports `0` findings across 209 files. Python `pip-audit`/container scanning remain open before v1.0 GA.
+> **Honesty Disclosure:** Both `pnpm audit --prod` and full `pnpm audit` are now clean (`0` vulnerabilities), and static scan reports `0` findings across 212 files (including Dockerfiles & `.dockerignore`). **Phase 17 Update (2026-12-23):** Python dependencies were locked and audited with `pip-audit==2.10.1` (down from 50 baseline `.venv` findings to 1 unfixed unreachable upstream `pillow==13.0.0` `MODERATE` `GHSA-rr9w-vmjp-9cg9`), CycloneDX 1.6 SBOMs were generated, and container manifests were hardened; Docker builds, Hadolint, and Trivy image scans are configured in GitHub Actions CI. See [PHASE_17_PYTHON_CONTAINER_SUPPLY_CHAIN.md](PHASE_17_PYTHON_CONTAINER_SUPPLY_CHAIN.md).
 
 ---
 

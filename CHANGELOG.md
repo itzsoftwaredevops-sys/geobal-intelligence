@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 17 — Python & Container Supply-Chain Security Hardening (2026-12-23)
+
+#### Security
+- Remediated Python vulnerabilities across `services/api/requirements.txt`, `services/api/pyproject.toml`, `services/cropvision/requirements.txt` *(new)*, `infrastructure/docker/requirements-geo.txt`, and `ml/requirements-train.txt` (`cryptography>=51.0.1`, `pillow>=13.0.0`, `PyJWT>=2.15.1`, `python-multipart>=0.0.37`, `redis>=5.3.1`, `geopandas>=1.2.1`, `torch>=2.16.0`, `torchvision>=0.29.2`, `onnx>=1.24.0`, `onnxruntime>=1.32.0`, `mlflow>=3.19.0`; upgraded `pip==26.3.1`, `cryptography==51.0.1`, `pillow==13.0.0` in `services/api/.venv`).
+- Generated native `pip 26.3.1` Python 3.12 Linux Bookworm lockfiles (`services/api/requirements.lock`, `services/cropvision/requirements.lock`) and reproducible CycloneDX 1.6 JSON SBOMs (`docs/security/sbom/api-python-sbom.cdx.json`, `docs/security/sbom/cropvision-python-sbom.cdx.json`).
+- Added root `.dockerignore`, converted `cropvision.Dockerfile` to multi-stage, pinned all 3 Dockerfiles and `docker-compose.yml` (`postgres`, `redis`, `nginx`) by multi-arch digest, enforced UID/GID `10001:10001`, added `HEALTHCHECK` to `worker.Dockerfile`, added `no-new-privileges`, `cap_drop: [ALL]`, `read_only` + `tmpfs`, and bound dev ports to `127.0.0.1:`. Documented MinIO Docker Hub `404` removal risk without substituting an unapproved fork.
+- Extended `scripts/security_audit.py` with Dockerfile/`.dockerignore` checks (`212` files scanned, `0` findings) and added the `supply-chain-security` job (`pip-audit`, Hadolint, Docker build, Trivy `CRITICAL,HIGH`, SBOM artifacts) in `.github/workflows/ci.yml`.
+- Added `docs/security/PHASE_17_PYTHON_CONTAINER_SUPPLY_CHAIN.md` and updated `docs/security/PHASE_14_SECURITY_AUDIT.md`, `docs/security/DEPENDENCY_SECURITY_REMEDIATION_REPORT.md`, and `docs/releases/V1_GO_NO_GO_CHECKLIST.md`.
+
 ### Phase 16 — Development Dependency Security Remediation (2026-12-23)
 
 #### Security

@@ -98,6 +98,8 @@ Zero modifications to `services/`, `ml/`, `apps/`, or `packages/`.
 
 ---
 
+> **Phase 17 Update (2026-12-23):** Python dependency remediation (`cryptography==51.0.1`, `pillow==13.0.0`, `pip==26.3.1`, Python 3.12 lockfiles, CycloneDX 1.6 SBOMs) and container hardening (`.dockerignore`, digest-pinned Dockerfiles/Compose, CI `pip-audit`/Hadolint/Trivy job) are documented in [PHASE_17_PYTHON_CONTAINER_SUPPLY_CHAIN.md](PHASE_17_PYTHON_CONTAINER_SUPPLY_CHAIN.md).
+
 ## 6. Remaining Advisories (Full `pnpm audit` — Dev-Only, Out of Scope)
 
 > **Phase 16 Update (2026-12-23):** All 6 dev-only advisories below were subsequently **resolved and verified** in Phase 16 (`vitest@4.1.12`, `jsdom@29.1.1`, `parse5@8.1.1`, `tinypool` removed). Full `pnpm audit` now reports **`No known vulnerabilities found`** (exit `0`). See [PHASE_16_DEV_DEPENDENCY_REMEDIATION.md](PHASE_16_DEV_DEPENDENCY_REMEDIATION.md).

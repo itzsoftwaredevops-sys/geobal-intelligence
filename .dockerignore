@@ -1,0 +1,74 @@
+# Version Control & IDE
+.git
+.github
+.gitignore
+.vscode
+.idea
+
+# Secrets & Environment Files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# Python Virtualenvs & Caches
+**/.venv
+**/venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.coverage
+**/htmlcov
+
+# Frontend / Node.js (not required by Python container images)
+apps/
+packages/
+node_modules/
+**/node_modules
+**/.next
+.pnpm-store/
+package.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
+eslint.config.mjs
+vitest.config.ts
+vitest.setup.ts
+tsconfig.base.json
+
+# Documentation, Tests, Scripts & Local Runtime Data
+docs/
+tests/
+scripts/
+services/api/tests/
+services/api/.local_storage/
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.sql.gz
+*.log
+tmp/
+temp/
+
+# Large ML / Geospatial Artifacts (never bake into runtime images)
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.tflite
+*.h5
+*.hdf5
+*.tif
+*.tiff
+*.geotiff
+ml/datasets/raw/
+ml/datasets/processed/
+ml/model-registry/artifacts/
+mlruns/

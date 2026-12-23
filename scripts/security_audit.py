@@ -73,6 +73,35 @@ def scan_repository(root: Path = REPO_ROOT) -> tuple[int, list[str]]:
                             rel = ts_file.relative_to(root)
                             findings.append(f"[{rule_id}] {rel}:{idx}: {line.strip()[:120]}")
 
+    docker_dir = root / "infrastructure" / "docker"
+    if docker_dir.exists():
+        if not (root / ".dockerignore").exists():
+            findings.append("[DOCKER_MISSING_DOCKERIGNORE] .dockerignore not found at repo root")
+        for df in sorted(docker_dir.glob("*.Dockerfile")):
+            scanned += 1
+            text = df.read_text(encoding="utf-8", errors="ignore")
+            rel = df.relative_to(root)
+            has_user = False
+            has_healthcheck = False
+            for idx, line in enumerate(text.splitlines(), start=1):
+                stripped = line.strip()
+                if stripped.upper().startswith("FROM ") and ":latest" in stripped.lower():
+                    findings.append(f"[DOCKER_LATEST_TAG] {rel}:{idx}: {stripped[:120]}")
+                if stripped.upper().startswith("USER "):
+                    user_val = stripped.split(None, 1)[1].strip()
+                    if user_val in {"root", "0", "0:0"}:
+                        findings.append(f"[DOCKER_ROOT_USER] {rel}:{idx}: {stripped[:120]}")
+                    else:
+                        has_user = True
+                if stripped.upper().startswith("HEALTHCHECK "):
+                    has_healthcheck = True
+            if not has_user:
+                findings.append(f"[DOCKER_MISSING_USER] {rel}: missing non-root USER instruction")
+            if not has_healthcheck:
+                findings.append(
+                    f"[DOCKER_MISSING_HEALTHCHECK] {rel}: missing HEALTHCHECK instruction"
+                )
+
     return scanned, findings
 
 
