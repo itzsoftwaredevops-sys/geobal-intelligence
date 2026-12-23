@@ -21,8 +21,20 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from verify_pg_migration_lifecycle import (  # noqa: E402
+    EXPECTED_0001_APP_TABLES,
+    EXPECTED_0002_APP_TABLES,
+    HISTORICAL_0001_COMMIT,
+    HISTORICAL_0001_FIXTURE,
+    HISTORICAL_0001_SHA256,
+    PHASE_20_TABLES,
+    _make_alembic_cfg,
+    assert_expected_app_tables,
+    build_historical_alembic_dir,
+    capture_snapshot,
     compare_snapshots,
+    partition_tables,
     validate_disposable_pg_url,
+    verify_historical_0001_fixture,
 )
 
 
@@ -113,3 +125,166 @@ def test_backup_and_drill_scripts_include_schema_version_and_safety_guards() -> 
     assert "TAMPER_EXIT" in drill
     assert "RESTORE_SECONDS" in drill
     assert 'DROP DATABASE IF EXISTS \\"${SRC_DB}\\"' in drill
+    assert 'ALEMBIC_SRC_URL="postgresql+psycopg://' in drill
+    assert 'awk -v f="${TAMPERED}"' in drill
+    assert 'DST_GIST}" != "8"' in drill
+
+
+def test_postgis_extension_table_exclusion_and_exact_table_set_validation() -> None:
+    raw_0001 = sorted(EXPECTED_0001_APP_TABLES | {"spatial_ref_sys", "alembic_version"})
+    app_0001, ext_0001 = partition_tables(raw_0001)
+    assert ext_0001 == ["spatial_ref_sys"]
+    assert_expected_app_tables(app_0001, EXPECTED_0001_APP_TABLES, context="test_0001")
+
+    # Dynamically discovered extension-owned relation is also separated cleanly
+    raw_ext = sorted(EXPECTED_0002_APP_TABLES | {"spatial_ref_sys", "custom_ext_tbl"})
+    app_0002, ext_0002 = partition_tables(raw_ext, extension_owned={"custom_ext_tbl"})
+    assert ext_0002 == ["custom_ext_tbl", "spatial_ref_sys"]
+    assert_expected_app_tables(app_0002, EXPECTED_0002_APP_TABLES, context="test_0002")
+
+    # Exact set check catches swapped table even when integer count matches (40 == 40)
+    swapped = (EXPECTED_0001_APP_TABLES - {"farms"}) | {"rogue_table"}
+    assert len(swapped) == len(EXPECTED_0001_APP_TABLES)
+    with pytest.raises(
+        AssertionError,
+        match=r"missing=\['farms'\] unexpected=\['rogue_table'\]",
+    ):
+        assert_expected_app_tables(swapped, EXPECTED_0001_APP_TABLES, context="swapped")
+
+
+def test_historical_0001_fixture_identity_matches_commit_06d2184() -> None:
+    import subprocess
+
+    digest = verify_historical_0001_fixture(HISTORICAL_0001_FIXTURE)
+    assert digest == HISTORICAL_0001_SHA256
+    assert b"_PHASE20_TABLES" in HISTORICAL_0001_FIXTURE.read_bytes()
+    assert b"_INITIAL_40_TABLES" not in HISTORICAL_0001_FIXTURE.read_bytes()
+
+    # Cross-check against git object when full history is present (e.g., local dev repo)
+    import shutil
+
+    git_exe = shutil.which("git")
+    if git_exe is not None:
+        proc = subprocess.run(  # noqa: S603
+            [
+                git_exe,
+                "show",
+                f"{HISTORICAL_0001_COMMIT}:services/api/alembic/versions/"
+                "20261222_0001_initial_geobal_schema.py",
+            ],
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            assert HISTORICAL_0001_FIXTURE.read_bytes() == proc.stdout
+
+
+def test_historical_06d2184_fixture_upgrade_downgrade_reupgrade_sqlite(tmp_path: Path) -> None:
+    """Execute verbatim 06d2184 historical 0001 -> current 0002 -> 0001 -> 0002 on SQLite."""
+    import uuid
+    from datetime import UTC, datetime
+
+    import sqlalchemy as sa
+    from alembic import command
+    from app.db.session import create_db_engine
+
+    db_url = f"sqlite:///{(tmp_path / 'hist_06d2184.db').as_posix()}"
+    hist_alembic_dir = build_historical_alembic_dir(tmp_path / "hist_mig")
+    hist_cfg = _make_alembic_cfg(db_url, script_location=hist_alembic_dir)
+    current_cfg = _make_alembic_cfg(db_url)
+
+    # 1. Initialize using verbatim 06d2184 historical 0001
+    command.upgrade(hist_cfg, "20261222_0001")
+    engine = create_db_engine(db_url)
+    now = datetime.now(UTC).isoformat()
+    uid, oid, rid = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    mid, fid, fld_id = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    obs_id, img_id = str(uuid.uuid4()), str(uuid.uuid4())
+
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO users (id, email, full_name, password_hash, preferred_language, "
+                "mfa_enabled, status, is_simulated, created_at, updated_at) "
+                "VALUES (:id, 'h@example.invalid', 'H', 'pw', 'en', 0, 'ACTIVE', 1, :ts, :ts)"
+            ),
+            {"id": uid, "ts": now},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO organizations (id, name, slug, org_type, country_code, timezone, "
+                "status, is_simulated, created_at, updated_at) "
+                "VALUES (:id, 'O', 'o-h', 'COOPERATIVE', 'NG', 'UTC', 'ACTIVE', 1, :ts, :ts)"
+            ),
+            {"id": oid, "ts": now},
+        )
+        conn.execute(
+            sa.text("INSERT INTO roles (id, name, description) VALUES (:id, 'FARMER', 'd')"),
+            {"id": rid},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO memberships "
+                "(id, user_id, organization_id, role_id, status, joined_at) "
+                "VALUES (:id, :u, :o, :r, 'ACTIVE', :ts)"
+            ),
+            {"id": mid, "u": uid, "o": oid, "r": rid, "ts": now},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO farms (id, organization_id, owner_user_id, name, country_code, "
+                "admin_region, is_simulated, created_at, updated_at) "
+                "VALUES (:id, :o, :u, 'F', 'NG', 'Kano', 1, :ts, :ts)"
+            ),
+            {"id": fid, "o": oid, "u": uid, "ts": now},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO fields (id, organization_id, farm_id, name, is_simulated, "
+                "created_at, updated_at) VALUES (:id, :o, :f, 'P', 1, :ts, :ts)"
+            ),
+            {"id": fld_id, "o": oid, "f": fid, "ts": now},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO observations (id, organization_id, farm_id, field_id, submitted_by, "
+                "observed_at, notes, sync_source, is_simulated, created_at, updated_at) "
+                "VALUES (:id, :o, :f, :fld, :u, :ts, 'n', 'ONLINE', 1, :ts, :ts)"
+            ),
+            {"id": obs_id, "o": oid, "f": fid, "fld": fld_id, "u": uid, "ts": now},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO crop_images (id, organization_id, observation_id, object_key, "
+                "sha256_hash, mime_type, width_px, height_px, size_bytes, quality_status, "
+                "captured_at, is_simulated) "
+                "VALUES (:id, :o, :obs, 'k/1.png', 'sha', 'image/png', 64, 64, 128, "
+                "'PENDING', :ts, 1)"
+            ),
+            {"id": img_id, "o": oid, "obs": obs_id, "ts": now},
+        )
+        snap_0001 = capture_snapshot(conn)
+    assert_expected_app_tables(snap_0001["tables"], EXPECTED_0001_APP_TABLES, context="hist_0001")
+
+    # 2. Upgrade to current 0002
+    command.upgrade(current_cfg, "20261223_0002")
+    with engine.connect() as conn:
+        snap_0002 = capture_snapshot(conn)
+    assert_expected_app_tables(snap_0002["tables"], EXPECTED_0002_APP_TABLES, context="up_0002")
+    assert compare_snapshots(snap_0001, snap_0002) == []
+
+    # 3. Downgrade to 0001 (drops ONLY Phase 20 tables)
+    command.downgrade(current_cfg, "20261222_0001")
+    with engine.connect() as conn:
+        snap_down = capture_snapshot(conn)
+    assert_expected_app_tables(snap_down["tables"], EXPECTED_0001_APP_TABLES, context="down_0001")
+    assert compare_snapshots(snap_0001, snap_down) == []
+    assert set(snap_0002["tables"]) - set(snap_down["tables"]) == PHASE_20_TABLES
+
+    # 4. Re-upgrade to 0002
+    command.upgrade(current_cfg, "20261223_0002")
+    with engine.connect() as conn:
+        snap_reup = capture_snapshot(conn)
+    assert_expected_app_tables(snap_reup["tables"], EXPECTED_0002_APP_TABLES, context="reup_0002")
+    assert compare_snapshots(snap_0001, snap_reup) == []
+    engine.dispose()

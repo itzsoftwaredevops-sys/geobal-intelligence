@@ -1,16 +1,22 @@
-"""Disposable-only live PostgreSQL/PostGIS migration lifecycle verifier (Phase 21 Workstream A).
+"""Disposable-only live PostgreSQL/PostGIS migration lifecycle verifier (Phase 21.1).
 
 Executes TWO strictly separated verification paths against uniquely named local disposable DBs:
-  1. Historical populated 0001 -> 0002 -> 0001 -> 0002 (simulating pre-Phase-20.1 deployed DB)
-  2. Fresh installation base -> head
+  1. Verbatim historical 0001 (commit 06d2184) -> current 0002 -> downgrade 0001 -> current 0002
+  2. Fresh installation base -> head (current Alembic directory)
+
+Explicitly distinguishes application tables from PostGIS/extension-owned relations (such as
+spatial_ref_sys) and asserts the exact expected application table SET at every transition.
 
 Safety guard: refuses any non-local / non-disposable PostgreSQL host unless localhost/127.0.0.1.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import shutil
 import sys
+import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,7 +31,78 @@ API_ROOT = Path(__file__).resolve().parents[1]
 if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
+HISTORICAL_0001_COMMIT = "06d2184e384e3e1a988c10f12434d9d95a244136"
+HISTORICAL_0001_SHA256 = "9c04820bf126dcd8df1aadc211a3ca001ef415d58013e62525e0f8f93a318dc3"
+HISTORICAL_0001_FIXTURE = API_ROOT / "tests" / "fixtures" / "historical_0001_06d2184.py"
+
 _ALLOWED_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1", "postgres"})
+
+POSTGIS_EXTENSION_TABLES: frozenset[str] = frozenset(
+    {
+        "spatial_ref_sys",
+        "geometry_columns",
+        "geography_columns",
+        "raster_columns",
+        "raster_overviews",
+    }
+)
+
+EXPECTED_0001_APP_TABLES: frozenset[str] = frozenset(
+    {
+        # Identity (6 + role_permissions join)
+        "users",
+        "roles",
+        "permissions",
+        "role_permissions",
+        "organizations",
+        "memberships",
+        "sessions",
+        # Agriculture (6)
+        "farms",
+        "fields",
+        "crops",
+        "crop_cycles",
+        "crop_calendars",
+        "farm_memberships",
+        # Observations (5)
+        "observations",
+        "crop_images",
+        "diagnoses",
+        "field_reports",
+        "expert_reviews",
+        # Intelligence (5)
+        "predictions",
+        "recommendations",
+        "risk_assessments",
+        "alerts",
+        "advisory_sessions",
+        # Environment (4)
+        "weather_observations",
+        "satellite_observations",
+        "vegetation_indices",
+        "environmental_records",
+        # Monitoring (3)
+        "growth_records",
+        "pest_reports",
+        "field_activities",
+        # ML infrastructure (6)
+        "model_versions",
+        "inference_records",
+        "datasets",
+        "dataset_versions",
+        "evaluation_runs",
+        "training_experiments",
+        # Operations & governance (4)
+        "notifications",
+        "audit_logs",
+        "reports",
+        "data_access_grants",
+    }
+)
+
+PHASE_20_TABLES: frozenset[str] = frozenset({"account_deletion_requests", "idempotency_records"})
+EXPECTED_0002_APP_TABLES: frozenset[str] = EXPECTED_0001_APP_TABLES | PHASE_20_TABLES
+
 _HISTORICAL_DATA_TABLES: tuple[str, ...] = (
     "users",
     "organizations",
@@ -56,28 +133,145 @@ def validate_disposable_pg_url(url: str) -> str:
     return url
 
 
+def partition_tables(
+    all_tables: list[str] | set[str],
+    *,
+    extension_owned: set[str] | frozenset[str] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Split DB relations into (application_tables, extension_tables), excluding alembic_version."""
+    extra_ext = frozenset(extension_owned) if extension_owned else frozenset()
+    ext_names = POSTGIS_EXTENSION_TABLES | extra_ext
+    app_tables: list[str] = []
+    ext_tables: list[str] = []
+    for name in sorted(set(all_tables)):
+        if name == "alembic_version":
+            continue
+        if name in ext_names:
+            ext_tables.append(name)
+        else:
+            app_tables.append(name)
+    return app_tables, ext_tables
+
+
+def assert_expected_app_tables(
+    actual_app_tables: list[str] | set[str] | frozenset[str],
+    expected: frozenset[str],
+    *,
+    context: str,
+) -> None:
+    """Assert exact application table set — never rely solely on an integer count."""
+    actual = frozenset(actual_app_tables)
+    missing = sorted(expected - actual)
+    unexpected = sorted(actual - expected)
+    if missing or unexpected:
+        raise AssertionError(
+            f"Application table set mismatch ({context}): "
+            f"missing={missing} unexpected={unexpected}"
+        )
+
+
+def verify_historical_0001_fixture(fixture_path: Path = HISTORICAL_0001_FIXTURE) -> str:
+    """Verify the preserved 06d2184 historical migration fixture matches its exact SHA-256."""
+    if not fixture_path.exists():
+        raise FileNotFoundError(f"Historical migration fixture missing: {fixture_path}")
+    raw = fixture_path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != HISTORICAL_0001_SHA256:
+        raise ValueError(
+            f"Historical 0001 fixture SHA-256 mismatch: got={digest} "
+            f"expected={HISTORICAL_0001_SHA256}"
+        )
+    if b"_PHASE20_TABLES" not in raw:
+        raise ValueError("Historical 0001 fixture does not match commit 06d2184 contents")
+    return digest
+
+
+def build_historical_alembic_dir(target_root: Path) -> Path:
+    """Create an isolated Alembic directory executing verbatim historical 0001 from 06d2184."""
+    verify_historical_0001_fixture()
+    alembic_dir = target_root / "alembic"
+    versions_dir = alembic_dir / "versions"
+    versions_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(API_ROOT / "alembic" / "env.py", alembic_dir / "env.py")
+    shutil.copy2(API_ROOT / "alembic" / "script.py.mako", alembic_dir / "script.py.mako")
+    shutil.copy2(
+        HISTORICAL_0001_FIXTURE,
+        versions_dir / "20261222_0001_initial_geobal_schema.py",
+    )
+    return alembic_dir
+
+
 def _swap_db_name(admin_url: str, db_name: str) -> str:
     parsed = urlsplit(admin_url)
     return urlunsplit((parsed.scheme, parsed.netloc, f"/{db_name}", parsed.query, parsed.fragment))
 
 
-def _make_alembic_cfg(db_url: str) -> Config:
+def _make_alembic_cfg(db_url: str, script_location: Path | None = None) -> Config:
     cfg = Config(str(API_ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(API_ROOT / "alembic"))
+    cfg.set_main_option("script_location", str(script_location or (API_ROOT / "alembic")))
     cfg.set_main_option("sqlalchemy.url", db_url)
     return cfg
 
 
+def _query_pg_extension_owned_tables(conn: sa.Connection) -> frozenset[str]:
+    rows = conn.execute(
+        sa.text(
+            "SELECT c.relname "
+            "FROM pg_class c "
+            "JOIN pg_depend d ON d.objid = c.oid AND d.deptype = 'e' "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')"
+        )
+    ).fetchall()
+    return frozenset(str(r[0]) for r in rows)
+
+
+def _verify_fk_relationships(conn: sa.Connection, ids: dict[str, str]) -> None:
+    """Confirm relational join integrity across all 8 seeded historical entities."""
+    joined = conn.execute(
+        sa.text(
+            "SELECT u.id::text, o.id::text, r.id::text, m.id::text, "
+            "       f.id::text, fld.id::text, obs.id::text, ci.id::text "
+            "FROM crop_images ci "
+            "JOIN observations obs ON ci.observation_id = obs.id "
+            "JOIN fields fld ON obs.field_id = fld.id "
+            "JOIN farms f ON fld.farm_id = f.id AND obs.farm_id = f.id "
+            "JOIN organizations o ON f.organization_id = o.id "
+            "JOIN users u ON f.owner_user_id = u.id AND obs.submitted_by = u.id "
+            "JOIN memberships m ON m.user_id = u.id AND m.organization_id = o.id "
+            "JOIN roles r ON m.role_id = r.id "
+            "WHERE u.id = :u AND o.id = :o AND r.id = :r AND m.id = :m "
+            "  AND f.id = :f AND fld.id = :fld AND obs.id = :obs AND ci.id = :ci"
+        ),
+        {
+            "u": ids["user"],
+            "o": ids["org"],
+            "r": ids["role"],
+            "m": ids["membership"],
+            "f": ids["farm"],
+            "fld": ids["field"],
+            "obs": ids["obs"],
+            "ci": ids["img"],
+        },
+    ).fetchall()
+    if len(joined) != 1:
+        raise AssertionError(f"Expected 1 intact FK join row across 8 entities, got {len(joined)}")
+
+
 def capture_snapshot(conn: sa.Connection) -> dict[str, Any]:
-    """Capture table list, row counts, PK sets, spatial SRIDs/WKT, and GiST indexes."""
+    """Capture app vs extension tables, row counts, PK sets, spatial SRIDs/WKT, and GiST indexes."""
     inspector = sa.inspect(conn)
-    tables = sorted(t for t in inspector.get_table_names() if t != "alembic_version")
+    all_tables = inspector.get_table_names()
+    ext_owned = (
+        _query_pg_extension_owned_tables(conn) if conn.dialect.name == "postgresql" else frozenset()
+    )
+    app_tables, ext_tables = partition_tables(all_tables, extension_owned=ext_owned)
     alembic_rev = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
 
     row_counts: dict[str, int] = {}
     pk_sets: dict[str, list[str]] = {}
     for tbl in _HISTORICAL_DATA_TABLES:
-        if tbl in tables:
+        if tbl in app_tables:
             count_val = conn.execute(
                 sa.select(sa.func.count()).select_from(sa.table(tbl))
             ).scalar_one()
@@ -88,35 +282,46 @@ def capture_snapshot(conn: sa.Connection) -> dict[str, Any]:
             pk_sets[tbl] = sorted(str(v) for v in pk_rows)
 
     spatial_values: dict[str, list[dict[str, Any]]] = {}
-    for tbl, col, _expected_srid in _SPATIAL_CHECKS:
-        if tbl not in tables:
-            continue
-        rows = conn.execute(
-            sa.text(
-                f"SELECT id::text, ST_SRID({col}) AS srid, ST_AsText({col}) AS wkt "  # noqa: S608
-                f"FROM {tbl} WHERE {col} IS NOT NULL ORDER BY id"
-            )
-        ).fetchall()
-        spatial_values[f"{tbl}.{col}"] = [
-            {"id": str(r[0]), "srid": int(r[1]), "wkt": str(r[2])} for r in rows
-        ]
+    gist_indexes: list[str] = []
+    extensions: list[str] = []
+    if conn.dialect.name == "postgresql":
+        for tbl, col, expected_srid in _SPATIAL_CHECKS:
+            if tbl not in app_tables:
+                continue
+            rows = conn.execute(
+                sa.text(
+                    f"SELECT id::text, ST_SRID({col}) AS srid, ST_AsText({col}) AS wkt "  # noqa: S608
+                    f"FROM {tbl} WHERE {col} IS NOT NULL ORDER BY id"
+                )
+            ).fetchall()
+            parsed_rows = [
+                {"id": str(r[0]), "srid": int(r[1]), "wkt": str(r[2])} for r in rows
+            ]
+            for item in parsed_rows:
+                if item["srid"] != expected_srid:
+                    raise AssertionError(
+                        f"Expected SRID {expected_srid} on {tbl}.{col}, got {item['srid']}"
+                    )
+            spatial_values[f"{tbl}.{col}"] = parsed_rows
 
-    gist_indexes = sorted(
-        str(r[0])
-        for r in conn.execute(
-            sa.text("SELECT indexname FROM pg_indexes WHERE indexdef ILIKE '%USING gist%'")
-        ).fetchall()
-    )
-    extensions = sorted(
-        str(r[0])
-        for r in conn.execute(
-            sa.text("SELECT extname FROM pg_extension WHERE extname IN ('postgis', 'pgcrypto')")
-        ).fetchall()
-    )
+        gist_indexes = sorted(
+            str(r[0])
+            for r in conn.execute(
+                sa.text("SELECT indexname FROM pg_indexes WHERE indexdef ILIKE '%USING gist%'")
+            ).fetchall()
+        )
+        extensions = sorted(
+            str(r[0])
+            for r in conn.execute(
+                sa.text("SELECT extname FROM pg_extension WHERE extname IN ('postgis', 'pgcrypto')")
+            ).fetchall()
+        )
+
     return {
         "alembic_version": str(alembic_rev),
-        "table_count": len(tables),
-        "tables": tables,
+        "table_count": len(app_tables),
+        "tables": app_tables,
+        "extension_tables": ext_tables,
         "row_counts": row_counts,
         "pk_sets": pk_sets,
         "spatial_values": spatial_values,
@@ -243,6 +448,7 @@ def _seed_historical_records(conn: sa.Connection) -> dict[str, str]:
 
 def run_live_verification(admin_url: str) -> dict[str, Any]:
     validate_disposable_pg_url(admin_url)
+    fixture_sha256 = verify_historical_0001_fixture()
     suffix = uuid.uuid4().hex[:8]
     hist_db = f"geobal_p21_hist_{suffix}"
     fresh_db = f"geobal_p21_fresh_{suffix}"
@@ -253,30 +459,38 @@ def run_live_verification(admin_url: str) -> dict[str, Any]:
             conn.execute(sa.text(f'CREATE DATABASE "{hist_db}"'))
             conn.execute(sa.text(f'CREATE DATABASE "{fresh_db}"'))
 
-        # Path 1: Historical populated 0001 -> 0002 -> 0001 -> 0002
+        # Path 1: Verbatim historical 0001 (06d2184) -> current 0002 -> downgrade 0001 -> 0002
         hist_url = _swap_db_name(admin_url, hist_db)
-        hist_cfg = _make_alembic_cfg(hist_url)
-        command.upgrade(hist_cfg, "20261222_0001")
+        with tempfile.TemporaryDirectory(prefix="geobal_p21_hist_") as tmp:
+            hist_alembic_dir = build_historical_alembic_dir(Path(tmp))
+            hist_only_cfg = _make_alembic_cfg(hist_url, script_location=hist_alembic_dir)
+            command.upgrade(hist_only_cfg, "20261222_0001")
 
+        current_hist_cfg = _make_alembic_cfg(hist_url)
         hist_engine = sa.create_engine(hist_url)
         try:
             with hist_engine.begin() as conn:
                 ids = _seed_historical_records(conn)
                 snap_0001 = capture_snapshot(conn)
+                _verify_fk_relationships(conn, ids)
             assert snap_0001["alembic_version"] == "20261222_0001"
-            assert snap_0001["table_count"] == 40
-            assert "postgis" in snap_0001["extensions"]
+            assert_expected_app_tables(
+                snap_0001["tables"], EXPECTED_0001_APP_TABLES, context="historical_0001"
+            )
+            assert snap_0001["extensions"] == ["pgcrypto", "postgis"]
             assert len(snap_0001["gist_indexes"]) == 8
 
-            # Upgrade populated 0001 -> 0002
-            command.upgrade(hist_cfg, "20261223_0002")
+            # Upgrade populated historical 0001 -> current 0002
+            command.upgrade(current_hist_cfg, "20261223_0002")
             with hist_engine.begin() as conn:
                 snap_0002_up = capture_snapshot(conn)
+                _verify_fk_relationships(conn, ids)
                 drifts_up = compare_snapshots(snap_0001, snap_0002_up)
                 assert not drifts_up, f"Upgrade drifts: {drifts_up}"
-                assert snap_0002_up["table_count"] == 42
-                assert "account_deletion_requests" in snap_0002_up["tables"]
-                assert "idempotency_records" in snap_0002_up["tables"]
+                assert snap_0002_up["alembic_version"] == "20261223_0002"
+                assert_expected_app_tables(
+                    snap_0002_up["tables"], EXPECTED_0002_APP_TABLES, context="upgrade_0002"
+                )
                 now = datetime.now(UTC)
                 conn.execute(
                     sa.text(
@@ -290,26 +504,32 @@ def run_live_verification(admin_url: str) -> dict[str, Any]:
                 )
 
             # Downgrade 0002 -> 0001 (Phase 20 tables intentionally dropped)
-            command.downgrade(hist_cfg, "20261222_0001")
+            command.downgrade(current_hist_cfg, "20261222_0001")
             with hist_engine.connect() as conn:
                 snap_0001_down = capture_snapshot(conn)
+                _verify_fk_relationships(conn, ids)
                 drifts_down = compare_snapshots(snap_0001, snap_0001_down)
                 assert not drifts_down, f"Downgrade drifts: {drifts_down}"
-                assert snap_0001_down["table_count"] == 40
-                assert "account_deletion_requests" not in snap_0001_down["tables"]
-                assert "idempotency_records" not in snap_0001_down["tables"]
+                assert snap_0001_down["alembic_version"] == "20261222_0001"
+                assert_expected_app_tables(
+                    snap_0001_down["tables"], EXPECTED_0001_APP_TABLES, context="downgrade_0001"
+                )
 
             # Re-upgrade 0001 -> 0002
-            command.upgrade(hist_cfg, "20261223_0002")
+            command.upgrade(current_hist_cfg, "20261223_0002")
             with hist_engine.connect() as conn:
                 snap_0002_reup = capture_snapshot(conn)
+                _verify_fk_relationships(conn, ids)
                 drifts_reup = compare_snapshots(snap_0001, snap_0002_reup)
                 assert not drifts_reup, f"Re-upgrade drifts: {drifts_reup}"
-                assert snap_0002_reup["table_count"] == 42
+                assert snap_0002_reup["alembic_version"] == "20261223_0002"
+                assert_expected_app_tables(
+                    snap_0002_reup["tables"], EXPECTED_0002_APP_TABLES, context="reupgrade_0002"
+                )
         finally:
             hist_engine.dispose()
 
-        # Path 2: Separate fresh installation base -> head
+        # Path 2: Separate fresh installation base -> head (current Alembic dir)
         fresh_url = _swap_db_name(admin_url, fresh_db)
         fresh_cfg = _make_alembic_cfg(fresh_url)
         command.upgrade(fresh_cfg, "head")
@@ -318,26 +538,28 @@ def run_live_verification(admin_url: str) -> dict[str, Any]:
             with fresh_engine.connect() as conn:
                 snap_fresh = capture_snapshot(conn)
             assert snap_fresh["alembic_version"] == "20261223_0002"
-            assert snap_fresh["table_count"] == 42
+            assert_expected_app_tables(
+                snap_fresh["tables"], EXPECTED_0002_APP_TABLES, context="fresh_install"
+            )
             assert len(snap_fresh["gist_indexes"]) == 8
-            assert "postgis" in snap_fresh["extensions"]
-            assert "pgcrypto" in snap_fresh["extensions"]
+            assert snap_fresh["extensions"] == ["pgcrypto", "postgis"]
         finally:
             fresh_engine.dispose()
 
         return {
             "status": "PASS",
-            "historical_0001_tables": snap_0001["table_count"],
-            "historical_0002_tables": snap_0002_up["table_count"],
-            "downgraded_tables": snap_0001_down["table_count"],
-            "reupgraded_tables": snap_0002_reup["table_count"],
-            "fresh_install_tables": snap_fresh["table_count"],
+            "historical_0001_commit": HISTORICAL_0001_COMMIT,
+            "historical_0001_sha256": fixture_sha256,
+            "historical_0001_app_tables": len(snap_0001["tables"]),
+            "historical_0001_extension_tables": snap_0001["extension_tables"],
+            "historical_0002_app_tables": len(snap_0002_up["tables"]),
+            "downgraded_app_tables": len(snap_0001_down["tables"]),
+            "reupgraded_app_tables": len(snap_0002_reup["tables"]),
+            "fresh_install_app_tables": len(snap_fresh["tables"]),
+            "fresh_install_extension_tables": snap_fresh["extension_tables"],
             "gist_indexes": len(snap_fresh["gist_indexes"]),
             "extensions": snap_fresh["extensions"],
-            "phase20_tables_dropped_on_downgrade": [
-                "account_deletion_requests",
-                "idempotency_records",
-            ],
+            "phase20_tables_dropped_on_downgrade": sorted(PHASE_20_TABLES),
         }
     finally:
         with admin_engine.connect() as conn:

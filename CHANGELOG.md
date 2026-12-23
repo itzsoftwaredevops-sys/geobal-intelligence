@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 21.1 — CI Failure Correction & Historical PG Migration Verification (2026-12-23)
+
+#### Fixed
+- Diagnosed CI Run `51390378121` failure (`verify_pg_migration_lifecycle.py:267`): PostGIS-owned `spatial_ref_sys` caused raw table count `41 != 40`. Partitioned application tables from extension-owned relations (`POSTGIS_EXTENSION_TABLES` + dynamic `pg_depend` `deptype='e'`) and replaced integer-count checks with exact expected application table-set assertions (`EXPECTED_0001_APP_TABLES` / `EXPECTED_0002_APP_TABLES`).
+- Preserved verbatim historical `0001` migration from commit `06d2184` (`services/api/tests/fixtures/historical_0001_06d2184.py`, SHA-256 verified) and executed it inside an isolated temp Alembic directory for true `0001 -> 0002 -> 0001 -> 0002` verification plus 8-entity FK join integrity check.
+- Fixed two lurking bugs in `infrastructure/database/run_backup_restore_drill.sh` (using `postgresql+psycopg://` for Alembic and rewriting `${TAMPERED}.sha256` to reference `${TAMPERED}`), adding empty-DB and `DST_GIST == 8` checks.
+- Added 3 regression tests in `test_observability_and_drill_harness.py` (`105 passed, 1 skipped` total) and `docs/phase21/PHASE_21_1_CLOSURE_REPORT.md`.
+
 ### Phase 21 — Live DB Compatibility, DR Drill & Reliability Verification (2026-12-23)
 
 #### Added

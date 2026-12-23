@@ -45,6 +45,7 @@ if [[ "${PG_ADMIN_URL}" =~ ^([^:]+://)([^:@/]+):([^@]+)@([^/]+)/(.+)$ ]]; then
   export PGPASSWORD="${DB_PASS}"
   SAFE_ADMIN_URI="${SCHEME}${DB_USER}@${HOST_PORT}/${ADMIN_DB}"
   SRC_URL="${SCHEME}${DB_USER}:${DB_PASS}@${HOST_PORT}/${SRC_DB}"
+  ALEMBIC_SRC_URL="postgresql+psycopg://${DB_USER}:${DB_PASS}@${HOST_PORT}/${SRC_DB}"
   DST_URL="${SCHEME}${DB_USER}:${DB_PASS}@${HOST_PORT}/${DST_DB}"
   SAFE_SRC_URI="${SCHEME}${DB_USER}@${HOST_PORT}/${SRC_DB}"
   SAFE_DST_URI="${SCHEME}${DB_USER}@${HOST_PORT}/${DST_DB}"
@@ -67,7 +68,7 @@ psql "${SAFE_ADMIN_URI}" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${SRC_DB}\";"
 psql "${SAFE_ADMIN_URI}" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${DST_DB}\";"
 
 echo "[drill] Migrating source database to head..."
-(cd "${REPO_ROOT}/services/api" && DATABASE_URL="${SRC_URL}" alembic upgrade head)
+(cd "${REPO_ROOT}/services/api" && DATABASE_URL="${ALEMBIC_SRC_URL}" alembic upgrade head)
 
 echo "[drill] Seeding synthetic relational + PostGIS spatial records..."
 psql "${SAFE_SRC_URI}" -v ON_ERROR_STOP=1 <<'SQL'
@@ -105,7 +106,7 @@ fi
 echo "[drill] Negative test 2: tampered copy must fail SHA-256 verification..."
 TAMPERED="${TMP_DIR}/tampered.dump.enc"
 cp "${ENC_FILE}" "${TAMPERED}"
-cp "${ENC_FILE}.sha256" "${TAMPERED}.sha256"
+awk -v f="${TAMPERED}" '{print $1 "  " f}' "${ENC_FILE}.sha256" > "${TAMPERED}.sha256"
 printf 'X' >> "${TAMPERED}"
 set +e
 TARGET_DATABASE_URL="${DST_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" "${RESTORE_SCRIPT}" "${TAMPERED}" --confirm-restore >/dev/null 2>&1
@@ -113,6 +114,11 @@ TAMPER_EXIT=$?
 set -e
 if [[ "${TAMPER_EXIT}" -eq 0 ]]; then
   echo "[drill] FAIL: tampered backup was not rejected" >&2
+  exit 1
+fi
+DST_EMPTY_CNT="$(psql "${SAFE_DST_URI}" -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public';")"
+if [[ "${DST_EMPTY_CNT}" != "0" ]]; then
+  echo "[drill] FAIL: target DB not empty after rejected tampered restore (tables=${DST_EMPTY_CNT})" >&2
   exit 1
 fi
 
@@ -146,6 +152,11 @@ if [[ "${SRC_REV}" != "${DST_REV}" ]]; then
   exit 1
 fi
 
+psql "${SAFE_DST_URI}" -Atc "SELECT PostGIS_Full_Version();" >/dev/null
 DST_GIST="$(psql "${SAFE_DST_URI}" -Atc "SELECT COUNT(*) FROM pg_indexes WHERE indexdef ILIKE '%USING gist%';")"
+if [[ "${DST_GIST}" != "8" ]]; then
+  echo "[drill] FAIL: expected 8 GiST indexes on restored DB, got ${DST_GIST}" >&2
+  exit 1
+fi
 echo "[drill] PASS: schema_version=${DST_REV} restore_seconds=${RESTORE_SECONDS} gist_indexes=${DST_GIST}"
 cat "${ENC_FILE}.meta.json"
