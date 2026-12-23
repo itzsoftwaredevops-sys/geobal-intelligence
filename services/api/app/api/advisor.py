@@ -75,6 +75,12 @@ from app.services.agro_advisor import (
 )
 from app.services.agro_climate import compute_location_hash, extract_field_coordinates
 from app.services.audit import record_audit_event
+from app.services.idempotency import (
+    begin_idempotency,
+    complete_idempotency,
+    compute_request_fingerprint,
+    normalize_idempotency_key,
+)
 from app.services.plant_health import resolve_growth_stage_context
 
 router = APIRouter(prefix="/api/v1/advisor", tags=["AgroAdvisor & Knowledge Base"])
@@ -393,7 +399,10 @@ def get_offline_knowledge_pack(
 )
 def create_advisory_session(
     payload: AdvisorySessionCreateRequest,
+    request: Request,
+    response: Response,
     accept_language: str | None = Header(default=None, alias="Accept-Language"),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     auth: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db_session),
 ) -> AdvisorySessionDetailResponse:
@@ -405,6 +414,24 @@ def create_advisory_session(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="The requested farm could not be found in your organization scope.",
             )
+
+    clean_idem = normalize_idempotency_key(idempotency_key)
+    idem_record = None
+    if clean_idem is not None:
+        decision = begin_idempotency(
+            db,
+            key=clean_idem,
+            user_id=auth.user.id,
+            organization_id=payload.organization_id,
+            method="POST",
+            route_path="/api/v1/advisor/sessions",
+            fingerprint=compute_request_fingerprint(payload.model_dump(mode="json")),
+            metrics=request.app.state.metrics,
+        )
+        if decision.is_replay and decision.replay_body is not None:
+            response.status_code = status.HTTP_200_OK
+            return AdvisorySessionDetailResponse.model_validate(decision.replay_body)
+        idem_record = decision.record
 
     locale = _resolve_locale(
         payload.language_code, accept_language, auth.user.preferred_language
@@ -434,9 +461,9 @@ def create_advisory_session(
             "farm_id": str(payload.farm_id) if payload.farm_id else None,
         },
     )
-    db.commit()
+    db.flush()
     db.refresh(sess)
-    return AdvisorySessionDetailResponse(
+    result = AdvisorySessionDetailResponse(
         id=sess.id,
         organization_id=sess.organization_id,
         user_id=sess.user_id,
@@ -451,6 +478,13 @@ def create_advisory_session(
         created_at=_ensure_utc(sess.created_at),
         updated_at=_ensure_utc(sess.updated_at),
     )
+    complete_idempotency(
+        idem_record,
+        status_code=status.HTTP_201_CREATED,
+        response_body=result.model_dump(mode="json"),
+    )
+    db.commit()
+    return result
 
 
 @router.get("/sessions", response_model=PaginatedResponse[AdvisorySessionSummaryResponse])

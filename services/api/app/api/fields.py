@@ -6,7 +6,7 @@ import math
 from uuid import UUID
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.schemas_agriculture import (
@@ -33,6 +33,12 @@ from app.services.geospatial import (
     validate_geojson_geometry,
     validate_geojson_point,
     validate_geojson_polygon,
+)
+from app.services.idempotency import (
+    begin_idempotency,
+    complete_idempotency,
+    compute_request_fingerprint,
+    normalize_idempotency_key,
 )
 
 router = APIRouter(prefix="/api/v1/fields", tags=["Fields"])
@@ -75,16 +81,38 @@ def validate_geometry(
 @router.post("/", response_model=FieldResponse, status_code=status.HTTP_201_CREATED)
 def create_field(
     payload: FieldCreateRequest,
+    request: Request,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     auth: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db_session),
 ) -> FieldResponse:
     farm = require_farm_access(db, auth, payload.farm_id, "farms:write", write=True)
+
+    clean_idem = normalize_idempotency_key(idempotency_key)
+    idem_record = None
+    if clean_idem is not None:
+        decision = begin_idempotency(
+            db,
+            key=clean_idem,
+            user_id=auth.user.id,
+            organization_id=farm.organization_id,
+            method="POST",
+            route_path="/api/v1/fields/",
+            fingerprint=compute_request_fingerprint(payload.model_dump(mode="json")),
+            metrics=request.app.state.metrics,
+        )
+        if decision.is_replay and decision.replay_body is not None:
+            response.status_code = status.HTTP_200_OK
+            return FieldResponse.model_validate(decision.replay_body)
+        idem_record = decision.record
 
     boundary_ewkt: str | None = None
     computed_area_ha: float | None = None
     if payload.boundary is not None:
         check = validate_geojson_polygon(payload.boundary)
         if not check.valid:
+            db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="; ".join(check.errors),
@@ -96,6 +124,7 @@ def create_field(
     if payload.location_point is not None:
         check_pt = validate_geojson_point(payload.location_point)
         if not check_pt.valid:
+            db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="; ".join(check_pt.errors),
@@ -124,9 +153,16 @@ def create_field(
         request_id=request_id_ctx.get(),
         metadata={"farm_id": str(farm.id), "computed_area_ha": computed_area_ha},
     )
-    db.commit()
+    db.flush()
     db.refresh(field)
-    return _to_field_response(field)
+    result = _to_field_response(field)
+    complete_idempotency(
+        idem_record,
+        status_code=status.HTTP_201_CREATED,
+        response_body=result.model_dump(mode="json"),
+    )
+    db.commit()
+    return result
 
 
 @router.get("/", response_model=PaginatedResponse[FieldResponse])

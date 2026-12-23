@@ -31,6 +31,7 @@ def test_production_accepts_strong_secret_and_s3_creds() -> None:
         geobal_env="production",
         secret_key="x" * 48,  # noqa: S106
         storage_backend="s3",
+        s3_endpoint_url="https://s3.example.test",
         s3_access_key_id="AKIA_TEST",
         s3_secret_access_key="SECRET_TEST",  # noqa: S106
     )

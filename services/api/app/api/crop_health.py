@@ -47,6 +47,13 @@ from app.db.models import (
 )
 from app.services.audit import record_audit_event
 from app.services.geospatial import ewkt_to_geojson, geometry_to_ewkt, validate_geojson_point
+from app.services.idempotency import (
+    begin_idempotency,
+    complete_idempotency,
+    compute_request_fingerprint,
+    fail_idempotency,
+    normalize_idempotency_key,
+)
 from app.services.media import sanitize_uploaded_image
 
 router = APIRouter(prefix="/api/v1/crop-health", tags=["Crop Health & Observations"])
@@ -100,6 +107,7 @@ def _to_observation_response(db: Session, obs: Observation) -> ObservationRespon
 )
 def create_observation(
     payload: ObservationCreateRequest,
+    request: Request,
     response: Response,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     auth: AuthContext = Depends(get_auth_context),
@@ -113,21 +121,28 @@ def create_observation(
         )
     farm = require_farm_access(db, auth, field.farm_id, "observations:write", write=True)
 
-    clean_idem = idempotency_key.strip()[:128] if idempotency_key else None
-    if clean_idem:
-        existing = db.scalar(
-            sa.select(Observation).where(
-                Observation.organization_id == farm.organization_id,
-                Observation.client_idempotency_key == clean_idem,
-            )
+    clean_idem = normalize_idempotency_key(idempotency_key)
+    idem_record = None
+    if clean_idem is not None:
+        decision = begin_idempotency(
+            db,
+            key=clean_idem,
+            user_id=auth.user.id,
+            organization_id=farm.organization_id,
+            method="POST",
+            route_path="/api/v1/crop-health/observations",
+            fingerprint=compute_request_fingerprint(payload.model_dump(mode="json")),
+            metrics=request.app.state.metrics,
         )
-        if existing is not None:
+        if decision.is_replay and decision.replay_body is not None:
             response.status_code = status.HTTP_200_OK
-            return _to_observation_response(db, existing)
+            return ObservationResponse.model_validate(decision.replay_body)
+        idem_record = decision.record
 
     if payload.crop_cycle_id is not None:
         cycle = db.get(CropCycle, payload.crop_cycle_id)
         if cycle is None or cycle.field_id != field.id:
+            db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Crop cycle not found on this field.",
@@ -137,6 +152,7 @@ def create_observation(
     if payload.location is not None:
         check_pt = validate_geojson_point(payload.location)
         if not check_pt.valid:
+            db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="; ".join(check_pt.errors),
@@ -167,9 +183,16 @@ def create_observation(
         request_id=request_id_ctx.get(),
         metadata={"field_id": str(field.id), "sync_source": payload.sync_source},
     )
-    db.commit()
+    db.flush()
     db.refresh(obs)
-    return _to_observation_response(db, obs)
+    result = _to_observation_response(db, obs)
+    complete_idempotency(
+        idem_record,
+        status_code=status.HTTP_201_CREATED,
+        response_body=result.model_dump(mode="json"),
+    )
+    db.commit()
+    return result
 
 
 @router.get("/observations", response_model=PaginatedResponse[ObservationResponse])
@@ -247,7 +270,9 @@ def get_observation(
 async def upload_observation_image(
     obs_id: UUID,
     request: Request,
+    response: Response,
     file: UploadFile = File(...),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     auth: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db_session),
 ) -> CropImageResponse:
@@ -267,13 +292,38 @@ async def upload_observation_image(
         window_seconds=300,
     )
 
+    clean_idem = normalize_idempotency_key(idempotency_key)
     # Read up to max_upload_bytes + 1 to reject oversized payloads safely without unbounded RAM.
     raw = await file.read(settings.max_upload_bytes + 1)
-    sanitized = sanitize_uploaded_image(raw, max_bytes=settings.max_upload_bytes)
 
-    object_key = f"orgs/{obs.organization_id}/obs/{obs.id}/{uuid4()}.{sanitized.extension}"
-    request.app.state.storage.put_bytes(object_key, sanitized.content, sanitized.mime_type)
-    quality = assess_image_quality(sanitized.content)
+    idem_record = None
+    if clean_idem is not None:
+        fingerprint = compute_request_fingerprint(
+            {"obs_id": str(obs.id), "raw_sha256": compute_request_fingerprint(raw)}
+        )
+        decision = begin_idempotency(
+            db,
+            key=clean_idem,
+            user_id=auth.user.id,
+            organization_id=obs.organization_id,
+            method="POST",
+            route_path=f"/api/v1/crop-health/observations/{obs.id}/images",
+            fingerprint=fingerprint,
+            metrics=request.app.state.metrics,
+        )
+        if decision.is_replay and decision.replay_body is not None:
+            response.status_code = status.HTTP_200_OK
+            return CropImageResponse.model_validate(decision.replay_body)
+        idem_record = decision.record
+
+    try:
+        sanitized = sanitize_uploaded_image(raw, max_bytes=settings.max_upload_bytes)
+        object_key = f"orgs/{obs.organization_id}/obs/{obs.id}/{uuid4()}.{sanitized.extension}"
+        request.app.state.storage.put_bytes(object_key, sanitized.content, sanitized.mime_type)
+        quality = assess_image_quality(sanitized.content)
+    except Exception:
+        fail_idempotency(db, idem_record)
+        raise
 
     crop_image = CropImage(
         organization_id=obs.organization_id,
@@ -304,9 +354,16 @@ async def upload_observation_image(
             "quality_status": quality.quality_status,
         },
     )
-    db.commit()
+    db.flush()
     db.refresh(crop_image)
-    return _to_image_response(crop_image, issues=quality.issues)
+    result = _to_image_response(crop_image, issues=quality.issues)
+    complete_idempotency(
+        idem_record,
+        status_code=status.HTTP_201_CREATED,
+        response_body=result.model_dump(mode="json"),
+    )
+    db.commit()
+    return result
 
 
 @router.get(

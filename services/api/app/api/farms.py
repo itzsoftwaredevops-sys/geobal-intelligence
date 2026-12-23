@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.schemas_agriculture import (
@@ -30,6 +30,12 @@ from app.core.schemas import PaginatedResponse, PaginationMeta, UserRole
 from app.db.models import Farm, FarmMembership, Membership
 from app.services.audit import record_audit_event
 from app.services.geospatial import ewkt_to_geojson, geometry_to_ewkt, validate_geojson_point
+from app.services.idempotency import (
+    begin_idempotency,
+    complete_idempotency,
+    compute_request_fingerprint,
+    normalize_idempotency_key,
+)
 
 router = APIRouter(prefix="/api/v1/farms", tags=["Farms"])
 
@@ -53,15 +59,37 @@ def _to_farm_response(farm: Farm) -> FarmResponse:
 @router.post("/", response_model=FarmResponse, status_code=status.HTTP_201_CREATED)
 def create_farm(
     payload: FarmCreateRequest,
+    request: Request,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     auth: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db_session),
 ) -> FarmResponse:
     require_org_permission(db, auth, payload.organization_id, "farms:write")
 
+    clean_idem = normalize_idempotency_key(idempotency_key)
+    idem_record = None
+    if clean_idem is not None:
+        decision = begin_idempotency(
+            db,
+            key=clean_idem,
+            user_id=auth.user.id,
+            organization_id=payload.organization_id,
+            method="POST",
+            route_path="/api/v1/farms/",
+            fingerprint=compute_request_fingerprint(payload.model_dump(mode="json")),
+            metrics=request.app.state.metrics,
+        )
+        if decision.is_replay and decision.replay_body is not None:
+            response.status_code = status.HTTP_200_OK
+            return FarmResponse.model_validate(decision.replay_body)
+        idem_record = decision.record
+
     centroid_ewkt: str | None = None
     if payload.centroid is not None:
         check = validate_geojson_point(payload.centroid)
         if not check.valid:
+            db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="; ".join(check.errors),
@@ -97,9 +125,16 @@ def create_farm(
         organization_id=farm.organization_id,
         request_id=request_id_ctx.get(),
     )
-    db.commit()
+    db.flush()
     db.refresh(farm)
-    return _to_farm_response(farm)
+    result = _to_farm_response(farm)
+    complete_idempotency(
+        idem_record,
+        status_code=status.HTTP_201_CREATED,
+        response_body=result.model_dump(mode="json"),
+    )
+    db.commit()
+    return result
 
 
 @router.get("/", response_model=PaginatedResponse[FarmResponse])

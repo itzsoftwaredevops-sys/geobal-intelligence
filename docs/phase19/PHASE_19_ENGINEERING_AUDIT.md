@@ -39,3 +39,16 @@
    - Replace `minio` in `docker-compose.yml` per `INF-001`.
    - Enable Redis AOF / DB outbox per `DR-004`.
    - Execute Gates 3, 5, 7, 8, 9, and 10 on staging & physical Android hardware.
+
+---
+
+## Phase 20 Remediation Addendum (2026-12-23)
+
+*(Historical Phase 19 audit above is preserved unchanged.)* Phase 20 implemented the following zero-spend items locally (verified via `95/95` pytest, Ruff `0`, MyPy `0`, static audit `0`, `bash -n` `0`; see `docs/phase20/PHASE_20_CLOSURE_REPORT.md`):
+
+- **Area 1 (Storage):** Added `S3_ADDRESSING_STYLE=path|virtual`, `S3_VERIFY_TLS` staging/prod enforcement, fixed `health_check()` probe key & URL redaction. MinIO Compose `HTTP 404` replacement still awaits `INF-001`.
+- **Area 3 (Worker/Queue):** Replaced `BRPOP` with atomic `BLMOVE` + processing list, ACK/NACK/release, abandoned-job recovery, malformed quarantine, `SIGTERM` handler, and bounded `cli_dlq`. Redis persistence remains off pending `DR-004`.
+- **Area 4 (Backups):** Hardened `backup.sh`/`restore.sh` (`umask 077`, `mktemp -d`, `trap`, no password on argv, optional external OpenSSL encryption, `.meta.json`). Live PG/PostGIS restore drill & off-host upload remain open.
+- **Area 8 (Observability):** Added recursive log redaction and 5 new Prometheus metric families.
+- **Area 12 (Export & Deletion):** Implemented `export_schema_version = "2.0"` bounded export and durable `account_deletion_requests` workflow with object cleanup & honest `PARTIAL_FAILURE` state. Legal review remains pending `LEG-001`/`LEG-002`.
+- **Area 13 (Idempotency):** Implemented authoritative DB-backed `idempotency_records` on 5 mutation routes.

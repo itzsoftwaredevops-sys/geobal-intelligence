@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     s3_endpoint_url: str = "http://localhost:9000"
     s3_region: str = "us-east-1"
     s3_bucket: str = "geobal-private-media"
+    s3_addressing_style: Literal["path", "virtual"] = "path"
+    s3_verify_tls: bool = True
     s3_access_key_id: str = ""
     s3_secret_access_key: str = ""
     s3_presign_ttl_seconds: int = 900
@@ -234,10 +236,17 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "SECRET_KEY must be set to a strong value (>= 32 chars) in staging/production"
                 )
-            if self.storage_backend == "s3" and (
-                not self.s3_access_key_id or not self.s3_secret_access_key
-            ):
-                raise ValueError("S3 credentials must be provided in staging/production")
+            if self.storage_backend == "s3":
+                if not self.s3_access_key_id or not self.s3_secret_access_key:
+                    raise ValueError("S3 credentials must be provided in staging/production")
+                if not self.s3_endpoint_url.lower().startswith("https://"):
+                    raise ValueError(
+                        "S3_ENDPOINT_URL must use https:// in staging/production"
+                    )
+                if not self.s3_verify_tls:
+                    raise ValueError(
+                        "S3_VERIFY_TLS cannot be disabled in staging/production"
+                    )
 
         return self
 

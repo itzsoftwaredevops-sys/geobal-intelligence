@@ -116,10 +116,22 @@ def test_observations_idempotency_secure_upload_exif_strip_and_not_trained(
         o2 = client.post(
             "/api/v1/crop-health/observations",
             headers=idem_headers,
-            json={"field_id": field_id, "notes": "Retry duplicate"},
+            json={
+                "field_id": field_id,
+                "notes": "Yellowing lower leaf",
+                "sync_source": "OFFLINE_QUEUE",
+            },
         )
         assert o2.status_code == 200
         assert o2.json()["id"] == obs_id
+
+        # Same Idempotency-Key with different payload MUST return 409 Conflict
+        o_conflict = client.post(
+            "/api/v1/crop-health/observations",
+            headers=idem_headers,
+            json={"field_id": field_id, "notes": "Conflicting payload"},
+        )
+        assert o_conflict.status_code == 409
 
         # Upload JPEG containing EXIF metadata -> verify stored bytes have ZERO EXIF
         raw_jpeg = _make_jpeg_with_exif()

@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from uuid import UUID
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.schemas_identity import (
     MembershipSummary,
-    MessageResponse,
+    UserDeletionResponse,
     UserExportResponse,
     UserProfileResponse,
     UserSummary,
@@ -24,9 +23,13 @@ from app.core.rbac import (
     get_db_session,
     get_org_permissions,
 )
-from app.db.models import AuditLog, Membership, Organization, Role, User
-from app.db.models import Session as AuthSession
+from app.db.models import Membership, Organization, Role, User
 from app.services.audit import record_audit_event
+from app.services.privacy import (
+    CONFIRM_DELETION_TOKEN,
+    build_user_export,
+    initiate_and_process_account_deletion,
+)
 
 router = APIRouter(prefix="/api/v1/users", tags=["Users"])
 
@@ -111,23 +114,12 @@ def update_me(
 
 @router.get("/me/export", response_model=UserExportResponse)
 def export_me(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100),
     auth: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db_session),
 ) -> UserExportResponse:
-    audits = db.scalars(
-        sa.select(AuditLog)
-        .where(AuditLog.actor_user_id == auth.user.id)
-        .order_by(AuditLog.created_at.desc())
-        .limit(50)
-    ).all()
-    recent = [
-        {
-            "action": entry.action,
-            "resource_type": entry.resource_type,
-            "created_at": entry.created_at.isoformat(),
-        }
-        for entry in audits
-    ]
+    export_data = build_user_export(db, auth.user, page=page, page_size=page_size)
     record_audit_event(
         db,
         action="users.export_self",
@@ -135,51 +127,54 @@ def export_me(
         resource_id=auth.user.id,
         actor_user_id=auth.user.id,
         request_id=request_id_ctx.get(),
+        metadata={"page": page, "page_size": page_size, "schema_version": "2.0"},
         commit=True,
     )
-    return UserExportResponse(
-        exported_at=datetime.now(UTC),
-        user=_to_user_summary(auth.user),
-        memberships=_list_memberships(db, auth.user.id),
-        recent_audit_actions=recent,
-    )
+    return UserExportResponse(**export_data)
 
 
-@router.delete("/me", response_model=MessageResponse)
+@router.delete("/me", response_model=UserDeletionResponse)
 def erase_me(
+    request: Request,
+    response: Response,
+    x_confirm_deletion: str | None = Header(default=None, alias="X-Confirm-Deletion"),
     auth: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db_session),
-) -> MessageResponse:
-    user = auth.user
-    user.email = f"deleted-{user.id}@anonymized.invalid"
-    user.full_name = ""
-    user.phone_number = None
-    user.mfa_enabled = False
-    user.mfa_secret_encrypted = None
-    user.password_hash = "ERASED_ACCOUNT"  # noqa: S105
-    user.status = "ERASED"
-
-    now = datetime.now(UTC)
-    active_sessions = db.scalars(
-        sa.select(AuthSession).where(
-            AuthSession.user_id == user.id,
-            AuthSession.revoked_at.is_(None),
+) -> UserDeletionResponse:
+    if x_confirm_deletion is not None and x_confirm_deletion.strip() != CONFIRM_DELETION_TOKEN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid X-Confirm-Deletion header; expected {CONFIRM_DELETION_TOKEN}.",
         )
-    ).all()
-    for sess in active_sessions:
-        sess.revoked_at = now
 
-    record_audit_event(
+    req = initiate_and_process_account_deletion(
         db,
-        action="users.erased",
-        resource_type="user",
-        resource_id=user.id,
-        actor_user_id=user.id,
+        request.app.state.storage,
+        auth.user,
+        queue=request.app.state.queue,
         request_id=request_id_ctx.get(),
-        metadata={"revoked_sessions": len(active_sessions)},
+        metrics=request.app.state.metrics,
     )
-    db.commit()
-    return MessageResponse(message="Account PII anonymized and all sessions revoked.")
+    pending_count = len(req.pending_object_keys or [])
+    if req.status != "COMPLETED":
+        response.status_code = status.HTTP_202_ACCEPTED
+        msg = (
+            "Account access revoked and PII scrubbed; object-storage cleanup is pending retry."
+        )
+    else:
+        msg = "Account PII anonymized, stored media deleted, and all sessions revoked."
+
+    return UserDeletionResponse(
+        message=msg,
+        deletion_request_id=req.id,
+        status=req.status,
+        sessions_revoked=req.sessions_revoked,
+        objects_total=req.total_objects,
+        objects_deleted=req.deleted_objects,
+        objects_pending=pending_count,
+        db_scrubbed=req.db_scrubbed,
+        retention_summary=dict(req.retention_summary or {}),
+    )
 
 
 @router.get("/{user_id}", response_model=UserSummary)

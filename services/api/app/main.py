@@ -136,6 +136,9 @@ def create_app(
             access_key_id=cfg.s3_access_key_id,
             secret_access_key=cfg.s3_secret_access_key,
             timeout_seconds=cfg.s3_timeout_seconds,
+            addressing_style=cfg.s3_addressing_style,
+            verify_tls=cfg.s3_verify_tls,
+            max_object_bytes=cfg.max_upload_bytes,
         )
     else:
         storage_backend = LocalFilesystemStorageAdapter(cfg.local_storage_dir)

@@ -46,3 +46,10 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 | 9 | Offline capture, queuing, sync, conflict handling & stale warnings verified on mobile | **PARTIAL (OPEN_BEFORE_PILOT)** | Automated unit/UI/build checks pass; live Chrome & physical Android device QA pending. |
 | 10 | Database backup and recovery tested | **PARTIAL (OPEN_BEFORE_PILOT)** | SQLite 40-table parity & tamper drill passed; live PostgreSQL 16/PostGIS 3.4 `backup.sh`/`restore.sh` drill & Redis durability pending. |
 | 11 | Monitoring, alerting, security review, pilot report, docs & rollback complete | **OPEN_BEFORE_V1_GA** | Phase 14–17.2 engineering & CI security complete; ML CI step push, S3 storage decision, staging load test, pilot report, Sentry/OTel, and legal sign-offs pending. |
+
+---
+
+## 3. Phase 20 Local Engineering Remediation Note (2026-12-23)
+
+- Local backend remediation completed (`95/95` pytest, Ruff `0`, MyPy `76` files `0`, static audit `220 files, 0 findings`, `bash -n` `0`): Privacy export v2.0, durable deletion + object cleanup, DB-backed server-side idempotency (5 routes), reliable worker (`BLMOVE`/ACK/SIGTERM/bounded `cli_dlq`), hardened `backup.sh`/`restore.sh`, S3 TLS/redaction/virtual-style hardening, and recursive log redaction + 5 Prometheus metric families.
+- **Verdict unchanged:** All 16 Phase 19 owner decisions remain `PENDING_OWNER_DECISION`; live PG/PostGIS migration `20261223_0002`, live Redis `BLMOVE`, live backup/restore drill, and live S3 provider tests remain **`NOT VERIFIED`**; Controlled Pilot remains **`BLOCKED`**; `v1.0.0 GA` remains **`NO-GO`**.

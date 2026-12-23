@@ -31,6 +31,11 @@ _GIST_INDEXES: list[tuple[str, str, str]] = [
 ]
 
 
+_PHASE20_TABLES: frozenset[str] = frozenset(
+    {"account_deletion_requests", "idempotency_records"}
+)
+
+
 def upgrade() -> None:
     ctx = op.get_context()
     dialect = ctx.dialect
@@ -41,14 +46,16 @@ def upgrade() -> None:
         op.execute("CREATE EXTENSION IF NOT EXISTS postgis")
         op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
 
+    initial_tables = [t for t in Base.metadata.sorted_tables if t.name not in _PHASE20_TABLES]
+
     if is_offline:
-        for table in Base.metadata.sorted_tables:
+        for table in initial_tables:
             op.execute(str(CreateTable(table).compile(dialect=dialect)))
             for idx in table.indexes:
                 op.execute(str(CreateIndex(idx).compile(dialect=dialect)))
     else:
         bind = op.get_bind()
-        Base.metadata.create_all(bind=bind, checkfirst=True)
+        Base.metadata.create_all(bind=bind, tables=initial_tables, checkfirst=True)
 
     if dialect_name == "postgresql":
         for idx_name, table_name, column_name in _GIST_INDEXES:
@@ -67,9 +74,11 @@ def downgrade() -> None:
         for idx_name, _, _ in reversed(_GIST_INDEXES):
             op.execute(f"DROP INDEX IF EXISTS {idx_name}")
 
+    initial_tables = [t for t in Base.metadata.sorted_tables if t.name not in _PHASE20_TABLES]
+
     if is_offline:
-        for table in reversed(Base.metadata.sorted_tables):
+        for table in reversed(initial_tables):
             op.execute(str(DropTable(table, if_exists=True).compile(dialect=dialect)))
     else:
         bind = op.get_bind()
-        Base.metadata.drop_all(bind=bind, checkfirst=True)
+        Base.metadata.drop_all(bind=bind, tables=initial_tables, checkfirst=True)

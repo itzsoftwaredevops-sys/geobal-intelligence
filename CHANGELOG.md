@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 20 — Critical Engineering Remediation & Reliability Hardening (2026-12-23)
+
+#### Added
+- Alembic migration `20261223_0002_phase20_privacy_and_idempotency.py` adding `account_deletion_requests` and `idempotency_records` (preserving `20261222_0001` as the original 40 tables).
+- Privacy service (`services/api/app/services/privacy.py`): bounded paginated `GET /api/v1/users/me/export` (`export_schema_version = "2.0"`) including farms, fields, observations, crop image metadata (no `object_key`/URLs), advisory sessions, and audits; durable `DELETE /api/v1/users/me` workflow with immediate session revocation, `PENDING_DELETION` lockout, DB PII scrubbing, shared-farm retention policy, object-storage cleanup with retry, and honest `PARTIAL_FAILURE` (`202`) reporting.
+- Authoritative DB-backed server-side idempotency (`services/api/app/services/idempotency.py`) wired onto `POST /api/v1/farms/`, `POST /api/v1/fields/`, `POST /api/v1/crop-health/observations`, `POST /api/v1/crop-health/observations/{obs_id}/images`, and `POST /api/v1/advisor/sessions`.
+- Reliable worker processing (`services/api/app/adapters/queue.py`, `services/api/app/worker.py`) with atomic Redis `BLMOVE` processing list, explicit `ACK`/`NACK`/release, abandoned-job recovery, malformed payload quarantine, bounded exponential backoff, `SIGTERM` graceful shutdown, and bounded DLQ operations CLI (`services/api/app/cli_dlq.py`, `1..100`).
+- Recursive sensitive-field log redaction (`sanitize_log_fields`) and 5 new Prometheus metric families in `MetricsRegistry`.
+- 4 new regression test suites (`95 passed` total, Ruff `0`, MyPy `0`, static security audit `220 files, 0 findings`, `bash -n` `0`) and 10 governance/technical docs under `docs/phase20/`.
+
+#### Fixed
+- `S3ObjectStorageAdapter.health_check()` now uses safe probe key `"healthprobe"` (fixing leading-dot rejection bug) and redacts `httpx.HTTPError` messages so presigned URLs/signatures never leak into `/health/ready`.
+- Added `S3_ADDRESSING_STYLE=path|virtual` and `S3_VERIFY_TLS` enforcement (rejecting `http://` and disabled TLS in staging/production).
+- Hardened `infrastructure/database/backup.sh` and `restore.sh` (`umask 077`, `mktemp -d` + `trap`, password stripped from CLI argv via `PGPASSWORD`, `pg_restore --list`, optional external OpenSSL AES-256-CBC encryption, `.meta.json` manifest).
+
 ### Phase 19 — Owner Decisions & Pilot Authorization Gate (2026-12-23)
 
 #### Added

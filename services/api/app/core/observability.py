@@ -31,6 +31,34 @@ class MetricsRegistry:
         self._duration_sum: dict[str, float] = {}
         self._duration_count: dict[str, int] = {}
         self._duration_buckets: dict[tuple[str, float], int] = {}
+        self._idempotency_conflicts: dict[tuple[str, str], int] = {}
+        self._idempotency_replays: dict[str, int] = {}
+        self._privacy_deletions: dict[str, int] = {}
+        self._worker_jobs: dict[tuple[str, str], int] = {}
+        self._backup_verifications: dict[str, int] = {}
+
+    def record_idempotency_conflict(self, route: str, reason: str) -> None:
+        key = (normalize_metric_path(route), reason)
+        with self._lock:
+            self._idempotency_conflicts[key] = self._idempotency_conflicts.get(key, 0) + 1
+
+    def record_idempotency_replay(self, route: str) -> None:
+        norm = normalize_metric_path(route)
+        with self._lock:
+            self._idempotency_replays[norm] = self._idempotency_replays.get(norm, 0) + 1
+
+    def record_privacy_deletion(self, status: str) -> None:
+        with self._lock:
+            self._privacy_deletions[status] = self._privacy_deletions.get(status, 0) + 1
+
+    def record_worker_job(self, task_name: str, outcome: str) -> None:
+        key = (task_name, outcome)
+        with self._lock:
+            self._worker_jobs[key] = self._worker_jobs.get(key, 0) + 1
+
+    def record_backup_verification(self, status: str) -> None:
+        with self._lock:
+            self._backup_verifications[status] = self._backup_verifications.get(status, 0) + 1
 
     def record_request(self, method: str, path: str, status_code: int, duration_s: float) -> None:
         norm_path = normalize_metric_path(path)
@@ -103,6 +131,57 @@ class MetricsRegistry:
                 lines.append(
                     f'geobal_http_request_duration_seconds_count{{path="{path}"}} {total}'
                 )
+
+            lines.extend(
+                [
+                    "# HELP geobal_idempotency_conflicts_total Total Idempotency-Key conflicts.",
+                    "# TYPE geobal_idempotency_conflicts_total counter",
+                ]
+            )
+            for (route, reason), count in sorted(self._idempotency_conflicts.items()):
+                lines.append(
+                    f'geobal_idempotency_conflicts_total{{route="{route}",'
+                    f'reason="{reason}"}} {count}'
+                )
+
+            lines.extend(
+                [
+                    "# HELP geobal_idempotency_replays_total Total Idempotency-Key replays.",
+                    "# TYPE geobal_idempotency_replays_total counter",
+                ]
+            )
+            for route, count in sorted(self._idempotency_replays.items()):
+                lines.append(f'geobal_idempotency_replays_total{{route="{route}"}} {count}')
+
+            lines.extend(
+                [
+                    "# HELP geobal_privacy_deletions_total Privacy account deletion outcomes.",
+                    "# TYPE geobal_privacy_deletions_total counter",
+                ]
+            )
+            for status, count in sorted(self._privacy_deletions.items()):
+                lines.append(f'geobal_privacy_deletions_total{{status="{status}"}} {count}')
+
+            lines.extend(
+                [
+                    "# HELP geobal_worker_jobs_total Background worker job outcomes.",
+                    "# TYPE geobal_worker_jobs_total counter",
+                ]
+            )
+            for (task_name, outcome), count in sorted(self._worker_jobs.items()):
+                lines.append(
+                    f'geobal_worker_jobs_total{{task_name="{task_name}",'
+                    f'outcome="{outcome}"}} {count}'
+                )
+
+            lines.extend(
+                [
+                    "# HELP geobal_backup_verifications_total Backup verification outcomes.",
+                    "# TYPE geobal_backup_verifications_total counter",
+                ]
+            )
+            for status, count in sorted(self._backup_verifications.items()):
+                lines.append(f'geobal_backup_verifications_total{{status="{status}"}} {count}')
 
         return "\n".join(lines) + "\n"
 

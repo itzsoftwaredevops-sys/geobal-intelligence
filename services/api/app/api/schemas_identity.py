@@ -94,10 +94,29 @@ class UserUpdateRequest(BaseModel):
 
 
 class UserExportResponse(BaseModel):
+    export_schema_version: str = "2.0"
     exported_at: datetime
     user: UserSummary
     memberships: list[MembershipSummary]
+    farms: list[dict[str, Any]] = Field(default_factory=list)
+    fields: list[dict[str, Any]] = Field(default_factory=list)
+    observations: list[dict[str, Any]] = Field(default_factory=list)
+    crop_images: list[dict[str, Any]] = Field(default_factory=list)
+    advisory_sessions: list[dict[str, Any]] = Field(default_factory=list)
     recent_audit_actions: list[dict[str, Any]]
+    pagination: dict[str, Any] = Field(default_factory=dict)
+
+
+class UserDeletionResponse(BaseModel):
+    message: str
+    deletion_request_id: UUID
+    status: str
+    sessions_revoked: int
+    objects_total: int
+    objects_deleted: int
+    objects_pending: int
+    db_scrubbed: bool
+    retention_summary: dict[str, Any] = Field(default_factory=dict)
 
 
 class AuthTokenResponse(BaseModel):

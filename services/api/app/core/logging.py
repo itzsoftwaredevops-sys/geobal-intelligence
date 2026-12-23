@@ -19,6 +19,7 @@ _SENSITIVE_KEYS = frozenset(
         "password_hash",
         "secret",
         "secret_key",
+        "s3_secret_access_key",
         "authorization",
         "cookie",
         "set-cookie",
@@ -26,8 +27,29 @@ _SENSITIVE_KEYS = frozenset(
         "access_token",
         "refresh_token",
         "mfa_secret",
+        "mfa_secret_encrypted",
+        "presigned_url",
+        "object_key",
+        "pending_object_keys",
+        "failed_object_keys",
+        "raw_payload",
+        "payload",
+        "email",
+        "phone_number",
+        "latitude",
+        "longitude",
+        "gps",
+        "location",
+        "centroid",
+        "boundary",
     }
 )
+
+
+def sanitize_log_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    """Redact sensitive PII, credentials, GPS coordinates, and object keys from log dicts."""
+    result = _redact(fields)
+    return result if isinstance(result, dict) else {}
 
 
 def _redact(value: Any) -> Any:

@@ -92,3 +92,77 @@ class DataAccessGrant(UUIDPrimaryKeyMixin, Base):
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), nullable=False, default=utc_now
     )
+
+
+class AccountDeletionRequest(UUIDPrimaryKeyMixin, Base):
+    """Durable state machine for account privacy deletion and object-storage cleanup."""
+
+    __tablename__ = "account_deletion_requests"
+    __table_args__ = (
+        sa.Index("ix_account_deletion_requests_user_status", "user_id", "status"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(sa.String(32), nullable=False, default="PENDING")
+    requested_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    attempts: Mapped[int] = mapped_column(sa.Integer(), nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(sa.Integer(), nullable=False, default=5)
+    total_objects: Mapped[int] = mapped_column(sa.Integer(), nullable=False, default=0)
+    deleted_objects: Mapped[int] = mapped_column(sa.Integer(), nullable=False, default=0)
+    pending_object_keys: Mapped[list[str]] = mapped_column(
+        JSONType(), nullable=False, default=list
+    )
+    failed_object_keys: Mapped[list[str]] = mapped_column(
+        JSONType(), nullable=False, default=list
+    )
+    last_error_code: Mapped[str | None] = mapped_column(sa.String(120), nullable=True)
+    sessions_revoked: Mapped[int] = mapped_column(sa.Integer(), nullable=False, default=0)
+    db_scrubbed: Mapped[bool] = mapped_column(sa.Boolean(), nullable=False, default=False)
+    retention_summary: Mapped[dict[str, Any]] = mapped_column(
+        JSONType(), nullable=False, default=dict
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class IdempotencyRecord(UUIDPrimaryKeyMixin, Base):
+    """Authoritative server-side Idempotency-Key deduplication record."""
+
+    __tablename__ = "idempotency_records"
+    __table_args__ = (
+        sa.UniqueConstraint(
+            "user_id",
+            "tenant_scope",
+            "http_method",
+            "route_path",
+            "idempotency_key",
+            name="uq_idempotency_scope_key",
+        ),
+        sa.Index("ix_idempotency_records_expires_at", "expires_at"),
+    )
+
+    idempotency_key: Mapped[str] = mapped_column(sa.String(128), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(GUID(), nullable=True)
+    tenant_scope: Mapped[str] = mapped_column(sa.String(64), nullable=False, default="GLOBAL")
+    http_method: Mapped[str] = mapped_column(sa.String(16), nullable=False)
+    route_path: Mapped[str] = mapped_column(sa.String(255), nullable=False)
+    request_fingerprint: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    state: Mapped[str] = mapped_column(sa.String(24), nullable=False, default="IN_PROGRESS")
+    response_status_code: Mapped[int | None] = mapped_column(sa.Integer(), nullable=True)
+    response_body: Mapped[dict[str, Any] | None] = mapped_column(JSONType(), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )

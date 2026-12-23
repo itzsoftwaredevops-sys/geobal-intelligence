@@ -72,6 +72,8 @@ def test_alembic_upgrade_downgrade_round_trip(tmp_path: Path) -> None:
     tables_after_up = set(sa.inspect(engine).get_table_names())
     assert REQUIRED_39_ENTITIES.issubset(tables_after_up)
     assert "role_permissions" in tables_after_up
+    assert "account_deletion_requests" in tables_after_up
+    assert "idempotency_records" in tables_after_up
     engine.dispose()
 
     command.downgrade(cfg, "base")
@@ -84,6 +86,8 @@ def test_alembic_upgrade_downgrade_round_trip(tmp_path: Path) -> None:
     engine = create_db_engine(url)
     tables_after_reup = set(sa.inspect(engine).get_table_names())
     assert REQUIRED_39_ENTITIES.issubset(tables_after_reup)
+    assert "account_deletion_requests" in tables_after_reup
+    assert "idempotency_records" in tables_after_reup
     engine.dispose()
 
 
@@ -100,7 +104,15 @@ def test_postgresql_offline_sql_emits_postgis_geometry_and_gist_indexes() -> Non
     assert "geometry(POLYGON,4326)" in ddl
     assert "geometry(MULTIPOLYGON,4326)" in ddl
     assert "USING gist" in ddl
-    for table_name in ("farms", "fields", "observations", "audit_logs", "model_versions"):
+    for table_name in (
+        "farms",
+        "fields",
+        "observations",
+        "audit_logs",
+        "model_versions",
+        "account_deletion_requests",
+        "idempotency_records",
+    ):
         assert f"CREATE TABLE {table_name}" in ddl
 
 

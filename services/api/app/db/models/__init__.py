@@ -46,7 +46,14 @@ from app.db.models.observations import (
     FieldReport,
     Observation,
 )
-from app.db.models.operations import AuditLog, DataAccessGrant, Notification, Report
+from app.db.models.operations import (
+    AccountDeletionRequest,
+    AuditLog,
+    DataAccessGrant,
+    IdempotencyRecord,
+    Notification,
+    Report,
+)
 
 __all__ = [
     "User",
@@ -89,4 +96,6 @@ __all__ = [
     "AuditLog",
     "Report",
     "DataAccessGrant",
+    "AccountDeletionRequest",
+    "IdempotencyRecord",
 ]
