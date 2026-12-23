@@ -43,6 +43,12 @@ if [[ "${DATABASE_URL}" =~ ^([^:]+://)([^:@/]+):([^@]+)@(.+)$ ]]; then
   SAFE_DB_URI="${SCHEME}${DB_USER}@${REST}"
 fi
 
+SCHEMA_VERSION="unknown"
+if command -v psql >/dev/null 2>&1; then
+  SCHEMA_VERSION="$(PGAPPNAME="geobal-backup-meta" psql -Atc "SELECT version_num FROM alembic_version LIMIT 1;" "${SAFE_DB_URI}" 2>/dev/null || echo "unknown")"
+  [[ -z "${SCHEMA_VERSION}" ]] && SCHEMA_VERSION="unknown"
+fi
+
 echo "[backup] Starting logical custom-format pg_dump (${BASE_NAME})"
 PGAPPNAME="geobal-backup" pg_dump \
   --format=custom \
@@ -101,6 +107,7 @@ cat > "${META_FILE}" <<EOF
   "backup_type": "logical_pg_dump_custom",
   "artifact": "$(basename "${FINAL_FILE}")",
   "timestamp_utc": "${TIMESTAMP}",
+  "schema_version": "${SCHEMA_VERSION}",
   "encrypted": ${ENCRYPTED},
   "sha256": "${DIGEST}",
   "size_bytes": ${SIZE_BYTES},

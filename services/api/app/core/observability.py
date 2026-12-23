@@ -36,6 +36,19 @@ class MetricsRegistry:
         self._privacy_deletions: dict[str, int] = {}
         self._worker_jobs: dict[tuple[str, str], int] = {}
         self._backup_verifications: dict[str, int] = {}
+        self._storage_errors: dict[tuple[str, str], int] = {}
+        self._dependency_health_failures: dict[str, int] = {}
+
+    def record_storage_error(self, operation: str, error_type: str) -> None:
+        key = (operation, error_type)
+        with self._lock:
+            self._storage_errors[key] = self._storage_errors.get(key, 0) + 1
+
+    def record_dependency_health_failure(self, component: str) -> None:
+        with self._lock:
+            self._dependency_health_failures[component] = (
+                self._dependency_health_failures.get(component, 0) + 1
+            )
 
     def record_idempotency_conflict(self, route: str, reason: str) -> None:
         key = (normalize_metric_path(route), reason)
@@ -182,6 +195,29 @@ class MetricsRegistry:
             )
             for status, count in sorted(self._backup_verifications.items()):
                 lines.append(f'geobal_backup_verifications_total{{status="{status}"}} {count}')
+
+            lines.extend(
+                [
+                    "# HELP geobal_storage_errors_total Object storage operation errors.",
+                    "# TYPE geobal_storage_errors_total counter",
+                ]
+            )
+            for (operation, error_type), count in sorted(self._storage_errors.items()):
+                lines.append(
+                    f'geobal_storage_errors_total{{operation="{operation}",'
+                    f'error_type="{error_type}"}} {count}'
+                )
+
+            lines.extend(
+                [
+                    "# HELP geobal_dependency_health_failures_total Dependency probe failures.",
+                    "# TYPE geobal_dependency_health_failures_total counter",
+                ]
+            )
+            for component, count in sorted(self._dependency_health_failures.items()):
+                lines.append(
+                    f'geobal_dependency_health_failures_total{{component="{component}"}} {count}'
+                )
 
         return "\n".join(lines) + "\n"
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,6 +14,8 @@ from urllib.parse import quote, urlencode, urlsplit
 import httpx
 
 from app.core.schemas import ComponentHealth, ComponentStatus
+
+logger = logging.getLogger("geobal.storage")
 
 _SAFE_KEY_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9/_\-.]{0,511}$")
 _SAFE_BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]$")
@@ -191,30 +194,66 @@ class S3ObjectStorageAdapter:
         if len(content) > self.max_object_bytes:
             raise ValueError(f"Object exceeds maximum allowed size ({self.max_object_bytes} bytes)")
         url = self.presign_url(safe_key, method="PUT", expires_in=120)
-        with httpx.Client(timeout=self.timeout_seconds, verify=self.verify_tls) as client:
-            response = client.put(
-                url,
-                content=content,
-                headers={"Content-Type": content_type.strip()},
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, verify=self.verify_tls) as client:
+                response = client.put(
+                    url,
+                    content=content,
+                    headers={"Content-Type": content_type.strip()},
+                )
+                response.raise_for_status()
+        except httpx.HTTPError as exc:
+            err_type = (
+                f"HTTP_{exc.response.status_code}"
+                if isinstance(exc, httpx.HTTPStatusError)
+                else type(exc).__name__
             )
-            response.raise_for_status()
+            logger.warning(
+                "storage_operation_failed",
+                extra={"extra_fields": {"operation": "put_bytes", "error_type": err_type}},
+            )
+            raise OSError(f"s3 put_bytes failed ({err_type})") from None
         return safe_key
 
     def get_bytes(self, object_key: str) -> bytes:
         safe_key = validate_object_key(object_key)
         url = self.presign_url(safe_key, method="GET", expires_in=120)
-        with httpx.Client(timeout=self.timeout_seconds, verify=self.verify_tls) as client:
-            response = client.get(url)
-            response.raise_for_status()
-            return response.content
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, verify=self.verify_tls) as client:
+                response = client.get(url)
+                response.raise_for_status()
+                return response.content
+        except httpx.HTTPError as exc:
+            err_type = (
+                f"HTTP_{exc.response.status_code}"
+                if isinstance(exc, httpx.HTTPStatusError)
+                else type(exc).__name__
+            )
+            logger.warning(
+                "storage_operation_failed",
+                extra={"extra_fields": {"operation": "get_bytes", "error_type": err_type}},
+            )
+            raise OSError(f"s3 get_bytes failed ({err_type})") from None
 
     def delete(self, object_key: str) -> None:
         safe_key = validate_object_key(object_key)
         url = self.presign_url(safe_key, method="DELETE", expires_in=120)
-        with httpx.Client(timeout=self.timeout_seconds, verify=self.verify_tls) as client:
-            response = client.delete(url)
-            if response.status_code not in {200, 204, 404}:
-                response.raise_for_status()
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, verify=self.verify_tls) as client:
+                response = client.delete(url)
+                if response.status_code not in {200, 204, 404}:
+                    response.raise_for_status()
+        except httpx.HTTPError as exc:
+            err_type = (
+                f"HTTP_{exc.response.status_code}"
+                if isinstance(exc, httpx.HTTPStatusError)
+                else type(exc).__name__
+            )
+            logger.warning(
+                "storage_operation_failed",
+                extra={"extra_fields": {"operation": "delete", "error_type": err_type}},
+            )
+            raise OSError(f"s3 delete failed ({err_type})") from None
 
 
 class LocalFilesystemStorageAdapter:

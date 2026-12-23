@@ -53,3 +53,10 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 
 - Local backend remediation completed (`95/95` pytest, Ruff `0`, MyPy `76` files `0`, static audit `220 files, 0 findings`, `bash -n` `0`): Privacy export v2.0, durable deletion + object cleanup, DB-backed server-side idempotency (5 routes), reliable worker (`BLMOVE`/ACK/SIGTERM/bounded `cli_dlq`), hardened `backup.sh`/`restore.sh`, S3 TLS/redaction/virtual-style hardening, and recursive log redaction + 5 Prometheus metric families.
 - **Verdict unchanged:** All 16 Phase 19 owner decisions remain `PENDING_OWNER_DECISION`; live PG/PostGIS migration `20261223_0002`, live Redis `BLMOVE`, live backup/restore drill, and live S3 provider tests remain **`NOT VERIFIED`**; Controlled Pilot remains **`BLOCKED`**; `v1.0.0 GA` remains **`NO-GO`**.
+
+---
+
+## 4. Phase 21 Verification Harness & Reliability Note (2026-12-23)
+
+- Added disposable live PostgreSQL/PostGIS migration lifecycle verifier (`verify_pg_migration_lifecycle.py`), encrypted backup/restore drill (`run_backup_restore_drill.sh`), loopback SigV4 S3 suite (D1–D18), C1–C15 Redis worker suite (+ live `GEOBAL_LIVE_REDIS_URL` CI test), `geobal_storage_errors_total` / `geobal_dependency_health_failures_total`, and redacted `storage.py` errors (`102 passed, 1 skipped`, Ruff `0`, MyPy `0`, static audit `224 files, 0 findings`, `bash -n` `0`).
+- **Verdict unchanged:** Live populated PG/PostGIS & Redis CI checks await next authorized push; Pillow `GHSA-rr9w-vmjp-9cg9` remains unfixed upstream (`pillow==13.0.0`, `SEC-001` unsigned); all 16 owner decisions remain `PENDING_OWNER_DECISION`; all 8 AI engines remain `NOT_TRAINED` / `NOT_VALIDATED` / `NOT_PRODUCTION_READY`; Controlled Pilot remains **`BLOCKED`**; `v1.0.0 GA` remains **`NO-GO`**.

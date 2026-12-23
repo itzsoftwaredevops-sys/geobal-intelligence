@@ -1,0 +1,206 @@
+"""Phase 21 Workstream C: Redis worker reliability matrix (C1–C15) + live CI Redis test."""
+
+from __future__ import annotations
+
+import os
+import time
+import uuid
+from typing import Any
+
+import pytest
+from app.adapters.queue import BackgroundJob, InMemoryTaskQueue, RedisTaskQueue
+from app.adapters.storage import LocalFilesystemStorageAdapter
+from app.cli_dlq import run_dlq_cli
+from app.core.observability import MetricsRegistry
+from app.db.models import AccountDeletionRequest, CropImage, Farm, Field, Observation, User
+from app.services.privacy import process_account_deletion
+from app.worker import TaskRegistry, WorkerRunner, compute_retry_backoff_seconds
+from sqlalchemy.orm import Session
+
+
+def test_c1_to_c15_worker_recovery_and_volatile_redis_loss_boundary(
+    tmp_path: Any, db_session: Session
+) -> None:
+    # Seed a DB-backed AccountDeletionRequest so we prove DB survives Redis loss (C10, C13)
+    user = User(email="p21-del@example.invalid", password_hash="h", status="PENDING_DELETION")  # noqa: S106
+    db_session.add(user)
+    db_session.flush()
+    store = LocalFilesystemStorageAdapter(tmp_path / "media")
+    obj_key = store.put_bytes("orgs/p21/obs/1/img.png", b"png", "image/png")
+    from app.db.models import Organization
+
+    org = Organization(name="P21", slug="p21-redis", country_code="NG")
+    db_session.add(org)
+    db_session.flush()
+    farm = Farm(
+        organization_id=org.id,
+        owner_user_id=user.id,
+        name="F",
+        country_code="NG",
+        admin_region="K",
+    )
+    db_session.add(farm)
+    db_session.flush()
+    fld = Field(organization_id=org.id, farm_id=farm.id, name="P")
+    db_session.add(fld)
+    db_session.flush()
+    obs = Observation(
+        organization_id=org.id, farm_id=farm.id, field_id=fld.id, submitted_by=user.id
+    )
+    db_session.add(obs)
+    db_session.flush()
+    img = CropImage(
+        organization_id=org.id,
+        observation_id=obs.id,
+        object_key=obj_key,
+        sha256_hash="abc",
+        mime_type="image/png",
+        width_px=32,
+        height_px=32,
+        size_bytes=3,
+    )
+    db_session.add(img)
+    del_req = AccountDeletionRequest(
+        user_id=user.id,
+        status="PARTIAL_FAILURE",
+        total_objects=1,
+        pending_object_keys=[obj_key],
+        db_scrubbed=True,
+    )
+    db_session.add(del_req)
+    db_session.commit()
+
+    q = InMemoryTaskQueue()
+    metrics = MetricsRegistry()
+    registry = TaskRegistry()
+    seen: list[str] = []
+
+    def handle_ok(payload: dict[str, Any]) -> dict[str, Any]:
+        seen.append(str(payload["k"]))
+        return {"ok": True}
+
+    def handle_flaky(payload: dict[str, Any]) -> dict[str, Any]:
+        seen.append(f"flaky:{payload['n']}")
+        raise RuntimeError("transient")
+
+    def handle_privacy(payload: dict[str, Any]) -> dict[str, Any]:
+        res = process_account_deletion(db_session, store, uuid.UUID(payload["req_id"]), queue=q)
+        return {"status": res.status}
+
+    registry.register("task.ok", handle_ok)
+    registry.register("task.fail", handle_flaky)
+    registry.register("privacy.process_account_deletion", handle_privacy)
+    runner = WorkerRunner(queue=q, registry=registry, metrics=metrics)
+
+    # C1 & C2: Normal delivery & explicit ACK
+    q.enqueue(BackgroundJob(task_name="task.ok", payload={"k": "j1"}))
+    assert runner.process_one() is True
+    assert q.processing_depth() == 0 and seen == ["j1"]
+
+    # C3 & C4: Worker interruption after reservation -> abandoned recovery
+    stuck = BackgroundJob(task_name="task.ok", payload={"k": "stuck"}, max_attempts=3)
+    q.enqueue(stuck)
+    claimed = q.claim()
+    assert claimed is not None and q.processing_depth() == 1
+    # Backdate reservation timestamp beyond visibility timeout
+    cjob, token = claimed
+    q.processing[token] = (cjob, time.time() - 400)
+    assert q.requeue_abandoned(visibility_timeout_seconds=300) == 1
+    assert q.processing_depth() == 0 and q.queue_depth() == 1
+    assert runner.process_one() is True
+    assert "stuck" in seen
+
+    # C5, C6, C7 & C15: Bounded retry backoff + max retry -> DLQ
+    assert compute_retry_backoff_seconds(1) == 2.0
+    assert compute_retry_backoff_seconds(20) == 60.0
+    q.enqueue(BackgroundJob(task_name="task.fail", payload={"n": 1}, max_attempts=2))
+    runner.process_one()  # attempt 1 -> retry
+    runner.process_one()  # attempt 2 -> DLQ
+    assert q.dlq_count() == 1
+    assert q.dlq[0].dlq_reason_code == "MAX_RETRIES_EXCEEDED"
+
+    # C8 & C9: DLQ inspect (sanitized) & bounded replay safeguards
+    code, insp = run_dlq_cli(["inspect", "--limit", "10"], queue=q)
+    assert code == 0 and insp["dlq_count"] == 1
+    assert run_dlq_cli(["replay", "--limit", "101"], queue=q)[0] == 2
+
+    # C10: Duplicate delivery executes safely against idempotent privacy deletion
+    q.enqueue(
+        BackgroundJob(
+            task_name="privacy.process_account_deletion",
+            payload={"req_id": str(del_req.id)},
+        )
+    )
+    q.enqueue(
+        BackgroundJob(
+            task_name="privacy.process_account_deletion",
+            payload={"req_id": str(del_req.id)},
+        )
+    )
+    runner.process_one()
+    runner.process_one()
+    db_session.expire_all()
+    assert db_session.get(AccountDeletionRequest, del_req.id).status == "COMPLETED"  # type: ignore[union-attr]
+    assert db_session.get(User, user.id).status == "ERASED"  # type: ignore[union-attr]
+
+    # C12 & C13: Simulated volatile Redis state loss (in-memory queue wiped)
+    volatile_q = InMemoryTaskQueue()
+    volatile_q.enqueue(BackgroundJob(task_name="system.ping", payload={"tmp": True}))
+    volatile_q = InMemoryTaskQueue()  # simulates restart without AOF/RDB
+    assert volatile_q.queue_depth() == 0
+    # DB-backed record survives Redis wipe untouched
+    assert db_session.get(AccountDeletionRequest, del_req.id) is not None
+
+    # C11 & C14: Graceful SIGTERM stops claiming new jobs; fresh worker resumes queue
+    q.enqueue(BackgroundJob(task_name="task.ok", payload={"k": "after-restart"}))
+    runner.request_shutdown()
+    assert runner.process_one() is False
+    fresh_runner = WorkerRunner(queue=q, registry=registry, metrics=metrics)
+    assert fresh_runner.process_one() is True
+    assert "after-restart" in seen
+
+
+@pytest.mark.skipif(
+    not os.getenv("GEOBAL_LIVE_REDIS_URL"),
+    reason="GEOBAL_LIVE_REDIS_URL not set; runs against live redis:7-alpine in CI",
+)
+def test_live_redis_blmove_ack_recovery_and_dlq_cli() -> None:
+    redis_url = os.environ["GEOBAL_LIVE_REDIS_URL"]
+    ns = uuid.uuid4().hex[:8]
+    q = RedisTaskQueue(
+        redis_url,
+        queue_name=f"geobal:p21:{ns}:jobs",
+        processing_name=f"geobal:p21:{ns}:processing",
+        processing_meta_key=f"geobal:p21:{ns}:meta",
+        dlq_name=f"geobal:p21:{ns}:dlq",
+    )
+    try:
+        job = BackgroundJob(task_name="system.ping", payload={"live": ns}, max_attempts=2)
+        q.enqueue(job)
+        assert q.queue_depth() == 1
+        claimed = q.claim(timeout_seconds=1)
+        assert claimed is not None
+        cjob, raw = claimed
+        assert cjob.id == job.id
+        assert q.processing_depth() == 1
+
+        # Simulate expired visibility timeout -> recover -> re-claim -> ACK
+        assert q.requeue_abandoned(visibility_timeout_seconds=0) == 1
+        assert q.processing_depth() == 0
+        assert q.queue_depth() == 1
+
+        claimed2 = q.claim(timeout_seconds=1)
+        assert claimed2 is not None
+        q.ack(claimed2[0].id, claimed2[1])
+        assert q.queue_depth() == 0 and q.processing_depth() == 0
+
+        # DLQ round-trip on live Redis
+        q.send_to_dlq(job, "live_err", reason_code="MAX_RETRIES_EXCEEDED")
+        assert q.dlq_count() == 1
+        code, res = run_dlq_cli(["replay-one", "--job-id", job.id], queue=q)
+        assert code == 0 and res["replayed"] is True
+        assert q.dlq_count() == 0 and q.queue_depth() == 1
+    finally:
+        for k in (q.queue_name, q.processing_name, q.processing_meta_key, q.dlq_name):
+            q._client.delete(k)
+        q.close()

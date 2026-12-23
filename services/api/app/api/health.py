@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request, Response, status
@@ -15,6 +16,7 @@ from app.core.schemas import (
 )
 from app.db.session import check_database_health
 
+logger = logging.getLogger("geobal.health")
 router = APIRouter(prefix="/health", tags=["Health"])
 
 
@@ -47,6 +49,15 @@ def health_ready(request: Request, response: Response) -> HealthReadyResponse:
         "cache": cache_health,
         "storage": storage_health,
     }
+    metrics = getattr(request.app.state, "metrics", None)
+    for comp_name, comp in components.items():
+        if comp.status != ComponentStatus.HEALTHY:
+            if metrics is not None:
+                metrics.record_dependency_health_failure(comp_name)
+            logger.warning(
+                "health_dependency_unavailable",
+                extra={"extra_fields": {"component": comp_name, "status": comp.status.value}},
+            )
     all_healthy = all(comp.status == ComponentStatus.HEALTHY for comp in components.values())
     overall = ComponentStatus.HEALTHY if all_healthy else ComponentStatus.UNAVAILABLE
     if not all_healthy:

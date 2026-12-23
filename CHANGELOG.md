@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 21 — Live DB Compatibility, DR Drill & Reliability Verification (2026-12-23)
+
+#### Added
+- Live disposable PostgreSQL/PostGIS migration lifecycle verifier (`services/api/scripts/verify_pg_migration_lifecycle.py`: separate historical populated `0001 -> 0002 -> 0001 -> 0002` + fresh install) and encrypted backup/restore drill script (`infrastructure/database/run_backup_restore_drill.sh`), both wired into `.github/workflows/ci.yml` `backend` job alongside `GEOBAL_LIVE_REDIS_URL`.
+- 3 new reliability test suites (`102 passed, 1 skipped` total): `test_object_storage_verification.py` (loopback SigV4 S3 server covering D1–D18), `test_redis_worker_reliability.py` (C1–C15 + live Redis CI test), and `test_observability_and_drill_harness.py`.
+- Prometheus counters `geobal_storage_errors_total` and `geobal_dependency_health_failures_total` plus structured redacted failure logs in `health.py` and `storage.py`.
+- 9 Phase 21 reports under `docs/phase21/` (verdict `B — CONDITIONALLY VERIFIED`).
+
+#### Changed
+- `infrastructure/database/backup.sh` now records `schema_version` (`alembic_version`) in `<artifact>.meta.json`.
+- `S3ObjectStorageAdapter` (`put_bytes`, `get_bytes`, `delete`) now logs redacted error types and raises sanitized `OSError` messages without presigned URLs or credentials.
+
 ### Phase 20.1 — Migration Compatibility & Pre-CI Audit (2026-12-23)
 
 #### Fixed

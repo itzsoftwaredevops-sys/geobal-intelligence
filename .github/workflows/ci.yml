@@ -76,7 +76,20 @@ jobs:
       - run: alembic upgrade head
       - run: alembic downgrade base
       - run: alembic upgrade head
-      - run: pytest -v tests
+      - name: Verify live populated PostgreSQL/PostGIS migration lifecycle & fresh install
+        run: python scripts/verify_pg_migration_lifecycle.py
+      - name: Verify encrypted PostgreSQL/PostGIS backup & restore drill
+        env:
+          PG_ADMIN_URL: postgresql://geobal_ci:ci_only_password@localhost:5432/postgres
+        run: |
+          if ! command -v pg_dump >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client
+          fi
+          bash ../../infrastructure/database/run_backup_restore_drill.sh
+      - name: Run backend tests (including live Redis worker reliability)
+        env:
+          GEOBAL_LIVE_REDIS_URL: redis://localhost:6379/0
+        run: pytest -v tests
 
   supply-chain-security:
     name: Supply-Chain Security (pip-audit, Hadolint, Trivy, SBOM)
