@@ -74,6 +74,10 @@ class GeoGeometry(TypeDecorator[Any]):
 
     impl = sa.Text
     cache_ok = True
+    spatial_index: bool = False
+    use_typmod: bool = True
+    use_N_D_index: bool = False
+    dimension: int = 2
 
     def __init__(self, geometry_type: str = "POINT", srid: int = 4326) -> None:
         super().__init__()

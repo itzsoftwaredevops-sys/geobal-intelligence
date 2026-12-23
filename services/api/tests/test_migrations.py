@@ -105,10 +105,11 @@ def test_postgresql_offline_sql_emits_postgis_geometry_and_gist_indexes() -> Non
 
 
 def test_geoalchemy2_postgresql_check_management_handles_none_dialect() -> None:
-    """Regression test for live PostGIS CI run 51201653655 (dialect=None in check_management)."""
+    """Regression test for live PostGIS CI runs 51201653655 and 51207177827."""
     from app.db.base import GUID, GeoGeometry, JSONType
     from app.db.models import Alert, Farm, Field
     from geoalchemy2.admin.dialects import postgresql as ga_pg
+    from sqlalchemy.dialects import postgresql as sa_pg
 
     assert isinstance(GUID().load_dialect_impl(None), sa.types.CHAR)
     assert isinstance(JSONType().load_dialect_impl(None), sa.JSON)
@@ -117,3 +118,16 @@ def test_geoalchemy2_postgresql_check_management_handles_none_dialect() -> None:
     assert ga_pg.check_management(Farm.__table__.c.centroid) is False
     assert ga_pg.check_management(Field.__table__.c.boundary) is False
     assert ga_pg.check_management(Alert.__table__.c.target_area) is False
+
+    class _FakePgBind:
+        dialect = sa_pg.dialect()
+
+        def execute(self, *_args: object, **_kwargs: object) -> None:
+            raise AssertionError("No AddGeometryColumn/DropGeometryColumn DDL should run")
+
+    fake_bind = _FakePgBind()
+    for table in (Farm.__table__, Field.__table__, Alert.__table__):
+        ga_pg.before_create(table, fake_bind)
+        ga_pg.after_create(table, fake_bind)
+        ga_pg.before_drop(table, fake_bind)
+        ga_pg.after_drop(table, fake_bind)
