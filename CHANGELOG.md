@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 16 — Development Dependency Security Remediation (2026-12-23)
+
+#### Security
+- Upgraded `vitest` (`^3.2.7` → `^4.1.12`) and `jsdom` (`^26.1.0` → `^29.1.1`) in `package.json` and regenerated `pnpm-lock.yaml` with `pnpm@12.30.1`.
+- Eliminated `tinypool` (`GHSA-5gmw-xhrv-c9v3`, `GHSA-85c8-ppgw-ccpr`, critical), upgraded `@vitest/mocker` to `4.1.12` and `vitest` to `4.1.12` (`GHSA-82fw-gwwq-j7x9`, `GHSA-qxg6-89mg-rqv8`, moderate), and resolved `parse5@8.1.1` natively via `jsdom@29.1.1` (`GHSA-wp8c-jm64-5g84`, high) while preserving Node 20/22/24 compatibility, `vite@7.3.8`, `pnpm@12.30.1`, and `postcss@8.5.35`.
+- Both `pnpm audit --prod` and full `pnpm audit` now report `0` known vulnerabilities (exit `0`); deprecated transitive `whatwg-encoding@3.1.1` was also removed.
+- Added `docs/security/PHASE_16_DEV_DEPENDENCY_REMEDIATION.md` and updated `docs/security/PHASE_14_SECURITY_AUDIT.md`, `docs/security/DEPENDENCY_SECURITY_REMEDIATION_REPORT.md`, and `docs/releases/V1_GO_NO_GO_CHECKLIST.md`.
+
 ### Dependency Security Remediation — pnpm & PostCSS (2026-12-23)
 
 #### Security

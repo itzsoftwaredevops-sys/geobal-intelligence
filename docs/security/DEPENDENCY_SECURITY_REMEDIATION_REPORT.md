@@ -100,6 +100,8 @@ Zero modifications to `services/`, `ml/`, `apps/`, or `packages/`.
 
 ## 6. Remaining Advisories (Full `pnpm audit` — Dev-Only, Out of Scope)
 
+> **Phase 16 Update (2026-12-23):** All 6 dev-only advisories below were subsequently **resolved and verified** in Phase 16 (`vitest@4.1.12`, `jsdom@29.1.1`, `parse5@8.1.1`, `tinypool` removed). Full `pnpm audit` now reports **`No known vulnerabilities found`** (exit `0`). See [PHASE_16_DEV_DEPENDENCY_REMEDIATION.md](PHASE_16_DEV_DEPENDENCY_REMEDIATION.md).
+
 `pnpm audit` (including `devDependencies`) reports **6 remaining pre-existing advisories** (`3 moderate | 1 high | 2 critical`), **none** of which are in `pnpm`, `postcss`, or production runtime bundles:
 
 | Package | Advisory ID | Severity | Vulnerable Range | Patched Version | Path | Risk / Planned Action |
