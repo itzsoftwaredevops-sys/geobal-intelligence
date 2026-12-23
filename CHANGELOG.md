@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 20.1 — Migration Compatibility & Pre-CI Audit (2026-12-23)
+
+#### Fixed
+- Replaced `_PHASE20_TABLES` denylist in `services/api/alembic/versions/20261222_0001_initial_geobal_schema.py` with frozen `_INITIAL_40_TABLES` allowlist so future migrations (`0003+`) never require modifying `0001`.
+- Purged user-owned `idempotency_records` rows during `DELETE /api/v1/users/me` (`services/api/app/services/privacy.py`) to eliminate up to 24h cached JSON PII/GPS retention, reporting `idempotency_records_deleted` in `retention_summary`.
+
+#### Added
+- Populated `0001 -> 0002 -> 0001 -> 0002` migration compatibility test and incremental PostgreSQL offline DDL test (`services/api/tests/test_migrations.py`, `97 passed` total), plus `IdempotencyRecord` erasure assertion in `test_privacy_export_and_deletion.py`.
+- 9 audit documents under `docs/phase20_1/` (verdict `B — CONDITIONALLY VERIFIED`).
+
 ### Phase 20 — Critical Engineering Remediation & Reliability Hardening (2026-12-23)
 
 #### Added

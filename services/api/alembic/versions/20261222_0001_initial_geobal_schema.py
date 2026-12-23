@@ -31,8 +31,57 @@ _GIST_INDEXES: list[tuple[str, str, str]] = [
 ]
 
 
-_PHASE20_TABLES: frozenset[str] = frozenset(
-    {"account_deletion_requests", "idempotency_records"}
+_INITIAL_40_TABLES: frozenset[str] = frozenset(
+    {
+        # Identity (6 + role_permissions join)
+        "users",
+        "roles",
+        "permissions",
+        "role_permissions",
+        "organizations",
+        "memberships",
+        "sessions",
+        # Agriculture (6)
+        "farms",
+        "fields",
+        "crops",
+        "crop_cycles",
+        "crop_calendars",
+        "farm_memberships",
+        # Observations (5)
+        "observations",
+        "crop_images",
+        "diagnoses",
+        "field_reports",
+        "expert_reviews",
+        # Intelligence (5)
+        "predictions",
+        "recommendations",
+        "risk_assessments",
+        "alerts",
+        "advisory_sessions",
+        # Environment (4)
+        "weather_observations",
+        "satellite_observations",
+        "vegetation_indices",
+        "environmental_records",
+        # Monitoring (3)
+        "growth_records",
+        "pest_reports",
+        "field_activities",
+        # ML infrastructure (6)
+        "model_versions",
+        "inference_records",
+        "datasets",
+        "dataset_versions",
+        "evaluation_runs",
+        "training_experiments",
+        # Operations & governance (4)
+        "notifications",
+        "audit_logs",
+        "reports",
+        "data_access_grants",
+    }
 )
 
 
@@ -46,7 +95,7 @@ def upgrade() -> None:
         op.execute("CREATE EXTENSION IF NOT EXISTS postgis")
         op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
 
-    initial_tables = [t for t in Base.metadata.sorted_tables if t.name not in _PHASE20_TABLES]
+    initial_tables = [t for t in Base.metadata.sorted_tables if t.name in _INITIAL_40_TABLES]
 
     if is_offline:
         for table in initial_tables:
@@ -74,7 +123,7 @@ def downgrade() -> None:
         for idx_name, _, _ in reversed(_GIST_INDEXES):
             op.execute(f"DROP INDEX IF EXISTS {idx_name}")
 
-    initial_tables = [t for t in Base.metadata.sorted_tables if t.name not in _PHASE20_TABLES]
+    initial_tables = [t for t in Base.metadata.sorted_tables if t.name in _INITIAL_40_TABLES]
 
     if is_offline:
         for table in reversed(initial_tables):

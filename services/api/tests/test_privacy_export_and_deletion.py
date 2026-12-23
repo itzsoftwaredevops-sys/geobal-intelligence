@@ -18,6 +18,7 @@ from app.db.models import (
     Farm,
     FarmMembership,
     Field,
+    IdempotencyRecord,
     Observation,
     User,
 )
@@ -308,13 +309,21 @@ def test_privacy_deletion_cleanup_partial_failure_retry_and_shared_retention(
         ).json()["id"]
         obs = client.post(
             "/api/v1/crop-health/observations",
-            headers=ha,
+            headers={**ha, "Idempotency-Key": "del-obs-idem-1"},
             json={
                 "field_id": solo_field,
                 "notes": "Personal note with phone 0800-TEST",
                 "location": {"type": "Point", "coordinates": [7.44, 10.52]},
             },
         ).json()["id"]
+        assert (
+            db_session.scalar(
+                sa.select(sa.func.count())
+                .select_from(IdempotencyRecord)
+                .where(IdempotencyRecord.user_id == uid_a)
+            )
+            == 1
+        )
         img_resp = client.post(
             f"/api/v1/crop-health/observations/{obs}/images",
             headers=ha,
@@ -338,7 +347,18 @@ def test_privacy_deletion_cleanup_partial_failure_retry_and_shared_retention(
         assert pbody["objects_pending"] == 1
         assert pbody["db_scrubbed"] is True
         assert pbody["retention_summary"]["shared_farms_retained_for_org_integrity"] == 1
+        assert pbody["retention_summary"]["idempotency_records_deleted"] == 1
         del_req_id = pbody["deletion_request_id"]
+
+        # Cached IdempotencyRecord response bodies purged during account erasure
+        assert (
+            db_session.scalar(
+                sa.select(sa.func.count())
+                .select_from(IdempotencyRecord)
+                .where(IdempotencyRecord.user_id == uid_a)
+            )
+            == 0
+        )
 
         # Account MUST NOT be falsely marked ERASED while object cleanup pending
         db_session.expire_all()

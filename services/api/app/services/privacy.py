@@ -23,6 +23,7 @@ from app.db.models import (
     Farm,
     FarmMembership,
     Field,
+    IdempotencyRecord,
     Membership,
     Notification,
     Observation,
@@ -333,6 +334,11 @@ def _scrub_user_database_records(db: Session, user: User, now: datetime) -> dict
     notif_result = db.execute(sa.delete(Notification).where(Notification.user_id == user.id))
     notifications_deleted = int(getattr(notif_result, "rowcount", 0) or 0)
 
+    idem_result = db.execute(
+        sa.delete(IdempotencyRecord).where(IdempotencyRecord.user_id == user.id)
+    )
+    idempotency_records_deleted = int(getattr(idem_result, "rowcount", 0) or 0)
+
     owned_farms = db.scalars(sa.select(Farm).where(Farm.owner_user_id == user.id)).all()
     farms_anonymized = 0
     fields_anonymized = 0
@@ -364,6 +370,7 @@ def _scrub_user_database_records(db: Session, user: User, now: datetime) -> dict
         "observations_scrubbed": len(obs_rows),
         "advisory_sessions_scrubbed": len(adv_rows),
         "notifications_deleted": notifications_deleted,
+        "idempotency_records_deleted": idempotency_records_deleted,
         "farms_anonymized": farms_anonymized,
         "fields_anonymized": fields_anonymized,
         "shared_farms_retained_for_org_integrity": shared_farms_retained,
