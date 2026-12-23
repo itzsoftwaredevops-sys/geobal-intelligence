@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 19 — Owner Decisions & Pilot Authorization Gate (2026-12-23)
+
+#### Added
+- Owner decision register, authorization matrices, and engineering preparedness audit under `docs/phase19/`:
+  - `OWNER_DECISION_REGISTER.md` (`16` unique Decision IDs: `SEC-001`, `INF-001`, `DR-001`..`DR-005`, `AI-001`..`AI-004`, `LEG-001`, `LEG-002`, `PILOT-001`..`PILOT-003` — `0` approved, `16` `PENDING_OWNER_DECISION`; includes unsigned `SEC-001` Pillow risk acceptance record)
+  - `OWNER_DECISION_SUMMARY.md` (concise executive summary of verified baseline, pending decisions, recommendations, cost assumptions, and blockers)
+  - `INFRASTRUCTURE_DECISION_MATRIX.md` (16-criterion storage comparison across Cloudflare R2, Managed AWS S3, RustFS, and MinIO AIStor; verified adapter facts vs live-quotation cost notes)
+  - `DISASTER_RECOVERY_AUTHORIZATION.md` (12-item DR verification matrix separating passed vs documented vs staging-required vs owner-approved; never conflates SQLite drill with PostgreSQL readiness)
+  - `AI_DATASET_AND_VALIDATION_AUTHORIZATION.md` (8-engine status table, Maize/Rice/Sorghum proposed classes, licensing/provenance/consent/SOP/anti-leakage/shadow/rollback checklists)
+  - `NIGERIA_PILOT_AUTHORIZATION_CHECKLIST.md` (13 role/operational gates, 10 physical Android Chrome `360×740` checks, 9 field validation metrics; strictly human-in-the-loop)
+  - `PILOT_AUTHORIZATION_MATRIX.md` (17 mandatory hard gates: `0 PASS`, `0 CONDITIONAL`, `11 BLOCKED`, `6 NOT VERIFIED`, `0 NOT APPLICABLE` — Controlled Pilot `BLOCKED`, `v1.0.0 GA` = `NO-GO`)
+  - `PHASE_19_ENGINEERING_AUDIT.md` (15-area read-only codebase preparedness audit identifying concrete gaps including `DELETE /me` media cleanup, server-side `Idempotency-Key` dedup, worker `SIGTERM`/DLQ replay, and `S3_ADDRESSING_STYLE` toggle)
+  - `PHASE_19_CLOSURE_REPORT.md` (formal 19-section closure report, verdict `B — CONDITIONALLY VERIFIED`)
+
 ### Phase 18 — Production Blocker Resolution & Pilot Readiness (2026-12-23)
 
 #### Added
