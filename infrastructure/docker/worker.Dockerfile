@@ -28,6 +28,6 @@ COPY --chown=10001:10001 services/api/app ./app
 USER 10001:10001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD python -c "import importlib; importlib.import_module('app.worker')" || exit 1
+    CMD ["python", "-c", "import importlib; importlib.import_module('app.worker')"]
 
 CMD ["python", "-m", "app.worker"]
