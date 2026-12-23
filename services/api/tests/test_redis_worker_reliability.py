@@ -159,6 +159,20 @@ def test_c1_to_c15_worker_recovery_and_volatile_redis_loss_boundary(
     assert fresh_runner.process_one() is True
     assert "after-restart" in seen
 
+    # C17: Redis connection failure handling (no credential leak in health_check)
+    from app.adapters.cache import RedisCacheAdapter
+    from app.core.schemas import ComponentStatus
+
+    bad_cache = RedisCacheAdapter(
+        "redis://:supersecretpw@127.0.0.1:1/0", socket_timeout_seconds=0.2
+    )
+    try:
+        health = bad_cache.health_check()
+        assert health.status == ComponentStatus.UNAVAILABLE
+        assert "supersecretpw" not in (health.detail or "")
+    finally:
+        bad_cache.close()
+
 
 @pytest.mark.skipif(
     not os.getenv("GEOBAL_LIVE_REDIS_URL"),
@@ -175,16 +189,18 @@ def test_live_redis_blmove_ack_recovery_and_dlq_cli() -> None:
         dlq_name=f"geobal:p21:{ns}:dlq",
     )
     try:
+        # C1-C3: Normal BLMOVE delivery & explicit ACK
         job = BackgroundJob(task_name="system.ping", payload={"live": ns}, max_attempts=2)
         q.enqueue(job)
         assert q.queue_depth() == 1
         claimed = q.claim(timeout_seconds=1)
         assert claimed is not None
-        cjob, raw = claimed
+        cjob, _raw = claimed
         assert cjob.id == job.id
         assert q.processing_depth() == 1
+        assert q.queue_depth() == 0
 
-        # Simulate expired visibility timeout -> recover -> re-claim -> ACK
+        # C4-C5 & C15: Simulate expired visibility timeout -> recover -> re-claim -> ACK
         assert q.requeue_abandoned(visibility_timeout_seconds=0) == 1
         assert q.processing_depth() == 0
         assert q.queue_depth() == 1
@@ -194,12 +210,40 @@ def test_live_redis_blmove_ack_recovery_and_dlq_cli() -> None:
         q.ack(claimed2[0].id, claimed2[1])
         assert q.queue_depth() == 0 and q.processing_depth() == 0
 
-        # DLQ round-trip on live Redis
-        q.send_to_dlq(job, "live_err", reason_code="MAX_RETRIES_EXCEEDED")
+        # C6-C10: Retry -> max retry -> DLQ -> sanitized inspect -> replay safeguards
+        bad_job = BackgroundJob(
+            task_name="task.flaky",
+            payload={"email": "hidden@example.invalid"},
+            max_attempts=2,
+        )
+        reg = TaskRegistry()
+        reg.register("task.flaky", lambda _p: (_ for _ in ()).throw(RuntimeError("boom")))
+        runner = WorkerRunner(queue=q, registry=reg)
+        q.enqueue(bad_job)
+        assert runner.process_one(timeout_seconds=1) is True  # attempt 1 -> retry
+        assert q.dlq_count() == 0 and q.queue_depth() == 1
+        assert runner.process_one(timeout_seconds=1) is True  # attempt 2 -> DLQ
         assert q.dlq_count() == 1
-        code, res = run_dlq_cli(["replay-one", "--job-id", job.id], queue=q)
+
+        code_insp, insp = run_dlq_cli(["inspect", "--limit", "10"], queue=q)
+        assert code_insp == 0 and insp["dlq_count"] == 1
+        assert "hidden@example.invalid" not in str(insp)
+        assert run_dlq_cli(["replay", "--limit", "0"], queue=q)[0] == 2
+        assert run_dlq_cli(["replay", "--limit", "101"], queue=q)[0] == 2
+
+        code, res = run_dlq_cli(["replay-one", "--job-id", bad_job.id], queue=q)
         assert code == 0 and res["replayed"] is True
         assert q.dlq_count() == 0 and q.queue_depth() == 1
+
+        # C12 & C18: Graceful shutdown stops claiming; fresh worker drains queue
+        runner.request_shutdown()
+        assert runner.process_one(timeout_seconds=1) is False
+        assert q.queue_depth() == 1
+
+        # C13-C14: Deleting isolated volatile keys simulates restart without persistence
+        for k in (q.queue_name, q.processing_name, q.processing_meta_key, q.dlq_name):
+            q._client.delete(k)
+        assert q.queue_depth() == 0 and q.processing_depth() == 0 and q.dlq_count() == 0
     finally:
         for k in (q.queue_name, q.processing_name, q.processing_meta_key, q.dlq_name):
             q._client.delete(k)

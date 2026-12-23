@@ -128,6 +128,36 @@ def test_backup_and_drill_scripts_include_schema_version_and_safety_guards() -> 
     assert 'ALEMBIC_SRC_URL="postgresql+psycopg://' in drill
     assert 'awk -v f="${TAMPERED}"' in drill
     assert 'DST_GIST}" != "8"' in drill
+    assert 'bash "${BACKUP_SCRIPT}"' in drill
+    assert 'bash "${RESTORE_SCRIPT}"' in drill
+    assert '"encrypted": true' in drill
+    assert '"schema_version": "20261223_0002"' in drill
+    assert '"off_host_uploaded": false' in drill
+    assert "string_agg(id::text" in drill
+    # Ensure zero direct executable-bit-dependent script invocations remain
+    for line in drill.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#") or "=" in stripped.split(" ")[0]:
+            continue
+        if '"${BACKUP_SCRIPT}"' in stripped or '"${RESTORE_SCRIPT}"' in stripped:
+            assert 'bash "${BACKUP_SCRIPT}"' in stripped or 'bash "${RESTORE_SCRIPT}"' in stripped
+
+
+def test_ci_workflow_isolates_reliability_jobs_without_pyyaml() -> None:
+    root = Path(__file__).resolve().parents[3]
+    ci_text = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for job_key in (
+        "  frontend:",
+        "  backend-static-and-unit:",
+        "  postgres-migrations:",
+        "  backup-restore-drill:",
+        "  redis-worker-reliability:",
+        "  supply-chain-security:",
+    ):
+        assert job_key in ci_text
+    assert "bash ../../infrastructure/database/run_backup_restore_drill.sh" in ci_text
+    assert "GEOBAL_LIVE_REDIS_URL: redis://localhost:6379/0" in ci_text
+    assert "tests/test_redis_worker_reliability.py" in ci_text
 
 
 def test_postgis_extension_table_exclusion_and_exact_table_set_validation() -> None:

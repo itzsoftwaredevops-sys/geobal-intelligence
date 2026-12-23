@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 21.2 — Backup Drill Execution Fix, Live Redis Isolation & CI Closure (2026-12-23)
+
+#### Fixed
+- Resolved CI Run `51393951591` exit `126` (`Permission denied`) by invoking `bash "${BACKUP_SCRIPT}"` and `bash "${RESTORE_SCRIPT}"` explicitly inside `infrastructure/database/run_backup_restore_drill.sh` (scripts tracked as `100644`), and strengthened parity checks (`.meta.json` assertions, PK-set parity on all 6 seeded tables, `fields.boundary` SRID/WKT check).
+- Split monolithic `backend` CI job into 4 independent required jobs in `.github/workflows/ci.yml` (`backend-static-and-unit`, `postgres-migrations`, `backup-restore-drill`, `redis-worker-reliability` — 6 total independent jobs with `timeout-minutes` and zero `continue-on-error` masking) so live Redis tests run independently of backup drill outcomes.
+- Expanded `test_redis_worker_reliability.py` to cover C1–C18 (including C17 Redis connection failure without credential leakage) and added CI structural & `bash`-invocation regression tests in `test_observability_and_drill_harness.py` (`106 passed, 1 skipped`).
+- Preserved live `PASS` migration evidence from CI Run `51393951591` inside `docs/phase21/POSTGRESQL_MIGRATION_COMPATIBILITY_REPORT.md` and added 7 reports under `docs/phase21_2/`.
+
 ### Phase 21.1 — CI Failure Correction & Historical PG Migration Verification (2026-12-23)
 
 #### Fixed

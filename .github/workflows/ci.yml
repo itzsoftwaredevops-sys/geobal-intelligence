@@ -13,6 +13,7 @@ jobs:
   frontend:
     name: Frontend (Typecheck, Lint, Test, Build)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -28,9 +29,35 @@ jobs:
       - run: pnpm test
       - run: pnpm -r --filter "./apps/*" build
 
-  backend:
-    name: Backend (Ruff, MyPy, PostGIS Migrations, Pytest)
+  backend-static-and-unit:
+    name: Backend Static Checks & Unit Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/api
+    env:
+      GEOBAL_ENV: development
+      DATABASE_URL: sqlite:///./ci_unit.db
+      REDIS_URL: memory://ci
+      STORAGE_BACKEND: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade "pip==26.3.1"
+      - run: python -m pip install --require-hashes --no-deps -r requirements.lock
+      - run: python -m pip install pytest ruff mypy
+      - run: ruff check app tests scripts
+      - run: mypy app
+      - run: python ../../scripts/security_audit.py
+      - run: pytest -v tests
+
+  postgres-migrations:
+    name: PostgreSQL/PostGIS Migration Lifecycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       postgres:
         image: postgis/postgis:16-3.4
@@ -45,6 +72,70 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
+    defaults:
+      run:
+        working-directory: services/api
+    env:
+      GEOBAL_ENV: development
+      DATABASE_URL: postgresql+psycopg://geobal_ci:ci_only_password@localhost:5432/geobal_ci
+      REDIS_URL: memory://ci
+      STORAGE_BACKEND: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade "pip==26.3.1"
+      - run: python -m pip install --require-hashes --no-deps -r requirements.lock
+      - run: alembic upgrade head
+      - run: alembic downgrade base
+      - run: alembic upgrade head
+      - name: Verify live populated historical 0001 -> 0002 -> 0001 -> 0002 & fresh install
+        run: python scripts/verify_pg_migration_lifecycle.py
+
+  backup-restore-drill:
+    name: PostgreSQL/PostGIS Encrypted Backup & Restore Drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: geobal_ci
+          POSTGRES_USER: geobal_ci
+          POSTGRES_PASSWORD: ci_only_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U geobal_ci -d geobal_ci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    defaults:
+      run:
+        working-directory: services/api
+    env:
+      GEOBAL_ENV: development
+      PG_ADMIN_URL: postgresql://geobal_ci:ci_only_password@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade "pip==26.3.1"
+      - run: python -m pip install --require-hashes --no-deps -r requirements.lock
+      - name: Execute encrypted PostgreSQL/PostGIS backup & restore drill
+        run: |
+          if ! command -v pg_dump >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client
+          fi
+          bash ../../infrastructure/database/run_backup_restore_drill.sh
+
+  redis-worker-reliability:
+    name: Live Redis 7 Worker Reliability
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
       redis:
         image: redis:7-alpine
         ports:
@@ -59,8 +150,9 @@ jobs:
         working-directory: services/api
     env:
       GEOBAL_ENV: development
-      DATABASE_URL: postgresql+psycopg://geobal_ci:ci_only_password@localhost:5432/geobal_ci
+      DATABASE_URL: sqlite:///./ci_redis.db
       REDIS_URL: redis://localhost:6379/0
+      GEOBAL_LIVE_REDIS_URL: redis://localhost:6379/0
       STORAGE_BACKEND: local
     steps:
       - uses: actions/checkout@v4
@@ -69,31 +161,14 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --upgrade "pip==26.3.1"
       - run: python -m pip install --require-hashes --no-deps -r requirements.lock
-      - run: python -m pip install pytest ruff mypy
-      - run: ruff check app tests
-      - run: mypy app
-      - run: python ../../scripts/security_audit.py
-      - run: alembic upgrade head
-      - run: alembic downgrade base
-      - run: alembic upgrade head
-      - name: Verify live populated PostgreSQL/PostGIS migration lifecycle & fresh install
-        run: python scripts/verify_pg_migration_lifecycle.py
-      - name: Verify encrypted PostgreSQL/PostGIS backup & restore drill
-        env:
-          PG_ADMIN_URL: postgresql://geobal_ci:ci_only_password@localhost:5432/postgres
-        run: |
-          if ! command -v pg_dump >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client
-          fi
-          bash ../../infrastructure/database/run_backup_restore_drill.sh
-      - name: Run backend tests (including live Redis worker reliability)
-        env:
-          GEOBAL_LIVE_REDIS_URL: redis://localhost:6379/0
-        run: pytest -v tests
+      - run: python -m pip install pytest
+      - name: Run live Redis worker reliability suite (C1-C18)
+        run: pytest -v tests/test_redis_worker_reliability.py
 
   supply-chain-security:
     name: Supply-Chain Security (pip-audit, Hadolint, Trivy, SBOM)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:

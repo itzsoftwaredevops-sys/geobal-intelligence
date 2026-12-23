@@ -87,15 +87,18 @@ VALUES ('66666666-6666-6666-6666-666666666666', '22222222-2222-2222-2222-2222222
 SQL
 
 echo "[drill] Executing encrypted backup..."
-DATABASE_URL="${SRC_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" "${BACKUP_SCRIPT}" "${BACKUP_DIR}"
+DATABASE_URL="${SRC_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" bash "${BACKUP_SCRIPT}" "${BACKUP_DIR}"
 ENC_FILE="$(find "${BACKUP_DIR}" -maxdepth 1 -name '*.dump.enc' | head -n 1)"
 test -s "${ENC_FILE}"
 test -s "${ENC_FILE}.sha256"
 test -s "${ENC_FILE}.meta.json"
+grep -q '"encrypted": true' "${ENC_FILE}.meta.json"
+grep -q '"schema_version": "20261223_0002"' "${ENC_FILE}.meta.json"
+grep -q '"off_host_uploaded": false' "${ENC_FILE}.meta.json"
 
 echo "[drill] Negative test 1: restore without --confirm-restore must refuse (exit 2)..."
 set +e
-TARGET_DATABASE_URL="${DST_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" "${RESTORE_SCRIPT}" "${ENC_FILE}" >/dev/null 2>&1
+TARGET_DATABASE_URL="${DST_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" bash "${RESTORE_SCRIPT}" "${ENC_FILE}" >/dev/null 2>&1
 NO_CONFIRM_EXIT=$?
 set -e
 if [[ "${NO_CONFIRM_EXIT}" -ne 2 ]]; then
@@ -109,7 +112,7 @@ cp "${ENC_FILE}" "${TAMPERED}"
 awk -v f="${TAMPERED}" '{print $1 "  " f}' "${ENC_FILE}.sha256" > "${TAMPERED}.sha256"
 printf 'X' >> "${TAMPERED}"
 set +e
-TARGET_DATABASE_URL="${DST_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" "${RESTORE_SCRIPT}" "${TAMPERED}" --confirm-restore >/dev/null 2>&1
+TARGET_DATABASE_URL="${DST_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" bash "${RESTORE_SCRIPT}" "${TAMPERED}" --confirm-restore >/dev/null 2>&1
 TAMPER_EXIT=$?
 set -e
 if [[ "${TAMPER_EXIT}" -eq 0 ]]; then
@@ -124,11 +127,11 @@ fi
 
 echo "[drill] Restoring encrypted backup into isolated target ${DST_DB}..."
 START_TS="$(date +%s)"
-TARGET_DATABASE_URL="${DST_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" "${RESTORE_SCRIPT}" "${ENC_FILE}" --confirm-restore
+TARGET_DATABASE_URL="${DST_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" bash "${RESTORE_SCRIPT}" "${ENC_FILE}" --confirm-restore
 END_TS="$(date +%s)"
 RESTORE_SECONDS="$((END_TS - START_TS))"
 
-echo "[drill] Verifying source vs restored parity..."
+echo "[drill] Verifying source vs restored parity (row counts + PK sets + spatial SRIDs/WKT)..."
 for tbl in users organizations farms fields observations crop_images; do
   SRC_CNT="$(psql "${SAFE_SRC_URI}" -Atc "SELECT COUNT(*) FROM ${tbl};")"
   DST_CNT="$(psql "${SAFE_DST_URI}" -Atc "SELECT COUNT(*) FROM ${tbl};")"
@@ -136,12 +139,24 @@ for tbl in users organizations farms fields observations crop_images; do
     echo "[drill] FAIL: count mismatch on ${tbl}: src=${SRC_CNT} dst=${DST_CNT}" >&2
     exit 1
   fi
+  SRC_PKS="$(psql "${SAFE_SRC_URI}" -Atc "SELECT COALESCE(string_agg(id::text, ',' ORDER BY id), '') FROM ${tbl};")"
+  DST_PKS="$(psql "${SAFE_DST_URI}" -Atc "SELECT COALESCE(string_agg(id::text, ',' ORDER BY id), '') FROM ${tbl};")"
+  if [[ "${SRC_PKS}" != "${DST_PKS}" ]]; then
+    echo "[drill] FAIL: primary-key set mismatch on ${tbl}" >&2
+    exit 1
+  fi
 done
 
 SRC_WKT="$(psql "${SAFE_SRC_URI}" -Atc "SELECT ST_SRID(centroid) || '|' || ST_AsText(centroid) FROM farms WHERE id='33333333-3333-3333-3333-333333333333';")"
 DST_WKT="$(psql "${SAFE_DST_URI}" -Atc "SELECT ST_SRID(centroid) || '|' || ST_AsText(centroid) FROM farms WHERE id='33333333-3333-3333-3333-333333333333';")"
 if [[ "${SRC_WKT}" != "${DST_WKT}" ]]; then
-  echo "[drill] FAIL: geometry mismatch: src=${SRC_WKT} dst=${DST_WKT}" >&2
+  echo "[drill] FAIL: farm centroid mismatch: src=${SRC_WKT} dst=${DST_WKT}" >&2
+  exit 1
+fi
+SRC_POLY="$(psql "${SAFE_SRC_URI}" -Atc "SELECT ST_SRID(boundary) || '|' || ST_AsText(boundary) FROM fields WHERE id='44444444-4444-4444-4444-444444444444';")"
+DST_POLY="$(psql "${SAFE_DST_URI}" -Atc "SELECT ST_SRID(boundary) || '|' || ST_AsText(boundary) FROM fields WHERE id='44444444-4444-4444-4444-444444444444';")"
+if [[ "${SRC_POLY}" != "${DST_POLY}" ]]; then
+  echo "[drill] FAIL: field boundary mismatch: src=${SRC_POLY} dst=${DST_POLY}" >&2
   exit 1
 fi
 
