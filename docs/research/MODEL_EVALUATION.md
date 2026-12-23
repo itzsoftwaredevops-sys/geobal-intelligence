@@ -57,3 +57,15 @@ Where metadata permits, slice evaluation across:
 | `STAGING` → `PRODUCTION` | External real-field validation documented, acceptable subgroup performance, **written agronomist sign-off**, and explicit `GLOBAL_ADMIN` MFA-protected approval + owner approval. |
 
 Models failing production drift checks or generating unsafe field false negatives must support instant rollback to the previous verified version (or safe fallback to `MODEL_UNAVAILABLE` + human review queue).
+
+---
+
+## 5. Phase 15 Pilot Shadow-Evaluation & Field Readiness Protocol
+
+During **Tier A (Controlled Pilot)**, **CropVision remains `NOT_TRAINED` by default** until a dataset license is verified, training is approved on remote GPU compute, and the resulting ONNX candidate clears the following steps:
+
+1. **Consent & Provenance Gate:** Only images with explicit de-identified research opt-in, stripped EXIF/GPS, and verified `is_simulated=false` status may enter candidate datasets.
+2. **Leak-Free Splitting:** Run `ml/datasets/splitting.py` with `FARM_GROUPED` or `GEO_REGION_GROUPED` strategy (random splits remain prohibited).
+3. **Shadow Mode (`STAGING`):** Run candidate predictions silently alongside human agronomist reviews without surfacing unvalidated labels to farmers.
+4. **External OOD Field Audit:** Evaluate Macro F1, per-class recall (especially high-impact diseases), ECE/Brier calibration, unknown-class rejection rate, subgroup lighting/stage bias, CPU p95 latency, and mobile ONNX size (`<= 15 MB` for optional on-device gate).
+5. **Sign-Off & Rollback:** Written agronomist sign-off + `GLOBAL_ADMIN` MFA promotion required before `PRODUCTION`. Instant fallback to `MODEL_UNAVAILABLE` + human review queue must stay verified.

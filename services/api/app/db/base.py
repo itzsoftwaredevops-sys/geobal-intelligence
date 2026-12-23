@@ -33,7 +33,9 @@ class GUID(TypeDecorator[uuid.UUID]):
     impl = CHAR
     cache_ok = True
 
-    def load_dialect_impl(self, dialect: Dialect) -> sa.types.TypeEngine[Any]:
+    def load_dialect_impl(self, dialect: Dialect | None) -> sa.types.TypeEngine[Any]:
+        if dialect is None:
+            return CHAR(36)
         if dialect.name == "postgresql":
             return dialect.type_descriptor(PG_UUID(as_uuid=True))
         return dialect.type_descriptor(CHAR(36))
@@ -56,7 +58,9 @@ class JSONType(TypeDecorator[Any]):
     impl = sa.JSON
     cache_ok = True
 
-    def load_dialect_impl(self, dialect: Dialect) -> sa.types.TypeEngine[Any]:
+    def load_dialect_impl(self, dialect: Dialect | None) -> sa.types.TypeEngine[Any]:
+        if dialect is None:
+            return sa.JSON()
         if dialect.name == "postgresql":
             return dialect.type_descriptor(JSONB())
         return dialect.type_descriptor(sa.JSON())
@@ -76,7 +80,9 @@ class GeoGeometry(TypeDecorator[Any]):
         self.geometry_type = geometry_type
         self.srid = srid
 
-    def load_dialect_impl(self, dialect: Dialect) -> sa.types.TypeEngine[Any]:
+    def load_dialect_impl(self, dialect: Dialect | None) -> sa.types.TypeEngine[Any]:
+        if dialect is None:
+            return sa.Text()
         if dialect.name == "postgresql":
             return dialect.type_descriptor(
                 Geometry(

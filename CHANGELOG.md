@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 15 — Pilot & Production Release Readiness + Live PostGIS Fix (2026-12-23)
+
+#### Fixed
+- `services/api/app/db/base.py`: guarded `dialect is None` in `GUID`, `JSONType`, and `GeoGeometry` `load_dialect_impl` to resolve the live PostgreSQL/PostGIS CI `alembic upgrade head` crash (`AttributeError: 'NoneType' object has no attribute 'name'` from GeoAlchemy2 `check_management`, CI run `51201653655`).
+
+#### Added
+- Regression test `test_geoalchemy2_postgresql_check_management_handles_none_dialect` (`services/api/tests/test_migrations.py`) and `services/api/tests/test_release_readiness.py` verifying all 18/18 `/api/v1/*` OpenAPI domains & honest `NOT_TRAINED` defaults.
+- Verification & audit scripts: `scripts/verify_demo_seed.py` (enforces `is_simulated=true` demo isolation & production seed block) and `scripts/release_readiness_check.py`.
+- Phase 15 release, validation, and demo pack:
+  - `docs/releases/PILOT_DEPLOYMENT_PLAN.md` (3-tier Controlled Pilot / Public Beta / Production GA progression)
+  - `docs/research/FARMER_FIELD_VALIDATION_PROTOCOL.md`
+  - `docs/research/EXPERT_VALIDATION_CHECKLIST.md`
+  - `docs/releases/INSTITUTIONAL_DEMO_GUIDE.md`
+  - `docs/releases/V1_GO_NO_GO_CHECKLIST.md` (explicit honest **`v1.0.0 GA = NO-GO`** status pending external gates)
+  - `docs/releases/V0_9_0_RC1_RELEASE_NOTES.md` (draft — not tagged or published)
+  - `docs/phases/PHASE_15_CLOSURE_REPORT.md`
+
+#### Changed
+- Updated `ApiMetaResponse.phase` to `"Phase 15 — Pilot & Release Readiness"`, `docs/research/MODEL_EVALUATION.md` (Section 5 pilot shadow-evaluation protocol), `README.md`, and `docs/product/ROADMAP.md`.
+
 ### Phase 14 — Production Hardening, Observability, Backup Drills & Security Audit (2026-12-23)
 
 #### Added

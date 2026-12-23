@@ -102,3 +102,18 @@ def test_postgresql_offline_sql_emits_postgis_geometry_and_gist_indexes() -> Non
     assert "USING gist" in ddl
     for table_name in ("farms", "fields", "observations", "audit_logs", "model_versions"):
         assert f"CREATE TABLE {table_name}" in ddl
+
+
+def test_geoalchemy2_postgresql_check_management_handles_none_dialect() -> None:
+    """Regression test for live PostGIS CI run 51201653655 (dialect=None in check_management)."""
+    from app.db.base import GUID, GeoGeometry, JSONType
+    from app.db.models import Alert, Farm, Field
+    from geoalchemy2.admin.dialects import postgresql as ga_pg
+
+    assert isinstance(GUID().load_dialect_impl(None), sa.types.CHAR)
+    assert isinstance(JSONType().load_dialect_impl(None), sa.JSON)
+    assert isinstance(GeoGeometry("POINT", 4326).load_dialect_impl(None), sa.Text)
+
+    assert ga_pg.check_management(Farm.__table__.c.centroid) is False
+    assert ga_pg.check_management(Field.__table__.c.boundary) is False
+    assert ga_pg.check_management(Alert.__table__.c.target_area) is False
