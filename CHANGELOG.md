@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 18 — Production Blocker Resolution & Pilot Readiness (2026-12-23)
+
+#### Added
+- Decision, readiness, and pilot-governance packages under `docs/phase18/`:
+  - `PILLOW_SECURITY_CLOSURE_ASSESSMENT.md` (live recheck: `GHSA-rr9w-vmjp-9cg9` unfixed in `pillow==13.0.0`; full entry-point audit)
+  - `OBJECT_STORAGE_FINAL_DECISION_PACKAGE.md` (recommended R2 / AWS S3 vs RustFS; no unapproved adoption)
+  - `DISASTER_RECOVERY_DECISION_PACKAGE.md` (3 proposed profiles: Development, Controlled Pilot, Production — `OWNER APPROVAL REQUIRED`)
+  - `AI_PILOT_READINESS_PLAN.md` (8-engine re-audit + Maize/Rice/Sorghum narrow pilot strategy; distinguishes CI `ML_CPU_SMOKE_OK` from trained models)
+  - `NIGERIA_CONTROLLED_PILOT_PLAN.md` (plan-only, 12-pillar operational evaluation, human-in-the-loop launch gates)
+  - `PHASE_18_PRODUCTION_READINESS_MATRIX.md` (16 domains: `4 PASS`, `4 CONDITIONAL`, `2 BLOCKED`, `6 NOT VERIFIED`)
+  - `PHASE_18_CLOSURE_REPORT.md`
+
+#### Changed
+- Updated `docs/releases/V1_GO_NO_GO_CHECKLIST.md` referencing CI Run `51298881353` (`abbb40c`), promoting **ML environment** to `VERIFIED` (`ML_CPU_SMOKE_OK`) while keeping **AI governance** `NOT VERIFIED` and **`v1.0.0 GA` = `NO-GO`**.
+
 ### Phase 17.2 — Production Readiness, Residual Risk Elimination & Release Governance (2026-12-23)
 
 #### Added

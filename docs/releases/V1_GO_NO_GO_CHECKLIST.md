@@ -1,7 +1,7 @@
 # v1.0.0 Production Go / No-Go Checklist & Final Evidence Matrix
 
 **Product:** GEOBAL INTELLIGENCE
-**Evaluated Baseline:** `7db8237678da209b8cdc6d31f1a91a634ed2baef` (CI Run [`51293605650`](https://github.com/itzsoftwaredevops-sys/geobal-intelligence/actions/runs/51293605650) — all 3 jobs green) + Phase 17.2 governance pack (`2026-12-23`)
+**Evaluated Baseline:** `abbb40c085b2fdd812a87fdeea2ee3c223bee6a1` (CI Run [`51298881353`](https://github.com/itzsoftwaredevops-sys/geobal-intelligence/actions/runs/51298881353) — all 3 jobs green) + Phase 18 governance & pilot-readiness pack (`2026-12-23`)
 **Current `v1.0.0 GA` Verdict:** **NO-GO** *(Expected and honest — application engineering, supply-chain hardening, and governance documentation are complete, while owner storage/RPO-RTO decisions, ML training/field evaluation, expert agronomic sign-off, live staging DR drills, and legal reviews remain open.)*
 
 ---
@@ -17,9 +17,9 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 | **Database** | PostGIS migration verification | **VERIFIED** | Live PostgreSQL 16 + PostGIS 3.4 `alembic upgrade → downgrade → upgrade` passed in CI Run `51293605650`. |
 | **JavaScript dependencies** | Full and production audit | **VERIFIED** | `pnpm@12.30.1`, `postcss@8.5.35`, `vitest@4.1.12`, `jsdom@29.1.1`; both `pnpm audit --prod` and `pnpm audit` return `0` vulnerabilities. |
 | **Python dependencies** | Four lockfile audits | **CONDITIONALLY VERIFIED** | All 4 SHA-256 hash-pinned locks (`api`, `cropvision`, `geo`, `ml-train`) pass gated `pip-audit` & OSV (`0` fixable vulns); `1` unfixed upstream `MODERATE` Pillow advisory (`GHSA-rr9w-vmjp-9cg9`) remains under narrow exception. |
-| **Container security** | Hadolint and Trivy | **VERIFIED** | All 3 Dockerfiles pass Hadolint `v3.5.0`, build multi-stage non-root (`10001:10001`) digest-pinned images, and pass Trivy `CRITICAL,HIGH` fixable scans in CI Run `51293605650` (`version: v0.77.0` alignment added locally, pending push). |
-| **SBOM** | Python and container SBOMs | **VERIFIED** | 4 Python CycloneDX 1.6 JSON SBOMs committed in `docs/security/sbom/`; 3 container image CycloneDX SBOMs generated & uploaded (`geobal-supply-chain-sboms`) in CI Run `51293605650`. |
-| **ML environment** | Python 3.12 native ML validation | **NOT VERIFIED** | `ml/requirements-train.lock` (98 pkgs, CPU-only, SHA-256 hashed) added & audited; **native Linux Python 3.12 install/import/smoke step added to `.github/workflows/ci.yml` — pending approved push & CI run.** |
+| **Container security** | Hadolint and Trivy | **VERIFIED** | All 3 Dockerfiles pass Hadolint `v3.5.0`, build multi-stage non-root (`10001:10001`) digest-pinned images, and pass aligned Trivy **`v0.77.0`** `CRITICAL,HIGH` fixable scans in CI Run `51298881353`. |
+| **SBOM** | Python and container SBOMs | **VERIFIED** | 4 Python CycloneDX 1.6 JSON SBOMs committed in `docs/security/sbom/`; 3 container image CycloneDX SBOMs generated & uploaded (`geobal-supply-chain-sboms`, Artifact ID `17647679673`, `232,882` bytes) in CI Run `51298881353`. |
+| **ML environment** | Python 3.12 native ML validation | **VERIFIED** | `ml/requirements-train.lock` (98 pkgs, CPU-only, SHA-256 hashed) installed and passed smoke tests on Ubuntu Python 3.12 in CI Run `51298881353` (`ML_CPU_SMOKE_OK`: zero CUDA/NVIDIA/Triton, tensor matmul, ONNX Runtime CPU session, `sklearn`). *(Runtime verified ≠ trained model; AI governance remains `NOT VERIFIED`.)* |
 | **Pillow** | Advisory status and mitigation | **CONDITIONALLY VERIFIED** | `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` unfixed upstream in `pillow==13.0.0`; `PIL.ImageMath` blocked by code + test + static audit; TIFF blocked before Pillow in both API & CropVision. Formal risk acceptance awaits **`OWNER APPROVAL REQUIRED`**. |
 | **Object storage** | Approved production-compatible provider | **BLOCKED** | MinIO Docker Hub images return `HTTP 404`. Candidates evaluated in `docs/phase17_2/OBJECT_STORAGE_EVALUATION.md`; **no provider adopted pending owner approval.** |
 | **Backup** | Verified backup and restoration | **NOT VERIFIED** | Isolated SQLite 40-table parity & tamper drill passed; `backup.sh`/`restore.sh` & DR plan documented. **Live PostgreSQL 16/PostGIS 3.4 restore drill, Redis durability decision, object-storage backup, and approved RPO/RTO remain open.** |
