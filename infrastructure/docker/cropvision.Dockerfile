@@ -10,7 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /build
 COPY services/cropvision/requirements.lock ./requirements.lock
 RUN python -m pip install --upgrade "pip==26.3.1" \
-    && python -m pip install --prefix=/install --no-deps -r requirements.lock
+    && python -m pip install --prefix=/install --require-hashes --no-deps -r requirements.lock
 
 FROM python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS runtime
 

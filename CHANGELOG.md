@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 17.1 — Supply-Chain Verification & Security Closure (2026-12-23)
+
+#### Security
+- Compiled SHA-256 hash-pinned Python 3.12 Linux (`x86_64-unknown-linux-gnu`) lockfiles using `uv 0.14.0` for all four Python environments: `services/api/requirements.lock` (`39`), `services/cropvision/requirements.lock` (`19`), `infrastructure/docker/requirements-geo.lock` (`15`, new), and `ml/requirements-train.lock` (`98`, new, CPU-only `torch==2.16.0+cpu` / `torchvision==0.29.2+cpu`, zero CUDA packages).
+- Generated CycloneDX 1.6 JSON SBOMs with hashes for all four environments (`docs/security/sbom/{api,cropvision,geo,ml-train}-python-sbom.cdx.json`) and audited all `171` normalized entries via `pip-audit` and OSV (`0` fixable vulnerabilities; `requirements-geo.lock` clean with zero ignores).
+- Hardened `ml/inference/quality.py` (`Image.MAX_IMAGE_PIXELS = 25_000_000` and strict JPEG/PNG/WebP magic-byte filtering before `Image.open()`), added `PY_PIL_IMAGEMATH` check to `scripts/security_audit.py`, and added TIFF/`ImageMath` regression tests in `services/api/tests/test_observations_and_uploads.py` (`82` pytest passed).
+- Enforced `--require-hashes` in all three Dockerfiles and CI backend install; fixed invalid `aquasecurity/trivy-action@0.30.0` (from CI run `51267581843`) to `v0.36.0`, updated Hadolint to `v3.5.0`, pinned `aquasec/trivy:0.77.0` digest, and added 4-lockfile audit/SBOM, `docker compose config -q`, and Linux native import checks.
+- Added `docs/security/PHASE_17_1_VERIFICATION_CLOSURE.md` including the MinIO vs RustFS/Garage/Managed S3 decision matrix; updated `DEPENDENCY_SECURITY_REMEDIATION_REPORT.md`, `PHASE_17_PYTHON_CONTAINER_SUPPLY_CHAIN.md`, and `V1_GO_NO_GO_CHECKLIST.md`.
+
 ### Phase 17 — Python & Container Supply-Chain Security Hardening (2026-12-23)
 
 #### Security

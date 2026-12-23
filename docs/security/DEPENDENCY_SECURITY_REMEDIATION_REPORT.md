@@ -98,6 +98,8 @@ Zero modifications to `services/`, `ml/`, `apps/`, or `packages/`.
 
 ---
 
+> **Phase 17.1 Update (2026-12-23):** All four Python 3.12 Linux lockfiles (`api`, `cropvision`, `geo`, `ml-train` CPU) are now SHA-256 hash-pinned with CycloneDX 1.6 SBOMs, `ml/inference/quality.py` blocks TIFFs before Pillow, CI `trivy-action` tag is fixed to `v0.36.0`, and CI run `51267581843` confirmed live PostGIS 16/3.4 migrations and frontend jobs passed on `0bd1645`. See [PHASE_17_1_VERIFICATION_CLOSURE.md](PHASE_17_1_VERIFICATION_CLOSURE.md).
+
 > **Phase 17 Update (2026-12-23):** Python dependency remediation (`cryptography==51.0.1`, `pillow==13.0.0`, `pip==26.3.1`, Python 3.12 lockfiles, CycloneDX 1.6 SBOMs) and container hardening (`.dockerignore`, digest-pinned Dockerfiles/Compose, CI `pip-audit`/Hadolint/Trivy job) are documented in [PHASE_17_PYTHON_CONTAINER_SUPPLY_CHAIN.md](PHASE_17_PYTHON_CONTAINER_SUPPLY_CHAIN.md).
 
 ## 6. Remaining Advisories (Full `pnpm audit` — Dev-Only, Out of Scope)

@@ -68,7 +68,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --upgrade "pip==26.3.1"
-      - run: python -m pip install --no-deps -r requirements.lock
+      - run: python -m pip install --require-hashes --no-deps -r requirements.lock
       - run: python -m pip install pytest ruff mypy
       - run: ruff check app tests
       - run: mypy app
@@ -81,6 +81,8 @@ jobs:
   supply-chain-security:
     name: Supply-Chain Security (pip-audit, Hadolint, Trivy, SBOM)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -88,34 +90,54 @@ jobs:
           python-version: "3.12"
       - name: Install pinned security audit & SBOM tools
         run: python -m pip install --upgrade "pip==26.3.1" && python -m pip install "pip-audit==2.10.1" "cyclonedx-bom==9.0.2"
+      - name: Validate Python 3.12 Linux hash-pinned locks & native imports (CropVision & Geo)
+        run: |
+          python -m venv /tmp/cv-venv
+          /tmp/cv-venv/bin/python -m pip install --upgrade "pip==26.3.1"
+          /tmp/cv-venv/bin/python -m pip install --require-hashes --no-deps -r services/cropvision/requirements.lock
+          /tmp/cv-venv/bin/python -m pip check
+          /tmp/cv-venv/bin/python -c "import fastapi, uvicorn, httpx, PIL, pydantic; print('CROPVISION_IMPORTS_OK')"
+          python -m venv /tmp/geo-venv
+          /tmp/geo-venv/bin/python -m pip install --upgrade "pip==26.3.1"
+          /tmp/geo-venv/bin/python -m pip install --require-hashes --no-deps -r infrastructure/docker/requirements-geo.lock
+          /tmp/geo-venv/bin/python -m pip check
+          /tmp/geo-venv/bin/python -c "import rasterio, geopandas, shapely, pyproj, numpy; print('GEO_IMPORTS_OK')"
       # Advisory visibility step: never conceals unfixed upstream findings (e.g., Pillow GHSA-rr9w-vmjp-9cg9).
-      - name: Python dependency audit (advisory, unwaived)
+      - name: Python dependency audit (advisory, unwaived — all 4 lockfiles)
         continue-on-error: true
         run: |
-          python -m pip_audit -r services/api/requirements.lock --no-deps --disable-pip --format columns
-          python -m pip_audit -r services/cropvision/requirements.lock --no-deps --disable-pip --format columns
-      # Required gate: fails on any fixable/new Python vulnerability.
-      # Ignores ONLY GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (unfixed in pillow==13.0.0; PIL.ImageMath unreachable,
-      # uploads restricted to JPEG/PNG/WEBP). Remove ignore once upstream Pillow ships a patched release.
-      - name: Python dependency audit (required gate)
+          python -m pip_audit -r services/api/requirements.lock --require-hashes --no-deps --disable-pip --format columns
+          python -m pip_audit -r services/cropvision/requirements.lock --require-hashes --no-deps --disable-pip --format columns
+          python -m pip_audit -r infrastructure/docker/requirements-geo.lock --require-hashes --no-deps --disable-pip --format columns
+          python -m pip_audit -r ml/requirements-train.lock --require-hashes --no-deps --disable-pip --format columns
+      # Required gate: fails on any fixable/new Python vulnerability across all 4 lockfiles.
+      # Ignores ONLY GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (unfixed in pillow==13.0.0; PIL.ImageMath blocked,
+      # uploads restricted to JPEG/PNG/WEBP in both API and CropVision). Zero ignores on requirements-geo.lock.
+      - name: Python dependency audit (required gate — all 4 lockfiles)
         run: |
-          python -m pip_audit -r services/api/requirements.lock --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format columns
-          python -m pip_audit -r services/cropvision/requirements.lock --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format columns
-      - name: Generate Python CycloneDX SBOM artifacts
+          python -m pip_audit -r services/api/requirements.lock --require-hashes --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format columns
+          python -m pip_audit -r services/cropvision/requirements.lock --require-hashes --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format columns
+          python -m pip_audit -r infrastructure/docker/requirements-geo.lock --require-hashes --no-deps --disable-pip --format columns
+          python -m pip_audit -r ml/requirements-train.lock --require-hashes --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format columns
+      - name: Generate Python CycloneDX 1.6 SBOM artifacts (all 4 lockfiles)
         run: |
           mkdir -p sbom-artifacts
           cyclonedx-py requirements services/api/requirements.lock --of JSON --output-reproducible -o sbom-artifacts/api-python-sbom.cdx.json
           cyclonedx-py requirements services/cropvision/requirements.lock --of JSON --output-reproducible -o sbom-artifacts/cropvision-python-sbom.cdx.json
-      - name: Lint Dockerfiles with Hadolint (required gate)
-        uses: hadolint/hadolint-action@v3.1.0
+          cyclonedx-py requirements infrastructure/docker/requirements-geo.lock --of JSON --output-reproducible -o sbom-artifacts/geo-python-sbom.cdx.json
+          cyclonedx-py requirements ml/requirements-train.lock --of JSON --output-reproducible -o sbom-artifacts/ml-train-python-sbom.cdx.json
+      - name: Validate Docker Compose configuration
+        run: docker compose --profile core --profile edge --profile ml config -q
+      - name: Lint API Dockerfile with Hadolint (required gate)
+        uses: hadolint/hadolint-action@v3.5.0
         with:
           dockerfile: infrastructure/docker/api.Dockerfile
-      - name: Lint worker Dockerfile with Hadolint (required gate)
-        uses: hadolint/hadolint-action@v3.1.0
+      - name: Lint Worker Dockerfile with Hadolint (required gate)
+        uses: hadolint/hadolint-action@v3.5.0
         with:
           dockerfile: infrastructure/docker/worker.Dockerfile
       - name: Lint CropVision Dockerfile with Hadolint (required gate)
-        uses: hadolint/hadolint-action@v3.1.0
+        uses: hadolint/hadolint-action@v3.5.0
         with:
           dockerfile: infrastructure/docker/cropvision.Dockerfile
       - name: Build container images
@@ -124,21 +146,21 @@ jobs:
           docker build -f infrastructure/docker/worker.Dockerfile -t geobal-worker:ci .
           docker build -f infrastructure/docker/cropvision.Dockerfile -t geobal-cropvision:ci .
       - name: Trivy scan API image (required gate, CRITICAL/HIGH fixable)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: geobal-api:ci
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
       - name: Trivy scan Worker image (required gate, CRITICAL/HIGH fixable)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: geobal-worker:ci
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
       - name: Trivy scan CropVision image (required gate, CRITICAL/HIGH fixable)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: geobal-cropvision:ci
           severity: CRITICAL,HIGH
@@ -147,9 +169,10 @@ jobs:
       - name: Trivy generate container CycloneDX SBOMs (advisory)
         continue-on-error: true
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/sbom-artifacts:/out" aquasec/trivy:0.60.0 image --format cyclonedx --output /out/geobal-api-image.cdx.json geobal-api:ci
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/sbom-artifacts:/out" aquasec/trivy:0.60.0 image --format cyclonedx --output /out/geobal-worker-image.cdx.json geobal-worker:ci
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/sbom-artifacts:/out" aquasec/trivy:0.60.0 image --format cyclonedx --output /out/geobal-cropvision-image.cdx.json geobal-cropvision:ci
+          TRIVY_IMG="aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/sbom-artifacts:/out" "$TRIVY_IMG" image --format cyclonedx --output /out/geobal-api-image.cdx.json geobal-api:ci
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/sbom-artifacts:/out" "$TRIVY_IMG" image --format cyclonedx --output /out/geobal-worker-image.cdx.json geobal-worker:ci
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/sbom-artifacts:/out" "$TRIVY_IMG" image --format cyclonedx --output /out/geobal-cropvision-image.cdx.json geobal-cropvision:ci
       - name: Upload SBOM artifacts
         continue-on-error: true
         uses: actions/upload-artifact@v4

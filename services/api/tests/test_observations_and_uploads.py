@@ -204,3 +204,47 @@ def test_observations_idempotency_secure_upload_exif_strip_and_not_trained(
         )
         assert rec is not None
         assert rec.status == "NOT_TRAINED"
+
+
+def test_tiff_uploads_blocked_before_pillow_in_api_and_cropvision() -> None:
+    import pytest
+    from app.services.media import sanitize_uploaded_image
+    from fastapi import HTTPException
+    from ml.inference.quality import assess_image_quality
+
+    buf_tiff = io.BytesIO()
+    Image.new("I", (64, 64), color=-2147483648).save(buf_tiff, format="TIFF")
+    real_tiff = buf_tiff.getvalue()
+    le_tiff_magic = b"II*\x00\x08\x00\x00\x00" + b"\x00" * 64
+    be_tiff_magic = b"MM\x00*\x00\x00\x00\x08" + b"\x00" * 64
+
+    for payload in (real_tiff, le_tiff_magic, be_tiff_magic):
+        with pytest.raises(HTTPException) as exc_info:
+            sanitize_uploaded_image(payload, max_bytes=1024 * 1024)
+        assert exc_info.value.status_code == 400
+
+        quality = assess_image_quality(payload)
+        assert quality.quality_status == "POOR_QUALITY_RECAPTURE"
+        assert "UNSUPPORTED_IMAGE_FORMAT" in quality.issues
+
+    # Ensure valid JPEG, PNG, and WEBP still pass both API sanitizer and quality assessor.
+    for fmt, mime in (("JPEG", "image/jpeg"), ("PNG", "image/png"), ("WEBP", "image/webp")):
+        buf = io.BytesIO()
+        Image.new("RGB", (200, 200), color=(45, 140, 80)).save(buf, format=fmt)
+        sanitized = sanitize_uploaded_image(buf.getvalue(), max_bytes=1024 * 1024)
+        assert sanitized.mime_type == mime
+        quality = assess_image_quality(sanitized.content)
+        assert "UNSUPPORTED_IMAGE_FORMAT" not in quality.issues
+
+
+def test_no_pil_imagemath_usage_in_repository() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    offenders: list[str] = []
+    for base in ("services", "ml"):
+        for py_file in (repo_root / base).rglob("*.py"):
+            if any(part in {".venv", "__pycache__", "tests"} for part in py_file.parts):
+                continue
+            text = py_file.read_text(encoding="utf-8", errors="ignore")
+            if "ImageMath" in text:
+                offenders.append(str(py_file.relative_to(repo_root)))
+    assert offenders == [], f"Prohibited PIL.ImageMath usage detected: {offenders}"

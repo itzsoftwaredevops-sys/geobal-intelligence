@@ -17,6 +17,12 @@ PYTHON_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("PY_SUBPROCESS_POPEN", re.compile(r"subprocess\.Popen\s*\(")),
     ("PY_PICKLE_LOADS", re.compile(r"pickle\.loads?\s*\(")),
     ("PY_YAML_UNSAFE_LOAD", re.compile(r"yaml\.load\s*\(")),
+    (
+        "PY_PIL_IMAGEMATH",
+        re.compile(
+            r"(?:from\s+PIL\s+import\b.*\bImageMath\b|\bimport\s+PIL\.ImageMath\b|\bImageMath\s*\.\s*\w+)"
+        ),
+    ),
     ("SECRET_AWS_KEY", re.compile(r"AKIA[0-9A-Z]{16}")),
     ("SECRET_RSA_KEY", re.compile(r"BEGIN RSA PRIVATE KEY")),
 ]

@@ -7,6 +7,8 @@
 **Baseline Commit:** `6c0f17f5b761956ad8d48ed4917c2077ceebbc02`
 **Verdict:** **B — CONDITIONALLY VERIFIED** *(Core Python remediation, lockfiles, CycloneDX SBOMs, Dockerfile/Compose hardening, static checks, CI supply-chain job, and full frontend/backend regressions passed. Infrastructure-dependent Docker build/Hadolint/Trivy/live-PostGIS execution is delegated to GitHub Actions CI; 1 unfixed unreachable upstream Pillow `MODERATE` advisory and the MinIO Docker Hub `404` removal risk remain explicitly disclosed.)*
 
+> **Phase 17.1 Update (2026-12-23):** Hash-pinned Python 3.12 Linux lockfiles & CycloneDX 1.6 SBOMs were completed for all 4 groups (adding `requirements-geo.lock` and CPU-only `ml/requirements-train.lock`), `ml/inference/quality.py` was hardened against TIFFs, CI Run `51267581843` confirmed live PostGIS `Backend` & `Frontend` passed while exposing the invalid `trivy-action@0.30.0` tag (fixed locally to `v0.36.0`), and the MinIO vs RustFS/Garage/Managed S3 decision matrix was documented. See [PHASE_17_1_VERIFICATION_CLOSURE.md](PHASE_17_1_VERIFICATION_CLOSURE.md).
+
 ---
 
 ## 1. Initial Audit Baseline
