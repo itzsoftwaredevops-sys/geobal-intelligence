@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 17.2 — Production Readiness, Residual Risk Elimination & Release Governance (2026-12-23)
+
+#### Added
+- Full Phase 17.2 governance, risk-acceptance, DR, storage, and AI-readiness documentation under `docs/phase17_2/`:
+  - `PILLOW_RISK_ACCEPTANCE.md` (`GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` formal unfixed risk record, mitigations, reassessment triggers)
+  - `OBJECT_STORAGE_EVALUATION.md` (16-criterion matrix across Cloudflare R2, AWS S3, RustFS, Garage, MinIO AIStor; no unapproved provider adoption)
+  - `DISASTER_RECOVERY_PLAN.md`, `BACKUP_RESTORE_RUNBOOK.md`, `DISASTER_RECOVERY_TEST_MATRIX.md` (flags Redis persistence disabled & RPO/RTO as `OWNER DECISION REQUIRED`)
+  - `AI_MODEL_READINESS_MATRIX.md`, `DATASET_GOVERNANCE_POLICY.md`, `AGRONOMIC_EXPERT_VALIDATION_PROTOCOL.md` (all 8 engines honestly classified `NOT TRAINED` / `NOT VALIDATED` / `NOT PRODUCTION READY`)
+  - `PHASE_17_2_CLOSURE_REPORT.md`
+- Added Python 3.12 Linux ML CPU lock installation, import, zero-CUDA, matmul, ONNX Runtime, and scikit-learn smoke-test step to `.github/workflows/ci.yml` (`supply-chain-security` job).
+
+#### Changed
+- Aligned Trivy scanning binary version (`version: v0.77.0`) across all three `aquasecurity/trivy-action@v0.36.0` steps in `.github/workflows/ci.yml` to match `aquasec/trivy:0.77.0` container SBOM generation, and removed redundant `--no-deps` flag from `pip-audit --require-hashes` commands.
+- Updated `docs/releases/V1_GO_NO_GO_CHECKLIST.md` with the 16-domain Final Evidence Matrix referencing CI Run `51293605650` (`7db8237`); `v1.0.0 GA` remains **`NO-GO`**.
+
 ### Phase 17.1 — Supply-Chain Verification & Security Closure (2026-12-23)
 
 #### Security

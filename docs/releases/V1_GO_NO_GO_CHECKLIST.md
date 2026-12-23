@@ -1,21 +1,48 @@
-# v1.0.0 Production Go / No-Go Checklist (PRD Section 9 Mapping)
+# v1.0.0 Production Go / No-Go Checklist & Final Evidence Matrix
 
 **Product:** GEOBAL INTELLIGENCE
-**Evaluated Commit / Baseline:** Phase 15 local baseline (`2026-12-23`)
-**Current `v1.0.0 GA` Verdict:** **NO-GO** *(Expected and honest — platform engineering is complete locally, while external CI/staging drills, dependency upgrades, pilot field data, ML training/evaluation, and legal sign-offs remain open.)*
+**Evaluated Baseline:** `7db8237678da209b8cdc6d31f1a91a634ed2baef` (CI Run [`51293605650`](https://github.com/itzsoftwaredevops-sys/geobal-intelligence/actions/runs/51293605650) — all 3 jobs green) + Phase 17.2 governance pack (`2026-12-23`)
+**Current `v1.0.0 GA` Verdict:** **NO-GO** *(Expected and honest — application engineering, supply-chain hardening, and governance documentation are complete, while owner storage/RPO-RTO decisions, ML training/field evaluation, expert agronomic sign-off, live staging DR drills, and legal reviews remain open.)*
 
 ---
+
+## 1. Final 16-Domain Evidence Matrix (Phase 17.2)
+
+Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED`, `NOT APPLICABLE`.
+
+| Domain | Required Evidence | Result | Remaining Blocker |
+| --- | --- | --- | --- |
+| **Application** | Build, typecheck, lint, tests | **VERIFIED** | CI Run `51293605650` Frontend green (4 Next.js `15.5.31` builds, typecheck, lint, Vitest `18/18`); physical Android PWA QA open before pilot. |
+| **Backend** | Ruff, MyPy, pytest | **VERIFIED** | CI Run `51293605650` Backend green (`ruff`, `mypy`, `pytest`); local `82 passed` incl. TIFF/`ImageMath` guards. |
+| **Database** | PostGIS migration verification | **VERIFIED** | Live PostgreSQL 16 + PostGIS 3.4 `alembic upgrade → downgrade → upgrade` passed in CI Run `51293605650`. |
+| **JavaScript dependencies** | Full and production audit | **VERIFIED** | `pnpm@12.30.1`, `postcss@8.5.35`, `vitest@4.1.12`, `jsdom@29.1.1`; both `pnpm audit --prod` and `pnpm audit` return `0` vulnerabilities. |
+| **Python dependencies** | Four lockfile audits | **CONDITIONALLY VERIFIED** | All 4 SHA-256 hash-pinned locks (`api`, `cropvision`, `geo`, `ml-train`) pass gated `pip-audit` & OSV (`0` fixable vulns); `1` unfixed upstream `MODERATE` Pillow advisory (`GHSA-rr9w-vmjp-9cg9`) remains under narrow exception. |
+| **Container security** | Hadolint and Trivy | **VERIFIED** | All 3 Dockerfiles pass Hadolint `v3.5.0`, build multi-stage non-root (`10001:10001`) digest-pinned images, and pass Trivy `CRITICAL,HIGH` fixable scans in CI Run `51293605650` (`version: v0.77.0` alignment added locally, pending push). |
+| **SBOM** | Python and container SBOMs | **VERIFIED** | 4 Python CycloneDX 1.6 JSON SBOMs committed in `docs/security/sbom/`; 3 container image CycloneDX SBOMs generated & uploaded (`geobal-supply-chain-sboms`) in CI Run `51293605650`. |
+| **ML environment** | Python 3.12 native ML validation | **NOT VERIFIED** | `ml/requirements-train.lock` (98 pkgs, CPU-only, SHA-256 hashed) added & audited; **native Linux Python 3.12 install/import/smoke step added to `.github/workflows/ci.yml` — pending approved push & CI run.** |
+| **Pillow** | Advisory status and mitigation | **CONDITIONALLY VERIFIED** | `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` unfixed upstream in `pillow==13.0.0`; `PIL.ImageMath` blocked by code + test + static audit; TIFF blocked before Pillow in both API & CropVision. Formal risk acceptance awaits **`OWNER APPROVAL REQUIRED`**. |
+| **Object storage** | Approved production-compatible provider | **BLOCKED** | MinIO Docker Hub images return `HTTP 404`. Candidates evaluated in `docs/phase17_2/OBJECT_STORAGE_EVALUATION.md`; **no provider adopted pending owner approval.** |
+| **Backup** | Verified backup and restoration | **NOT VERIFIED** | Isolated SQLite 40-table parity & tamper drill passed; `backup.sh`/`restore.sh` & DR plan documented. **Live PostgreSQL 16/PostGIS 3.4 restore drill, Redis durability decision, object-storage backup, and approved RPO/RTO remain open.** |
+| **AI governance** | Independent model and dataset evidence | **NOT VERIFIED** | **0 datasets downloaded, 0 models trained** (`NOT_TRAINED`). Readiness matrix, dataset governance policy, and protocol documented under `docs/phase17_2/`. |
+| **Agronomy** | Expert validation | **NOT VERIFIED** | Calendars, height envelopes, pest profiles, and 12-article 5-locale KB remain **`DRAFT_PENDING_NARS_VALIDATION`**. |
+| **Security** | Authentication, authorization, audit, privacy | **CONDITIONALLY VERIFIED** | Argon2id, MFA, RBAC, `404` IDOR, atomic Lua rate limiter, EXIF stripping, `k=10` anonymity, `0.5°` grid, static audit (`212` files, `0` hits) verified; external penetration test, Sentry/OTel SDKs, and live Redis Lua check open before GA. |
+| **Operations** | Monitoring, recovery, incident response | **NOT VERIFIED** | Prometheus `/metrics`, alert rules, operational runbook, and DR runbook complete; staging load testing, on-call ownership, approved SLO/RPO/RTO, and live alert firing drill remain open. |
+| **Legal** | Licensing, privacy, regulatory review | **NOT VERIFIED** | NDPA/GDPR privacy reviews, DPAs, dataset licenses, satellite/weather commercial licensing confirmation, and `LICENSE`/`SECURITY.md` legal sign-offs pending. |
+
+---
+
+## 2. Historical PRD v1.0 Criteria Tracking
 
 | # | PRD v1.0 Acceptance Criterion | Status | Evidence / Remaining Action |
 | --- | --- | --- | --- |
 | 1 | All released modules function end-to-end across critical user workflows | **VERIFIED_LOCALLY** | All **18/18** API domains & **8/8** engines implemented and tested (`pytest` local + 4 Next.js 15 builds). Live staging E2E pending. |
-| 2 | Backend auth, MFA (privileged roles), RBAC, and cross-tenant isolation pass automated tests | **VERIFIED_LOCALLY** | Argon2id, rotating refresh reuse revocation, TOTP MFA, 8 roles, `404` IDOR isolation, atomic rate limiter (`test_auth.py`, `test_rbac_and_idor.py`, `test_production_hardening.py`). Live Redis Lua check pending. |
-| 3 | Farmer PII, coordinates, and uploaded photos pass security & privacy verification | **VERIFIED_LOCALLY** | Magic-byte checks, 10 MB / 25 MP caps, `Image.frombytes` EXIF stripping, `k=10` farm suppression, `0.5°` coarse gridding, zero-PII reports, `security_audit.py` `0` hits. **`pnpm` & `postcss` prod advisories remediated (`pnpm audit --prod` = `0`) and all 6 dev-only advisories remediated in Phase 16 (`pnpm audit` = `0`).** |
-| 4 | CropVision has documented, leak-free, independent external evaluation evidence | **OPEN_BEFORE_V1_GA** | Evaluation harness & promotion gates built (`ml/`); **`0` datasets downloaded, `0` models trained** (`NOT_TRAINED`). |
-| 5 | Low-confidence, unknown-class, and unavailable-model states properly enforced | **VERIFIED_LOCALLY** | `NOT_TRAINED` / `MODEL_UNAVAILABLE` / `UNCERTAIN_HUMAN_REVIEW_REQUIRED` / `PREDICTED` enforced in API, ML engine, and UI (`test_ml_pipeline.py`, `ui.test.tsx`, `offlineUi.test.tsx`). |
-| 6 | Weather and satellite provider adapters handle timeouts, fallbacks, and attribution | **VERIFIED_LOCALLY** | Tested with offline `MockTransport` (`test_agro_climate_*.py`, `test_geo_agro_*.py`). Live Open-Meteo smoke test & Copernicus credentials pending. |
-| 7 | Geospatial calculations (PostGIS areas, SCL cloud masking, NDVI bounds) verified | **VERIFIED_IN_CI** | Geodesic area, RDP, SCL masking, SQLite/offline DDL pass; **live PostgreSQL 16 + PostGIS 3.4 `alembic upgrade/downgrade/upgrade` PASSED in CI run `51267581843` (`0bd1645`).** Hash-pinned `requirements-geo.lock` added; CI native import smoke check pending push. |
-| 8 | Agricultural recommendations and advisory rules carry expert agronomic validation | **OPEN_BEFORE_BETA** | Safety guardrails & red-team tests pass; calendars, height envelopes, pest profiles, and 12-article KB remain **`DRAFT_PENDING_NARS_VALIDATION`**. |
-| 9 | Offline capture, queuing, sync, conflict handling & stale warnings verified on mobile | **PARTIAL (OPEN_BEFORE_PILOT)** | Automated unit/UI/build checks pass (`offline.test.ts`, `offlineUi.test.tsx`, `a11yAudit.test.tsx`); **live Chrome & physical Android device QA pending**. |
-| 10 | Database backup and recovery tested | **PARTIAL (OPEN_BEFORE_PILOT)** | Automated SQLite 40-table parity & tamper drill passed; **live PostgreSQL 16 + PostGIS 3.4 `backup.sh`/`restore.sh` drill pending**. |
-| 11 | Monitoring, alerting, security review, pilot report, docs & rollback complete | **OPEN_BEFORE_V1_GA** | Prometheus `/metrics`, alert rules, runbook, OWASP static scan (`212` files, `0` hits), Phase 17/17.1 4-group hash-pinned Python lockfiles/`pip-audit`/CycloneDX 1.6 SBOMs/TIFF & `ImageMath` guards/Dockerfile hardening/CI `trivy-action@v0.36.0` fix, and draft release notes complete; **CI `supply-chain-security` run (pending push), MinIO S3 replacement decision, staging load test, Sentry/OTel SDKs, pilot report, legal review (NDPA/GDPR/DPAs), and `LICENSE`/`SECURITY.md` confirmations pending**. |
+| 2 | Backend auth, MFA (privileged roles), RBAC, and cross-tenant isolation pass automated tests | **VERIFIED_LOCALLY** | Argon2id, rotating refresh reuse revocation, TOTP MFA, 8 roles, `404` IDOR isolation, atomic rate limiter. Live Redis Lua check pending. |
+| 3 | Farmer PII, coordinates, and uploaded photos pass security & privacy verification | **VERIFIED_LOCALLY** | Magic-byte checks (API & CropVision), 10 MB / 25 MP caps, `Image.frombytes` EXIF stripping, `k=10`, `0.5°` grid, zero-PII reports, `security_audit.py` `0` hits, JS audits `0`, Python audits `0` fixable. |
+| 4 | CropVision has documented, leak-free, independent external evaluation evidence | **OPEN_BEFORE_V1_GA** | Harness & governance ready; `0` datasets downloaded, `0` models trained (`NOT_TRAINED`). |
+| 5 | Low-confidence, unknown-class, and unavailable-model states properly enforced | **VERIFIED_LOCALLY** | `NOT_TRAINED` / `MODEL_UNAVAILABLE` / `UNCERTAIN_HUMAN_REVIEW_REQUIRED` / `PREDICTED` enforced in API, ML engine, and UI. |
+| 6 | Weather and satellite provider adapters handle timeouts, fallbacks, and attribution | **VERIFIED_LOCALLY** | Tested with offline `MockTransport`. Live Open-Meteo smoke test & Copernicus credentials pending. |
+| 7 | Geospatial calculations (PostGIS areas, SCL cloud masking, NDVI bounds) verified | **VERIFIED_IN_CI** | Live PostgreSQL 16 + PostGIS 3.4 `alembic upgrade/downgrade/upgrade` & `requirements-geo.lock` native imports passed in CI Run `51293605650`. |
+| 8 | Agricultural recommendations and advisory rules carry expert agronomic validation | **OPEN_BEFORE_BETA** | Safety guardrails pass; agronomic guidance remains `DRAFT_PENDING_NARS_VALIDATION`. |
+| 9 | Offline capture, queuing, sync, conflict handling & stale warnings verified on mobile | **PARTIAL (OPEN_BEFORE_PILOT)** | Automated unit/UI/build checks pass; live Chrome & physical Android device QA pending. |
+| 10 | Database backup and recovery tested | **PARTIAL (OPEN_BEFORE_PILOT)** | SQLite 40-table parity & tamper drill passed; live PostgreSQL 16/PostGIS 3.4 `backup.sh`/`restore.sh` drill & Redis durability pending. |
+| 11 | Monitoring, alerting, security review, pilot report, docs & rollback complete | **OPEN_BEFORE_V1_GA** | Phase 14–17.2 engineering & CI security complete; ML CI step push, S3 storage decision, staging load test, pilot report, Sentry/OTel, and legal sign-offs pending. |

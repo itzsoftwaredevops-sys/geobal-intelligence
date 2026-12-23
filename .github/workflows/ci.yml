@@ -102,23 +102,63 @@ jobs:
           /tmp/geo-venv/bin/python -m pip install --require-hashes --no-deps -r infrastructure/docker/requirements-geo.lock
           /tmp/geo-venv/bin/python -m pip check
           /tmp/geo-venv/bin/python -c "import rasterio, geopandas, shapely, pyproj, numpy; print('GEO_IMPORTS_OK')"
+      - name: Validate Python 3.12 Linux ML CPU lock & smoke tests
+        run: |
+          python -m venv /tmp/ml-venv
+          /tmp/ml-venv/bin/python -m pip install --upgrade "pip==26.3.1"
+          /tmp/ml-venv/bin/python -m pip install --require-hashes --no-deps --extra-index-url https://download.pytorch.org/whl/cpu -r ml/requirements-train.lock
+          /tmp/ml-venv/bin/python -m pip check
+          /tmp/ml-venv/bin/python - <<'PY'
+          import importlib.metadata, sys
+          import numpy as np
+          import torch, torchvision, sklearn, onnx, onnxruntime, mlflow, PIL
+          from sklearn.linear_model import LogisticRegression
+          from onnx import TensorProto, helper
+
+          assert sys.version_info[:2] == (3, 12), sys.version
+          installed = {d.metadata["Name"].lower() for d in importlib.metadata.distributions()}
+          forbidden = sorted(n for n in installed if n.startswith("nvidia") or n == "triton" or n == "pywin32")
+          assert not forbidden, f"Forbidden GPU/Windows packages found: {forbidden}"
+          assert "+cpu" in torch.__version__, f"Expected CPU torch build, got {torch.__version__}"
+          assert not torch.cuda.is_available(), "CUDA must not be available in CPU-only ML lock"
+
+          # Minimal CPU tensor matmul
+          x = torch.ones((2, 3), dtype=torch.float32)
+          y = torch.matmul(x, x.T)
+          assert tuple(y.shape) == (2, 2) and float(y[0, 0]) == 3.0
+
+          # Minimal ONNX graph + ONNX Runtime CPU smoke test
+          X = helper.make_tensor_value_info("X", TensorProto.FLOAT, [1, 2])
+          Y = helper.make_tensor_value_info("Y", TensorProto.FLOAT, [1, 2])
+          graph = helper.make_graph([helper.make_node("Identity", ["X"], ["Y"])], "smoke", [X], [Y])
+          model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+          sess = onnxruntime.InferenceSession(model.SerializeToString(), providers=["CPUExecutionProvider"])
+          out = sess.run(None, {"X": np.array([[1.0, 2.0]], dtype=np.float32)})
+          assert np.allclose(out[0], np.array([[1.0, 2.0]], dtype=np.float32))
+
+          # Minimal scikit-learn fit/predict smoke test
+          clf = LogisticRegression().fit(np.array([[0.0], [1.0], [2.0], [3.0]]), np.array([0, 0, 1, 1]))
+          assert clf.predict(np.array([[3.0]]))[0] == 1
+          print(f"ML_CPU_SMOKE_OK torch={torch.__version__} torchvision={torchvision.__version__} onnx={onnx.__version__} ort={onnxruntime.__version__} sklearn={sklearn.__version__} mlflow={mlflow.__version__} pillow={PIL.__version__}")
+          PY
+          rm -rf /tmp/ml-venv
       # Advisory visibility step: never conceals unfixed upstream findings (e.g., Pillow GHSA-rr9w-vmjp-9cg9).
       - name: Python dependency audit (advisory, unwaived — all 4 lockfiles)
         continue-on-error: true
         run: |
-          python -m pip_audit -r services/api/requirements.lock --require-hashes --no-deps --disable-pip --format columns
-          python -m pip_audit -r services/cropvision/requirements.lock --require-hashes --no-deps --disable-pip --format columns
-          python -m pip_audit -r infrastructure/docker/requirements-geo.lock --require-hashes --no-deps --disable-pip --format columns
-          python -m pip_audit -r ml/requirements-train.lock --require-hashes --no-deps --disable-pip --format columns
+          python -m pip_audit -r services/api/requirements.lock --require-hashes --disable-pip --format columns
+          python -m pip_audit -r services/cropvision/requirements.lock --require-hashes --disable-pip --format columns
+          python -m pip_audit -r infrastructure/docker/requirements-geo.lock --require-hashes --disable-pip --format columns
+          python -m pip_audit -r ml/requirements-train.lock --require-hashes --disable-pip --format columns
       # Required gate: fails on any fixable/new Python vulnerability across all 4 lockfiles.
       # Ignores ONLY GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (unfixed in pillow==13.0.0; PIL.ImageMath blocked,
       # uploads restricted to JPEG/PNG/WEBP in both API and CropVision). Zero ignores on requirements-geo.lock.
       - name: Python dependency audit (required gate — all 4 lockfiles)
         run: |
-          python -m pip_audit -r services/api/requirements.lock --require-hashes --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format columns
-          python -m pip_audit -r services/cropvision/requirements.lock --require-hashes --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format columns
-          python -m pip_audit -r infrastructure/docker/requirements-geo.lock --require-hashes --no-deps --disable-pip --format columns
-          python -m pip_audit -r ml/requirements-train.lock --require-hashes --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format columns
+          python -m pip_audit -r services/api/requirements.lock --require-hashes --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format columns
+          python -m pip_audit -r services/cropvision/requirements.lock --require-hashes --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format columns
+          python -m pip_audit -r infrastructure/docker/requirements-geo.lock --require-hashes --disable-pip --format columns
+          python -m pip_audit -r ml/requirements-train.lock --require-hashes --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format columns
       - name: Generate Python CycloneDX 1.6 SBOM artifacts (all 4 lockfiles)
         run: |
           mkdir -p sbom-artifacts
@@ -149,6 +189,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: geobal-api:ci
+          version: v0.77.0
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
@@ -156,6 +197,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: geobal-worker:ci
+          version: v0.77.0
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
@@ -163,6 +205,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: geobal-cropvision:ci
+          version: v0.77.0
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
