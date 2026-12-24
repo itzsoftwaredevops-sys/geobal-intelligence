@@ -1,0 +1,14 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "id": "S2A_CLOUDY_001",
+      "bbox": [8.50, 11.95, 8.62, 12.05],
+      "properties": {
+        "datetime": "2026-12-22T09:52:09Z",
+        "eo:cloud_cover": 78.5,
+        "platform": "sentinel-2a"
+      }
+    }
+  ]
+}

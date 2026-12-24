@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 22 Track A — Zero-Spend Production Readiness Engineering (2026-12-24)
+
+#### Added
+- **P22-A (Cryptography ADR — Docs Only):** `docs/phase22/ADR_001_BACKUP_AUTHENTICATED_ENCRYPTION.md`, `KEY_MANAGEMENT_DECISION_MATRIX.md`, and `CRYPTOGRAPHY_THREAT_MODEL.md` evaluating AES-256-GCM, ChaCha20-Poly1305/`age`, legacy AES-256-CBC, Encrypt-then-MAC, envelope DEK/KEK encryption, and optional cloud KMS without altering current backup cipher implementation.
+- **P22-B (Worker Observability):** Low-cardinality Prometheus metrics (`geobal_worker_heartbeat_timestamp_seconds`, `geobal_worker_queue_depth`, `geobal_worker_oldest_queued_job_age_seconds`, `geobal_worker_active_processing`, `geobal_worker_dlq_depth`, `geobal_worker_recoveries_total`, `geobal_worker_job_failures_total`, `geobal_worker_job_duration_seconds`) across `queue.py`, `observability.py`, `worker.py`, and `/metrics` refresh in `main.py`, plus `test_worker_observability_and_ci.py` and 3 docs.
+- **P22-C (PostgreSQL Least-Privilege Roles):** Parameterized, credential-free template `infrastructure/database/templates/least_privilege_roles.sql` (6-role separation, PostGIS `spatial_ref_sys`, post-`--no-owner --no-acl` reassign snippet, validation queries), `test_pg_role_template_security.py`, and 2 docs.
+- **P22-D (Mock-Safe Provider Contracts):** 7 deterministic JSON fixtures under `tests/fixtures/providers/`, network-isolated contract test suite `test_provider_contracts_mock_safe.py` (15/15 scenarios), and 2 docs (`125 passed, 1 skipped` total backend suite).
+
+#### Changed
+- **P22-B (CI Node 24 Modernization):** Upgraded verified Node 24 GitHub Actions in `.github/workflows/ci.yml` (`actions/checkout@v7`, `actions/setup-python@v7`, `actions/setup-node@v7`, `pnpm/action-setup@v6`, `actions/upload-artifact@v7`) while preserving all 6 independent required jobs and zero `continue-on-error` masking.
+- **P22-D (Input Validation):** Added pre-flight finite WGS84 coordinate, bbox, `forecast_days`, `end_date >= start_date`, and `max_cloud_cover_pct` validation inside `OpenMeteoWeatherAdapter`, `SecondaryHttpWeatherAdapter`, `CopernicusSentinel2Adapter`, and `FaoWaporAdapter` before any outbound request.
+
 ### Phase 21.3.2 — CI Evidence Reconciliation & Release Governance Record (2026-12-24)
 
 #### Documentation

@@ -77,3 +77,16 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 - **Diagnostic Qualification:** `postgis_full_version()` returned `unavailable` in the administrative `postgres` database; PostGIS was verified in the restored target database after restore.
 - **Remaining Warnings:** Node.js 20 deprecation on v4/v5 GitHub Actions (forced onto Node.js 24), unwaived advisory Pillow `GHSA-rr9w-vmjp-9cg9` annotation, pre-existing `StarletteDeprecationWarning`.
 - **Release Governance Verdict (UNCHANGED):** Successful CI is **not** production or pilot authorization. All 16 Phase 19 owner decisions (`SEC-001`, `INF-001`, `DR-001`–`DR-005`, `AI-001`–`AI-004`, `LEG-001`–`LEG-002`, `PILOT-001`–`PILOT-003`) remain `PENDING_OWNER_DECISION`; Controlled Pilot remains **`BLOCKED`**; `v1.0.0 GA` remains **`NO-GO`**.
+
+---
+
+## 6. Phase 22 Track A Zero-Spend Readiness Engineering Note (2026-12-24)
+
+- Completed four zero-spend workstreams (see [PHASE_22_TRACK_A_CLOSURE_REPORT.md](../phase22/PHASE_22_TRACK_A_CLOSURE_REPORT.md)):
+  - **P22-A:** Authenticated encryption & key-management ADR, decision matrix, and threat model (evaluation only; zero backup cipher changes).
+  - **P22-B:** Upgraded GitHub Actions to verified Node 24 pins (`checkout@v7`, `setup-python@v7`, `setup-node@v7`, `pnpm/action-setup@v6`, `upload-artifact@v7`; 6 jobs preserved) and added 8 low-cardinality worker observability metrics.
+  - **P22-C:** Created credential-free 6-role PostgreSQL least-privilege & post-restore ACL template (`infrastructure/database/templates/least_privilege_roles.sql`) + static security test.
+  - **P22-D:** Hardened weather/satellite WGS84 coordinate/bbox/date pre-flight validation + 7 deterministic fixtures + network-isolated contract tests (15/15 scenarios).
+- **Local Verification:** Ruff `0`, MyPy `76` files `0`, Security Audit `230` files `0` findings, `bash -n` `0`, `git diff --check` `0`, Pytest `125 passed, 1 skipped` (live Redis skipped locally).
+- **Live CI Pending:** Node 24 CI run and Redis `lindex` peek await authorized push to `main`.
+- **Release Governance Verdict (UNCHANGED):** All 16 Phase 19 owner decisions remain `PENDING_OWNER_DECISION`; Controlled Pilot remains **`BLOCKED`**; `v1.0.0 GA` remains **`NO-GO`**.

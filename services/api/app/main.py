@@ -364,6 +364,17 @@ def create_app(
                     code="UNAUTHORIZED",
                     message="Valid X-Metrics-Token header required.",
                 )
+        queue_obj = getattr(app.state, "queue", None)
+        if queue_obj is not None:
+            try:
+                app.state.metrics.update_worker_queue_gauges(
+                    queue_depth=queue_obj.queue_depth(),
+                    active_processing=queue_obj.processing_depth(),
+                    dlq_depth=queue_obj.dlq_count(),
+                    oldest_age_seconds=queue_obj.oldest_queued_age_seconds(),
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("metrics_queue_gauge_refresh_skipped")
         return Response(
             content=app.state.metrics.render_prometheus_text(),
             media_type="text/plain; version=0.0.4; charset=utf-8",

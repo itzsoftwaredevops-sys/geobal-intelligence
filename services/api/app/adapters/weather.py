@@ -93,6 +93,20 @@ def sanitize_weather_value(
     return round(val, 3)
 
 
+def _validate_weather_coords(provider_name: str, lat: float, lon: float) -> tuple[float, float]:
+    if not (math.isfinite(lat) and math.isfinite(lon)):
+        raise WeatherProviderError(
+            provider_name, "Coordinates must be finite numbers.", retryable=False
+        )
+    if lat < -90.0 or lat > 90.0 or lon < -180.0 or lon > 180.0:
+        raise WeatherProviderError(
+            provider_name,
+            f"Coordinates out of WGS84 bounds: lat={lat}, lon={lon}.",
+            retryable=False,
+        )
+    return round(lat, 2), round(lon, 2)
+
+
 def _get_list_value(mapping: dict[str, Any], key: str, idx: int) -> Any:
     arr = mapping.get(key)
     if not isinstance(arr, list) or idx >= len(arr):
@@ -271,7 +285,13 @@ class OpenMeteoWeatherAdapter:
         )
 
     def fetch_forecast(self, lat: float, lon: float, days: int) -> WeatherSeriesResult:
-        grid_lat, grid_lon = round(lat, 2), round(lon, 2)
+        grid_lat, grid_lon = _validate_weather_coords(self.provider_name, lat, lon)
+        if days < 1 or days > 16:
+            raise WeatherProviderError(
+                self.provider_name,
+                f"Invalid forecast_days={days} (must be 1..16).",
+                retryable=False,
+            )
         params: dict[str, Any] = {
             "latitude": grid_lat,
             "longitude": grid_lon,
@@ -300,7 +320,11 @@ class OpenMeteoWeatherAdapter:
     def fetch_history(
         self, lat: float, lon: float, start_date: date, end_date: date
     ) -> WeatherSeriesResult:
-        grid_lat, grid_lon = round(lat, 2), round(lon, 2)
+        grid_lat, grid_lon = _validate_weather_coords(self.provider_name, lat, lon)
+        if end_date < start_date:
+            raise WeatherProviderError(
+                self.provider_name, "end_date must be >= start_date.", retryable=False
+            )
         params: dict[str, Any] = {
             "latitude": grid_lat,
             "longitude": grid_lon,
@@ -437,7 +461,13 @@ class SecondaryHttpWeatherAdapter:
         )
 
     def fetch_forecast(self, lat: float, lon: float, days: int) -> WeatherSeriesResult:
-        grid_lat, grid_lon = round(lat, 2), round(lon, 2)
+        grid_lat, grid_lon = _validate_weather_coords(self.provider_name, lat, lon)
+        if days < 1 or days > 16:
+            raise WeatherProviderError(
+                self.provider_name,
+                f"Invalid forecast_days={days} (must be 1..16).",
+                retryable=False,
+            )
         payload = _http_get_json_with_retry(
             provider_name=self.provider_name,
             url=f"{self.base_url}/forecast",
@@ -455,7 +485,11 @@ class SecondaryHttpWeatherAdapter:
     def fetch_history(
         self, lat: float, lon: float, start_date: date, end_date: date
     ) -> WeatherSeriesResult:
-        grid_lat, grid_lon = round(lat, 2), round(lon, 2)
+        grid_lat, grid_lon = _validate_weather_coords(self.provider_name, lat, lon)
+        if end_date < start_date:
+            raise WeatherProviderError(
+                self.provider_name, "end_date must be >= start_date.", retryable=False
+            )
         payload = _http_get_json_with_retry(
             provider_name=self.provider_name,
             url=f"{self.base_url}/history",

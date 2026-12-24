@@ -121,14 +121,28 @@ class WorkerRunner:
         if self.metrics is not None:
             self.metrics.record_worker_job(task_name, outcome)
 
+    def refresh_observability(self, now_ts: float | None = None) -> None:
+        """Update worker heartbeat and queue depth/age gauges with low-cardinality labels."""
+        if self.metrics is None:
+            return
+        self.metrics.record_worker_heartbeat(time.time() if now_ts is None else now_ts)
+        self.metrics.update_worker_queue_gauges(
+            queue_depth=self.queue.queue_depth(),
+            active_processing=self.queue.processing_depth(),
+            dlq_depth=self.queue.dlq_count(),
+            oldest_age_seconds=self.queue.oldest_queued_age_seconds(),
+        )
+
     def process_one(self, timeout_seconds: int = 1) -> bool:
         if self._stop_event.is_set():
             return False
 
+        self.refresh_observability()
         claimed = self.queue.claim(timeout_seconds=timeout_seconds)
         if claimed is None:
             return False
 
+        self.refresh_observability()
         job, raw_entry = claimed
         corr_id = job.correlation_id or job.request_id
         token = request_id_ctx.set(corr_id)
@@ -143,6 +157,11 @@ class WorkerRunner:
                     raw_entry=raw_entry,
                 )
                 self._record_metric(job.task_name, "dlq_unknown_task")
+                if self.metrics is not None:
+                    self.metrics.record_worker_job_failure(job.task_name, "UNKNOWN_TASK")
+                    self.metrics.record_worker_job_duration(
+                        job.task_name, time.perf_counter() - started
+                    )
                 logger.error(
                     "job_unknown_task",
                     extra={
@@ -166,8 +185,11 @@ class WorkerRunner:
             try:
                 handler(attempt_job.payload)
                 self.queue.ack(attempt_job.id, raw_entry)
-                duration_ms = round((time.perf_counter() - started) * 1000, 2)
+                duration_s = time.perf_counter() - started
+                duration_ms = round(duration_s * 1000, 2)
                 self._record_metric(attempt_job.task_name, "completed")
+                if self.metrics is not None:
+                    self.metrics.record_worker_job_duration(attempt_job.task_name, duration_s)
                 logger.info(
                     "job_completed",
                     extra={
@@ -182,8 +204,11 @@ class WorkerRunner:
                     },
                 )
             except Exception as exc:
+                duration_s = time.perf_counter() - started
                 error_code = type(exc).__name__
                 safe_error = str(exc)[:200] if str(exc) else error_code
+                if self.metrics is not None:
+                    self.metrics.record_worker_job_duration(attempt_job.task_name, duration_s)
                 if attempt_job.attempts < attempt_job.max_attempts:
                     backoff = compute_retry_backoff_seconds(attempt_job.attempts)
                     self.queue.nack_retry(
@@ -193,6 +218,8 @@ class WorkerRunner:
                         backoff_seconds=backoff,
                     )
                     self._record_metric(attempt_job.task_name, "retried")
+                    if self.metrics is not None:
+                        self.metrics.record_worker_job_failure(attempt_job.task_name, "RETRY")
                     logger.warning(
                         "job_retried",
                         extra={
@@ -215,6 +242,10 @@ class WorkerRunner:
                         raw_entry=raw_entry,
                     )
                     self._record_metric(attempt_job.task_name, "dlq_max_retries")
+                    if self.metrics is not None:
+                        self.metrics.record_worker_job_failure(
+                            attempt_job.task_name, "MAX_RETRIES_EXCEEDED"
+                        )
                     logger.error(
                         "job_sent_to_dlq",
                         extra={
@@ -231,6 +262,7 @@ class WorkerRunner:
                     )
             return True
         finally:
+            self.refresh_observability()
             request_id_ctx.reset(token)
 
     def run_forever(self) -> None:
@@ -243,12 +275,15 @@ class WorkerRunner:
                     visibility_timeout_seconds=self.visibility_timeout_seconds
                 )
                 if recovered:
+                    if self.metrics is not None:
+                        self.metrics.record_worker_recovery(recovered)
                     logger.warning(
                         "worker_recovered_abandoned_jobs",
                         extra={"extra_fields": {"recovered_count": recovered}},
                     )
                 last_recovery = now
             self.process_one(timeout_seconds=2)
+        self.refresh_observability()
         logger.info("GEOBAL background worker stopped cleanly")
 
 

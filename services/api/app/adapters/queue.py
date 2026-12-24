@@ -76,6 +76,7 @@ class TaskQueueBackend(Protocol):
     def queue_depth(self) -> int: ...
     def processing_depth(self) -> int: ...
     def dlq_count(self) -> int: ...
+    def oldest_queued_age_seconds(self, now: datetime | None = None) -> float: ...
     def dlq_inspect(self, limit: int = 20) -> list[dict[str, Any]]: ...
     def dlq_replay_one(self, job_id: str) -> BackgroundJob | None: ...
     def dlq_replay_bounded(self, limit: int) -> dict[str, Any]: ...
@@ -260,6 +261,18 @@ class RedisTaskQueue:
 
     def dlq_count(self) -> int:
         return int(self._client.llen(self.dlq_name) or 0)
+
+    def oldest_queued_age_seconds(self, now: datetime | None = None) -> float:
+        raw = self._client.lindex(self.queue_name, -1)
+        if raw is None:
+            return 0.0
+        try:
+            job = BackgroundJob.model_validate_json(str(raw))
+        except (ValidationError, ValueError):
+            return 0.0
+        ref = now or datetime.now(UTC)
+        enq = job.enqueued_at if job.enqueued_at.tzinfo else job.enqueued_at.replace(tzinfo=UTC)
+        return max(0.0, (ref - enq).total_seconds())
 
     def dlq_inspect(self, limit: int = 20) -> list[dict[str, Any]]:
         bounded = max(1, min(int(limit), MAX_DLQ_REPLAY_BATCH))
@@ -455,6 +468,15 @@ class InMemoryTaskQueue:
 
     def dlq_count(self) -> int:
         return len(self.dlq)
+
+    def oldest_queued_age_seconds(self, now: datetime | None = None) -> float:
+        if not self.items:
+            return 0.0
+        ref = now or datetime.now(UTC)
+        enq = self.items[0].enqueued_at
+        if enq.tzinfo is None:
+            enq = enq.replace(tzinfo=UTC)
+        return max(0.0, (ref - enq).total_seconds())
 
     def dlq_inspect(self, limit: int = 20) -> list[dict[str, Any]]:
         bounded = max(1, min(int(limit), MAX_DLQ_REPLAY_BATCH))

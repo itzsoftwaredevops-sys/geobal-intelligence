@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -62,6 +63,40 @@ class SatelliteProvider(Protocol):
         end_date: date,
         max_cloud_cover_pct: float = 40.0,
     ) -> list[SatelliteScenePayload]: ...
+
+
+def _validate_satellite_query(
+    provider_name: str,
+    bbox: tuple[float, float, float, float],
+    start_date: date,
+    end_date: date,
+    max_cloud_cover_pct: float,
+) -> None:
+    if len(bbox) != 4 or not all(math.isfinite(v) for v in bbox):
+        raise SatelliteProviderError(
+            provider_name, "Invalid bbox: four finite coordinates required.", retryable=False
+        )
+    min_lon, min_lat, max_lon, max_lat = bbox
+    if not (
+        -180.0 <= min_lon < max_lon <= 180.0 and -90.0 <= min_lat < max_lat <= 90.0
+    ):
+        raise SatelliteProviderError(
+            provider_name, f"Bounding box out of WGS84 bounds: {bbox}.", retryable=False
+        )
+    if end_date < start_date:
+        raise SatelliteProviderError(
+            provider_name, "end_date must be >= start_date.", retryable=False
+        )
+    if (
+        not math.isfinite(max_cloud_cover_pct)
+        or max_cloud_cover_pct < 0.0
+        or max_cloud_cover_pct > 100.0
+    ):
+        raise SatelliteProviderError(
+            provider_name,
+            f"max_cloud_cover_pct out of bounds (0..100): {max_cloud_cover_pct}.",
+            retryable=False,
+        )
 
 
 def _parse_iso_datetime(value: Any) -> datetime:
@@ -201,6 +236,9 @@ class CopernicusSentinel2Adapter:
         end_date: date,
         max_cloud_cover_pct: float = 40.0,
     ) -> list[SatelliteScenePayload]:
+        _validate_satellite_query(
+            self.provider_name, bbox, start_date, end_date, max_cloud_cover_pct
+        )
         if not self.is_configured:
             raise SatelliteProviderUnconfiguredError(
                 self.provider_name,
@@ -305,6 +343,9 @@ class FaoWaporAdapter:
         end_date: date,
         max_cloud_cover_pct: float = 40.0,
     ) -> list[SatelliteScenePayload]:
+        _validate_satellite_query(
+            self.provider_name, bbox, start_date, end_date, max_cloud_cover_pct
+        )
         if not self.is_configured:
             raise SatelliteProviderUnconfiguredError(
                 self.provider_name,

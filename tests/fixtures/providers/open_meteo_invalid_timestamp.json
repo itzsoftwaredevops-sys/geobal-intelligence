@@ -1,0 +1,6 @@
+{
+  "daily": {
+    "time": ["not-a-valid-iso-date"],
+    "temperature_2m_mean": [24.0]
+  }
+}

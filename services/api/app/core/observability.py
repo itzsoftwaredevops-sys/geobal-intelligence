@@ -35,6 +35,16 @@ class MetricsRegistry:
         self._idempotency_replays: dict[str, int] = {}
         self._privacy_deletions: dict[str, int] = {}
         self._worker_jobs: dict[tuple[str, str], int] = {}
+        self._worker_heartbeat_ts: float = 0.0
+        self._worker_queue_depth: int = 0
+        self._worker_oldest_age_s: float = 0.0
+        self._worker_active_processing: int = 0
+        self._worker_dlq_depth: int = 0
+        self._worker_recoveries: int = 0
+        self._worker_failures: dict[tuple[str, str], int] = {}
+        self._worker_duration_sum: dict[str, float] = {}
+        self._worker_duration_count: dict[str, int] = {}
+        self._worker_duration_buckets: dict[tuple[str, float], int] = {}
         self._backup_verifications: dict[str, int] = {}
         self._storage_errors: dict[tuple[str, str], int] = {}
         self._dependency_health_failures: dict[str, int] = {}
@@ -68,6 +78,50 @@ class MetricsRegistry:
         key = (task_name, outcome)
         with self._lock:
             self._worker_jobs[key] = self._worker_jobs.get(key, 0) + 1
+
+    def record_worker_heartbeat(self, timestamp_s: float) -> None:
+        with self._lock:
+            self._worker_heartbeat_ts = max(0.0, float(timestamp_s))
+
+    def update_worker_queue_gauges(
+        self,
+        *,
+        queue_depth: int,
+        active_processing: int,
+        dlq_depth: int,
+        oldest_age_seconds: float,
+    ) -> None:
+        with self._lock:
+            self._worker_queue_depth = max(0, int(queue_depth))
+            self._worker_active_processing = max(0, int(active_processing))
+            self._worker_dlq_depth = max(0, int(dlq_depth))
+            self._worker_oldest_age_s = max(0.0, float(oldest_age_seconds))
+
+    def record_worker_job_duration(self, task_name: str, duration_s: float) -> None:
+        safe_duration = max(0.0, float(duration_s))
+        with self._lock:
+            self._worker_duration_sum[task_name] = (
+                self._worker_duration_sum.get(task_name, 0.0) + safe_duration
+            )
+            self._worker_duration_count[task_name] = (
+                self._worker_duration_count.get(task_name, 0) + 1
+            )
+            for bound in _LATENCY_BUCKETS:
+                if safe_duration <= bound:
+                    b_key = (task_name, bound)
+                    self._worker_duration_buckets[b_key] = (
+                        self._worker_duration_buckets.get(b_key, 0) + 1
+                    )
+
+    def record_worker_job_failure(self, task_name: str, reason: str) -> None:
+        key = (task_name, reason)
+        with self._lock:
+            self._worker_failures[key] = self._worker_failures.get(key, 0) + 1
+
+    def record_worker_recovery(self, count: int) -> None:
+        if count > 0:
+            with self._lock:
+                self._worker_recoveries += int(count)
 
     def record_backup_verification(self, status: str) -> None:
         with self._lock:
@@ -185,6 +239,62 @@ class MetricsRegistry:
                 lines.append(
                     f'geobal_worker_jobs_total{{task_name="{task_name}",'
                     f'outcome="{outcome}"}} {count}'
+                )
+
+            lines.extend(
+                [
+                    "# HELP geobal_worker_heartbeat_timestamp_seconds Last worker heartbeat epoch.",
+                    "# TYPE geobal_worker_heartbeat_timestamp_seconds gauge",
+                    f"geobal_worker_heartbeat_timestamp_seconds {self._worker_heartbeat_ts:.3f}",
+                    "# HELP geobal_worker_queue_depth Current queued background jobs.",
+                    "# TYPE geobal_worker_queue_depth gauge",
+                    f"geobal_worker_queue_depth {self._worker_queue_depth}",
+                    "# HELP geobal_worker_oldest_queued_job_age_seconds Age of oldest queued job.",
+                    "# TYPE geobal_worker_oldest_queued_job_age_seconds gauge",
+                    f"geobal_worker_oldest_queued_job_age_seconds {self._worker_oldest_age_s:.3f}",
+                    "# HELP geobal_worker_active_processing Jobs currently in processing state.",
+                    "# TYPE geobal_worker_active_processing gauge",
+                    f"geobal_worker_active_processing {self._worker_active_processing}",
+                    "# HELP geobal_worker_dlq_depth Current dead-letter queue depth.",
+                    "# TYPE geobal_worker_dlq_depth gauge",
+                    f"geobal_worker_dlq_depth {self._worker_dlq_depth}",
+                    "# HELP geobal_worker_recoveries_total Abandoned jobs recovered/requeued.",
+                    "# TYPE geobal_worker_recoveries_total counter",
+                    f"geobal_worker_recoveries_total {self._worker_recoveries}",
+                    "# HELP geobal_worker_job_failures_total Failed worker job attempts.",
+                    "# TYPE geobal_worker_job_failures_total counter",
+                ]
+            )
+            for (task_name, reason), count in sorted(self._worker_failures.items()):
+                lines.append(
+                    f'geobal_worker_job_failures_total{{task_name="{task_name}",'
+                    f'reason="{reason}"}} {count}'
+                )
+            lines.extend(
+                [
+                    "# HELP geobal_worker_job_duration_seconds Worker job duration histogram.",
+                    "# TYPE geobal_worker_job_duration_seconds histogram",
+                ]
+            )
+            for task_name in sorted(self._worker_duration_count.keys()):
+                for bound in _LATENCY_BUCKETS:
+                    c = self._worker_duration_buckets.get((task_name, bound), 0)
+                    lines.append(
+                        f'geobal_worker_job_duration_seconds_bucket{{task_name="{task_name}",'
+                        f'le="{bound}"}} {c}'
+                    )
+                total = self._worker_duration_count[task_name]
+                total_s = self._worker_duration_sum[task_name]
+                lines.append(
+                    f'geobal_worker_job_duration_seconds_bucket{{task_name="{task_name}",'
+                    f'le="+Inf"}} {total}'
+                )
+                lines.append(
+                    f'geobal_worker_job_duration_seconds_sum{{task_name="{task_name}"}} '
+                    f"{total_s:.6f}"
+                )
+                lines.append(
+                    f'geobal_worker_job_duration_seconds_count{{task_name="{task_name}"}} {total}'
                 )
 
             lines.extend(
