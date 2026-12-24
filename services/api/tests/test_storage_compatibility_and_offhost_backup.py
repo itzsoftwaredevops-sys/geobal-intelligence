@@ -154,7 +154,23 @@ def _make_mock_handler(state: _MockS3State) -> type[BaseHTTPRequestHandler]:
                 return
 
             bk = self._extract_bucket_key()
-            if bk is None or bk[0] != _BUCKET:
+            if bk is None:
+                # Support S3 HeadBucket (path-style HEAD /{bucket} or virtual HEAD /)
+                host = self.headers.get("Host", "")
+                raw_path = urlsplit(self.path).path.lstrip("/").rstrip("/")
+                if method == "HEAD":
+                    if host.startswith(f"{_BUCKET}.") and raw_path == "":
+                        self.send_response(200)
+                        self.end_headers()
+                        return
+                    if raw_path and "/" not in raw_path:
+                        self.send_response(200 if raw_path == _BUCKET else 404)
+                        self.end_headers()
+                        return
+                self.send_response(404)
+                self.end_headers()
+                return
+            if bk[0] != _BUCKET:
                 self.send_response(404)
                 self.end_headers()
                 return
@@ -467,9 +483,13 @@ def test_contract_sigv4_verbs_expiry_missing_and_permissions(
     with pytest.raises(OSError, match="HTTP_404"):
         s3.get_bytes("contract/item.json")
 
-    # Item 9: Missing bucket handling (put_bytes raises HTTP_404;
-    # note health_check treats 404 as reachable probe)
+    # Item 9: Missing bucket handling (HeadBucket distinguishes endpoint vs bucket readiness)
     missing_bucket = _make_adapter(endpoint, bucket="nonexistent-b4-bucket")
+    missing_health = missing_bucket.health_check()
+    assert missing_health.status == "unavailable"
+    assert missing_health.endpoint_available is True
+    assert missing_health.bucket_ready is False
+    assert missing_health.reason == "bucket_not_found"
     assert missing_bucket.head_object("contract/item.json") is None
     with pytest.raises(OSError, match="HTTP_404"):
         missing_bucket.put_bytes("a.bin", b"x", "application/octet-stream")
@@ -524,7 +544,7 @@ def test_contract_size_limit_multipart_retry_timeout_and_tls(
     assert s3.get_bytes("contract/retry.bin") == b"recovered"
 
     # Item 18 & 23: Timeout handling + geobal.storage log redaction
-    # (Note: httpx's own INFO logger emits full URLs unless suppressed to WARNING.)
+    # (httpx/httpcore loggers are raised to WARNING by ensure_safe_http_client_logging.)
     logged_records: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     state.delay_seconds = 0.25
     short_s3 = _make_adapter(endpoint, timeout=0.05)

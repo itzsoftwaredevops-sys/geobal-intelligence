@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 22 Track B4.1 — Storage Presigned URL Redaction & Health-Check Semantics (2026-12-24)
+
+#### Security & Fixed
+- Added centralized case-insensitive `redact_presigned_urls()` and `ensure_safe_http_client_logging()` in `services/api/app/core/logging.py`, raising `httpx`/`httpcore` loggers to `WARNING`, scrubbing query parameters (raw and `%3D`/`%26` encoded), `Authorization` headers, and `AKIA`/`ASIA` key IDs in structured JSON messages/fields/tracebacks, and reusing it from `services/api/app/services/offhost_backup.py`.
+- Replaced `S3ObjectStorageAdapter.health_check()`'s `HEAD /{bucket}/healthprobe` `404`-as-`HEALTHY` behavior with standard S3 `HeadBucket` (`HEAD /{bucket}` / virtual `HEAD /`), extending `ComponentHealth` with backward-compatible optional `endpoint_available`, `bucket_ready`, and `reason` fields so missing buckets return `UNAVAILABLE` (`endpoint_available=True, bucket_ready=False, reason="bucket_not_found"`) while missing objects do not mark valid buckets unhealthy.
+- Updated loopback S3 mock handlers for `HeadBucket` and added `services/api/tests/test_storage_logging_and_health_remediation.py` plus 4 reports under `docs/phase22/PHASE_22_B4_1_*.md` and dated addenda across governance docs (keeping all 16 owner decisions `PENDING_OWNER_DECISION`, Pilot `BLOCKED`, `v1.0.0 GA` `NO-GO`).
+
 ### Phase 22 Track B4 — Storage Provider & Off-Host Backup Architecture (2026-12-24)
 
 #### Added

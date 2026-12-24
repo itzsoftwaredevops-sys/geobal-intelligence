@@ -16,6 +16,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 import httpx
 
+from app.core.logging import ensure_safe_http_client_logging
 from app.core.schemas import ComponentHealth, ComponentStatus
 
 logger = logging.getLogger("geobal.storage")
@@ -142,6 +143,7 @@ class S3ObjectStorageAdapter:
         self.max_object_bytes = max_object_bytes
         self.max_retries = max_retries
         self.retry_backoff_seconds = retry_backoff_seconds
+        ensure_safe_http_client_logging()
 
     def _endpoint_target(self, safe_key: str) -> tuple[str, str, str]:
         parsed = urlsplit(self.endpoint_url)
@@ -158,25 +160,37 @@ class S3ObjectStorageAdapter:
             canonical_uri = f"/{quote(self.bucket, safe='-_.~')}/{encoded_key}"
         return base_url, host, canonical_uri
 
-    def _presign_request(
+    def _bucket_target(self) -> tuple[str, str, str]:
+        parsed = urlsplit(self.endpoint_url)
+        if not parsed.scheme or not parsed.netloc:
+            raise ValueError("S3 endpoint_url must include scheme and host")
+        if self.addressing_style == "virtual":
+            host = f"{self.bucket}.{parsed.netloc}"
+            base_url = f"{parsed.scheme}://{host}"
+            canonical_uri = "/"
+        else:
+            host = parsed.netloc
+            base_url = f"{parsed.scheme}://{host}{parsed.path.rstrip('/')}"
+            canonical_uri = f"/{quote(self.bucket, safe='-_.~')}"
+        return base_url, host, canonical_uri
+
+    def _sign_target_request(
         self,
-        method: str,
-        safe_key: str,
+        verb: str,
+        base_url: str,
+        host: str,
+        canonical_uri: str,
         expires_in: int = 900,
         *,
         extra_query_params: list[tuple[str, str]] | None = None,
         now: datetime | None = None,
     ) -> str:
-        verb = method.upper()
-        if verb not in {"GET", "PUT", "HEAD", "DELETE", "POST"}:
-            raise ValueError(f"Unsupported presign method: {method}")
         if expires_in < 1 or expires_in > 3600:
             raise ValueError("expires_in must be between 1 and 3600 seconds")
 
         ts = now.astimezone(UTC) if now is not None else datetime.now(UTC)
         amz_date = ts.strftime("%Y%m%dT%H%M%SZ")
         date_stamp = ts.strftime("%Y%m%d")
-        base_url, host, canonical_uri = self._endpoint_target(safe_key)
         credential_scope = f"{date_stamp}/{self.region}/s3/aws4_request"
 
         query_params = [
@@ -213,6 +227,49 @@ class S3ObjectStorageAdapter:
         return (
             f"{base_url}{canonical_uri}"
             f"?{canonical_querystring}&X-Amz-Signature={signature}"
+        )
+
+    def _presign_request(
+        self,
+        method: str,
+        safe_key: str,
+        expires_in: int = 900,
+        *,
+        extra_query_params: list[tuple[str, str]] | None = None,
+        now: datetime | None = None,
+    ) -> str:
+        verb = method.upper()
+        if verb not in {"GET", "PUT", "HEAD", "DELETE", "POST"}:
+            raise ValueError(f"Unsupported presign method: {method}")
+        base_url, host, canonical_uri = self._endpoint_target(safe_key)
+        return self._sign_target_request(
+            verb,
+            base_url,
+            host,
+            canonical_uri,
+            expires_in=expires_in,
+            extra_query_params=extra_query_params,
+            now=now,
+        )
+
+    def _presign_bucket_request(
+        self,
+        method: str = "HEAD",
+        expires_in: int = 60,
+        *,
+        now: datetime | None = None,
+    ) -> str:
+        verb = method.upper()
+        if verb != "HEAD":
+            raise ValueError(f"Unsupported bucket probe method: {method}")
+        base_url, host, canonical_uri = self._bucket_target()
+        return self._sign_target_request(
+            verb,
+            base_url,
+            host,
+            canonical_uri,
+            expires_in=expires_in,
+            now=now,
         )
 
     def presign_url(
@@ -284,26 +341,109 @@ class S3ObjectStorageAdapter:
         raise AssertionError("unreachable")  # pragma: no cover
 
     def health_check(self) -> ComponentHealth:
+        """Probe endpoint availability and bucket readiness separately via S3 HeadBucket."""
         if not self.access_key_id or not self.secret_access_key:
             return ComponentHealth(
-                status=ComponentStatus.UNAVAILABLE, detail="s3 credentials not configured"
+                status=ComponentStatus.UNAVAILABLE,
+                detail="s3 credentials not configured",
+                endpoint_available=None,
+                bucket_ready=False,
+                reason="credentials_not_configured",
             )
-        probe_url = self.presign_url("healthprobe", method="HEAD", expires_in=60)
+        probe_url = self._presign_bucket_request(method="HEAD", expires_in=60)
         try:
             with httpx.Client(timeout=self.timeout_seconds, verify=self.verify_tls) as client:
                 response = client.head(probe_url)
-            if response.status_code in {200, 404}:
-                return ComponentHealth(status=ComponentStatus.HEALTHY, detail="s3 bucket reachable")
+        except httpx.TimeoutException as exc:
+            # Never emit str(exc): httpx error messages may include presigned URL/signature.
             return ComponentHealth(
                 status=ComponentStatus.UNAVAILABLE,
-                detail=f"s3 probe returned HTTP {response.status_code}",
+                detail=f"s3 endpoint timeout ({type(exc).__name__})",
+                endpoint_available=False,
+                bucket_ready=False,
+                reason="endpoint_timeout",
+            )
+        except (httpx.ConnectError, httpx.NetworkError) as exc:
+            return ComponentHealth(
+                status=ComponentStatus.UNAVAILABLE,
+                detail=f"s3 endpoint unreachable ({type(exc).__name__})",
+                endpoint_available=False,
+                bucket_ready=False,
+                reason="endpoint_unreachable",
+            )
+        except (httpx.ProtocolError, httpx.DecodingError) as exc:
+            return ComponentHealth(
+                status=ComponentStatus.UNAVAILABLE,
+                detail=f"s3 malformed provider response ({type(exc).__name__})",
+                endpoint_available=False,
+                bucket_ready=False,
+                reason="malformed_response",
             )
         except httpx.HTTPError as exc:
-            # Never emit str(exc): httpx error messages may include the presigned URL/signature.
             return ComponentHealth(
                 status=ComponentStatus.UNAVAILABLE,
                 detail=f"s3 probe failed ({type(exc).__name__})",
+                endpoint_available=False,
+                bucket_ready=False,
+                reason="transport_error",
             )
+
+        code = response.status_code
+        if code == 200:
+            return ComponentHealth(
+                status=ComponentStatus.HEALTHY,
+                detail="s3 endpoint reachable and bucket ready",
+                endpoint_available=True,
+                bucket_ready=True,
+                reason="bucket_ready",
+            )
+        if code == 404:
+            return ComponentHealth(
+                status=ComponentStatus.UNAVAILABLE,
+                detail="s3 endpoint reachable but bucket not found (HTTP 404)",
+                endpoint_available=True,
+                bucket_ready=False,
+                reason="bucket_not_found",
+            )
+        if code == 401:
+            return ComponentHealth(
+                status=ComponentStatus.UNAVAILABLE,
+                detail="s3 authentication failed (HTTP 401)",
+                endpoint_available=True,
+                bucket_ready=False,
+                reason="authentication_failed",
+            )
+        if code == 403:
+            return ComponentHealth(
+                status=ComponentStatus.UNAVAILABLE,
+                detail="s3 access denied or invalid credentials (HTTP 403)",
+                endpoint_available=True,
+                bucket_ready=False,
+                reason="access_denied",
+            )
+        if 500 <= code <= 599:
+            return ComponentHealth(
+                status=ComponentStatus.UNAVAILABLE,
+                detail=f"s3 service error (HTTP {code})",
+                endpoint_available=False,
+                bucket_ready=False,
+                reason="server_error",
+            )
+        if 400 <= code <= 499:
+            return ComponentHealth(
+                status=ComponentStatus.UNAVAILABLE,
+                detail=f"s3 bucket probe rejected (HTTP {code})",
+                endpoint_available=True,
+                bucket_ready=False,
+                reason="unexpected_client_error",
+            )
+        return ComponentHealth(
+            status=ComponentStatus.UNAVAILABLE,
+            detail=f"s3 bucket probe returned unexpected HTTP {code}",
+            endpoint_available=True,
+            bucket_ready=False,
+            reason="unexpected_response",
+        )
 
     def head_object(self, object_key: str) -> dict[str, Any] | None:
         safe_key = validate_object_key(object_key)
@@ -516,9 +656,19 @@ class LocalFilesystemStorageAdapter:
 
     def health_check(self) -> ComponentHealth:
         if self.healthy and self.base_dir.exists() and self.base_dir.is_dir():
-            return ComponentHealth(status=ComponentStatus.HEALTHY, detail="local storage ok")
+            return ComponentHealth(
+                status=ComponentStatus.HEALTHY,
+                detail="local storage ok",
+                endpoint_available=True,
+                bucket_ready=True,
+                reason="local_storage_ready",
+            )
         return ComponentHealth(
-            status=ComponentStatus.UNAVAILABLE, detail="local storage unavailable"
+            status=ComponentStatus.UNAVAILABLE,
+            detail="local storage unavailable",
+            endpoint_available=False,
+            bucket_ready=False,
+            reason="local_storage_unavailable",
         )
 
     def head_object(self, object_key: str) -> dict[str, Any] | None:

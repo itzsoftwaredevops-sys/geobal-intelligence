@@ -24,15 +24,11 @@ from app.adapters.storage import (
     S3ObjectStorageAdapter,
     validate_object_key,
 )
+from app.core.logging import redact_presigned_urls
 
 logger = logging.getLogger("geobal.offhost_backup")
 
 _URL_RE = re.compile(r"https?://[^\s'\"]+")
-_AMZ_PARAM_RE = re.compile(
-    r"(X-Amz-(?:Signature|Credential|Security-Token)=)[^&\s'\"]+",
-    re.IGNORECASE,
-)
-_AKIA_RE = re.compile(r"\bAKIA[A-Z0-9]{8,}\b")
 _KV_SECRET_RE = re.compile(
     r"(?i)\b(secret|password|access_key|secret_access_key|token|passphrase)\s*([=:])\s*[^\s,;'\"]+"
 )
@@ -89,10 +85,9 @@ class RetentionPruneResult:
 
 
 def redact_storage_secrets(text: str) -> str:
-    """Strip URLs, presigned signatures, access key IDs, and credential pairs from text."""
-    redacted = _URL_RE.sub("[REDACTED_URL]", text)
-    redacted = _AMZ_PARAM_RE.sub(r"\1[REDACTED]", redacted)
-    redacted = _AKIA_RE.sub("[REDACTED_KEY_ID]", redacted)
+    """Strip URLs, presigned auth params, access key IDs, and credential pairs from text."""
+    redacted = redact_presigned_urls(text)
+    redacted = _URL_RE.sub("[REDACTED_URL]", redacted)
     redacted = _KV_SECRET_RE.sub(r"\1\2[REDACTED]", redacted)
     return redacted
 

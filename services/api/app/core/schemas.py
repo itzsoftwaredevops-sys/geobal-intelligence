@@ -171,6 +171,9 @@ class HealthLiveResponse(BaseModel):
 class ComponentHealth(BaseModel):
     status: ComponentStatus
     detail: str | None = None
+    endpoint_available: bool | None = None
+    bucket_ready: bool | None = None
+    reason: str | None = None
 
 
 class HealthReadyResponse(BaseModel):

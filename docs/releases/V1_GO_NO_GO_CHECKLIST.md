@@ -120,3 +120,13 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 - **Explicit limitation:** All S3 contract tests ran against an **in-process loopback mock** (`127.0.0.1:0`). Real provider integration (R2/S3/B2/RustFS/Garage) and live off-host backup/restore remain **`NOT VERIFIED`** pending `INF-001`.
 - **Decision pack:** See [PHASE_22_B4_INF001_OWNER_DECISION_PACKAGE.md](../phase22/PHASE_22_B4_INF001_OWNER_DECISION_PACKAGE.md) and [PHASE_22_B4_CLOSURE_REPORT.md](../phase22/PHASE_22_B4_CLOSURE_REPORT.md).
 - **Governance Verdict (UNCHANGED):** `INF-001` and `DR-001`–`DR-005` remain **`PENDING_OWNER_DECISION`** (`0` approved, `16` pending); **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.
+
+---
+
+## 10. Phase 22 Track B4.1 — Presigned URL Redaction & Health-Check Semantics (2026-12-24)
+
+- **Findings remediated locally:**
+  1. Centralized `redact_presigned_urls()` + `ensure_safe_http_client_logging()` raising `httpx`/`httpcore` loggers to `WARNING` and redacting presigned URL auth parameters in `JsonLogFormatter` messages, fields, and tracebacks (`logging.py`, reused by `offhost_backup.py`).
+  2. Replaced `HEAD /{bucket}/healthprobe` `404`-as-`HEALTHY` with S3 `HeadBucket` (`HEAD /{bucket}` / virtual `HEAD /`) and optional `ComponentHealth` fields (`endpoint_available`, `bucket_ready`, `reason`). Missing buckets now return `UNAVAILABLE` (`endpoint_available=True, bucket_ready=False, reason="bucket_not_found"`).
+- **Reports:** [PHASE_22_B4_1_PRESIGNED_URL_LOGGING_REMEDIATION.md](../phase22/PHASE_22_B4_1_PRESIGNED_URL_LOGGING_REMEDIATION.md), [PHASE_22_B4_1_STORAGE_HEALTH_CHECK_REMEDIATION.md](../phase22/PHASE_22_B4_1_STORAGE_HEALTH_CHECK_REMEDIATION.md), [PHASE_22_B4_1_CLOSURE_REPORT.md](../phase22/PHASE_22_B4_1_CLOSURE_REPORT.md).
+- **Boundaries & Governance Verdict (UNCHANGED):** Real providers & live off-host restore remain **`NOT VERIFIED`**. All 16 Phase 19 owner decisions (`INF-001`, `SEC-001`, `DR-001`–`DR-005`, etc.) remain **`PENDING_OWNER_DECISION`**; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.

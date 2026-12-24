@@ -136,3 +136,9 @@ Report: [PHASE_22_B4_INF001_OWNER_DECISION_PACKAGE.md](./PHASE_22_B4_INF001_OWNE
 **`B — CONDITIONALLY VERIFIED`**
 
 Why `B` and not `A`: All authorized zero-spend engineering, documentation, loopback SigV4 contract testing (24 items), off-host backup failure/recovery testing (16 scenarios), Ruff, MyPy, security audit, and full local backend regression suite (`139 passed, 1 skipped`) succeeded cleanly. Verdict remains conditionally verified because real provider integration, live off-host backup/restore verification, `httpx` INFO log suppression, broken Compose MinIO replacement, and formal `INF-001` owner approval remain outstanding.
+
+---
+
+## Addendum — Phase 22 Track B4.1 Follow-Up (`2026-12-24`)
+
+The two local code-level findings recorded in Sections 3, 13, 15, and 17 (`httpx` default `INFO` presigned-URL logging and `health_check()` HTTP `404` missing-bucket ambiguity) were remediated and regression-tested in **Phase 22 Track B4.1**. Historical Phase 22 Track B4 evidence above is preserved unchanged. See [PHASE_22_B4_1_CLOSURE_REPORT.md](./PHASE_22_B4_1_CLOSURE_REPORT.md). Real provider integration, live off-host backup/restore, broken Compose MinIO replacement, and `INF-001` owner approval remain open.

@@ -109,7 +109,17 @@ def _make_handler(state: _EphemeralS3State) -> type[BaseHTTPRequestHandler]:
                 return
 
             bk = self._extract_bucket_key()
-            if bk is None or bk[0] != _TEST_BUCKET:
+            if bk is None:
+                # S3 HeadBucket (path-style HEAD /{bucket})
+                bucket_only = urlsplit(self.path).path.lstrip("/").rstrip("/")
+                if method == "HEAD" and bucket_only and "/" not in bucket_only:
+                    self.send_response(200 if bucket_only == _TEST_BUCKET else 404)
+                    self.end_headers()
+                    return
+                self.send_response(404)
+                self.end_headers()
+                return
+            if bk[0] != _TEST_BUCKET:
                 self.send_response(404)
                 self.end_headers()
                 return
@@ -214,8 +224,12 @@ def test_loopback_s3_d1_to_d18_matrix(ephemeral_s3: tuple[str, _EphemeralS3State
     tampered_url = url[:-4] + ("0000" if url[-4:] != "0000" else "1111")
     assert httpx.get(tampered_url).status_code == 403
 
-    # D6 & D7: Path-style health probe + virtual-hosted-style URL formatting
-    assert s3.health_check().status == ComponentStatus.HEALTHY
+    # D6 & D7: Path-style HeadBucket health probe + virtual-hosted-style URL formatting
+    health = s3.health_check()
+    assert health.status == ComponentStatus.HEALTHY
+    assert health.endpoint_available is True
+    assert health.bucket_ready is True
+    assert health.reason == "bucket_ready"
     virt = S3ObjectStorageAdapter(
         endpoint_url="https://s3.example.test",
         region=_TEST_REGION,
@@ -240,7 +254,7 @@ def test_loopback_s3_d1_to_d18_matrix(ephemeral_s3: tuple[str, _EphemeralS3State
     assert "WRONG_SECRET" not in str(exc_cred.value)
     assert "X-Amz-Signature" not in str(exc_cred.value)
 
-    # D9: Invalid bucket -> 404
+    # D9: Invalid bucket -> 404 (HeadBucket distinguishes endpoint reachable vs bucket missing)
     bad_bucket = S3ObjectStorageAdapter(
         endpoint_url=endpoint,
         region=_TEST_REGION,
@@ -248,6 +262,11 @@ def test_loopback_s3_d1_to_d18_matrix(ephemeral_s3: tuple[str, _EphemeralS3State
         access_key_id=_TEST_AK,
         secret_access_key=_TEST_SK,
     )
+    bad_health = bad_bucket.health_check()
+    assert bad_health.status == ComponentStatus.UNAVAILABLE
+    assert bad_health.endpoint_available is True
+    assert bad_health.bucket_ready is False
+    assert bad_health.reason == "bucket_not_found"
     with pytest.raises(OSError, match="HTTP_404"):
         bad_bucket.get_bytes(key)
 
