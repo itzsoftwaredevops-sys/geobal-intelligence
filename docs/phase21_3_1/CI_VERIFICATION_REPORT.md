@@ -1,22 +1,30 @@
 # CI VERIFICATION REPORT
 
 **Project:** GEOBAL INTELLIGENCE
-**Phase:** 21.3.1
+**Phase:** 21.3.1 (Reconciled in Phase 21.3.2)
 **Date:** 2026-12-24
+**Verified Commit SHA:** `dad3916ccd762dea51bffd603f6ce112cd65c941` (`main == origin/main`)
+**GitHub Actions Run:** [`#32` / `51574741109`](https://github.com/itzsoftwaredevops-sys/geobal-intelligence/actions/runs/51574741109) (`success`, `2026-12-24T11:23:51Z` – `2026-12-24T11:27:55Z`)
+**Artifacts Uploaded:** `geobal-supply-chain-sboms`
 
 ## 1. Six Independent Jobs ([ci.yml](../../.github/workflows/ci.yml))
 
-| Job | Baseline Run `51567424989` | Phase 21.3.1 Change | Live Status After Fix |
-| --- | --- | --- | --- |
-| `frontend` | `PASS` (`1m13s`) | Untouched | `NOT VERIFIED` (pending push) |
-| `backend-static-and-unit` | `PASS` (`59s`) | Untouched (runs expanded `test_pg_backup_compatibility.py`) | `NOT VERIFIED` (pending push) |
-| `postgres-migrations` | `PASS` (`39s`) | Untouched | `NOT VERIFIED` (pending push) |
-| `backup-restore-drill` | `FAIL` (`45s`, exit `2`) | Runs `bash ../../infrastructure/database/install_pg16_clients.sh` before `check_pg_compat.py` and `run_backup_restore_drill.sh` | `NOT VERIFIED` (pending push) |
-| `redis-worker-reliability` | `PASS` (`35s`) | Untouched | `NOT VERIFIED` (pending push) |
-| `supply-chain-security` | `PASS` (`3m42s`) | Untouched | `NOT VERIFIED` (pending push) |
+| Job Name | Job ID | Baseline Run `51567424989` | Run `#32` (`51574741109`) Duration | Run `#32` Result |
+| --- | --- | --- | --- | --- |
+| `PostgreSQL/PostGIS Migration Lifecycle` | `159401829572` | `PASS` (`39s`) | `43s` | `PASS` |
+| `Backend Static Checks & Unit Tests` | `159401830058` | `PASS` (`59s`) | `57s` | `PASS` |
+| `Supply-Chain Security (pip-audit, Hadolint, Trivy, SBOM)` | `159401830137` | `PASS` (`3m42s`) | `3m57s` | `PASS` |
+| `Live Redis 7 Worker Reliability` | `159401830153` | `PASS` (`35s`) | `41s` | `PASS` |
+| `PostgreSQL/PostGIS Encrypted Backup & Restore Drill` | `159401830185` | `FAIL` (`45s`, exit `2`) | `51s` | `PASS` |
+| `Frontend (Typecheck, Lint, Test, Build)` | `159401830230` | `PASS` (`1m13s`) | `1m35s` | `PASS` |
 
-## 2. Required Controls
+## 2. Observed Warnings & Non-Blocking Annotations
 
-- Zero `continue-on-error` masking added to any required job.
-- Existing `timeout-minutes` preserved across all 6 jobs.
-- No remote push executed; awaiting explicit owner approval to trigger live CI verification.
+- **Node.js 20 deprecation:** GitHub Actions forced `actions/checkout@v4`, `actions/setup-node@v4`, `actions/setup-python@v5`, `pnpm/action-setup@v4`, and `actions/upload-artifact@v4` onto Node.js 24.
+- **Advisory Python audit annotation (`Supply-Chain Security`):** `Process completed with exit code 1` from the unwaived advisory `pip-audit` visibility step reflecting upstream-unfixed Pillow `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` (`pillow==13.0.0`).
+- **Backend warning (local suite):** Pre-existing `StarletteDeprecationWarning` (`httpx` with `starlette.testclient`).
+
+## 3. Required Controls & Governance Status
+
+- Zero `continue-on-error` masking added to any required job; existing `timeout-minutes` preserved across all 6 jobs.
+- **Successful CI is NOT production or pilot authorization.** All 16 Phase 19 owner decisions remain `PENDING_OWNER_DECISION`; Controlled Pilot remains **`BLOCKED`**; `v1.0.0 GA` remains **`NO-GO`**.

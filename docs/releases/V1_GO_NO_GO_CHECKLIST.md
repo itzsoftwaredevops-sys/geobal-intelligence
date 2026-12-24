@@ -60,3 +60,20 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 
 - Added disposable live PostgreSQL/PostGIS migration lifecycle verifier (`verify_pg_migration_lifecycle.py`), encrypted backup/restore drill (`run_backup_restore_drill.sh`), loopback SigV4 S3 suite (D1–D18), C1–C15 Redis worker suite (+ live `GEOBAL_LIVE_REDIS_URL` CI test), `geobal_storage_errors_total` / `geobal_dependency_health_failures_total`, and redacted `storage.py` errors (`102 passed, 1 skipped`, Ruff `0`, MyPy `0`, static audit `224 files, 0 findings`, `bash -n` `0`).
 - **Verdict unchanged:** Live populated PG/PostGIS & Redis CI checks await next authorized push; Pillow `GHSA-rr9w-vmjp-9cg9` remains unfixed upstream (`pillow==13.0.0`, `SEC-001` unsigned); all 16 owner decisions remain `PENDING_OWNER_DECISION`; all 8 AI engines remain `NOT_TRAINED` / `NOT_VALIDATED` / `NOT_PRODUCTION_READY`; Controlled Pilot remains **`BLOCKED`**; `v1.0.0 GA` remains **`NO-GO`**.
+
+---
+
+## 5. Phase 21.3.1 / 21.3.2 Live CI Verification Reconciliation (2026-12-24)
+
+- **Verified commit SHA:** `dad3916ccd762dea51bffd603f6ce112cd65c941` (`main == origin/main`)
+- **GitHub Actions Run [`#32` / `51574741109`](https://github.com/itzsoftwaredevops-sys/geobal-intelligence/actions/runs/51574741109) — `6/6 PASS`:**
+  - `PostgreSQL/PostGIS Migration Lifecycle` (`159401829572`, `43s`): `PASS`
+  - `Backend Static Checks & Unit Tests` (`159401830058`, `57s`): `PASS`
+  - `Supply-Chain Security (pip-audit, Hadolint, Trivy, SBOM)` (`159401830137`, `3m57s`): `PASS` (advisory Pillow `GHSA-rr9w-vmjp-9cg9` annotation remains visible)
+  - `Live Redis 7 Worker Reliability` (`159401830153`, `41s`): `PASS`
+  - `PostgreSQL/PostGIS Encrypted Backup & Restore Drill` (`159401830185`, `51s`): `PASS`
+  - `Frontend (Typecheck, Lint, Test, Build)` (`159401830230`, `1m35s`): `PASS`
+- **Live PostgreSQL 16 Backup/Restore Evidence:** Non-interactive PGDG key import installed native `postgresql-client-16` (`pg_dump`/`pg_restore`/`psql` `16.16`) against PostgreSQL `16.4` (`server_version_num: 160004`, no Docker fallback required). Encrypted backup (`127536` bytes, `sha256: 3803c33dcb985996b34ce641bbce2bc1b49ee49b30998624c550036848ac5c07`, `off_host_uploaded: false`), negative tests (missing key, missing confirm, tampered checksum + empty destination), 6-table FK join, SRID `4326`/WKT parity, `8` GiST indexes, source-DB immutability, and `restore_seconds=1` all passed.
+- **Diagnostic Qualification:** `postgis_full_version()` returned `unavailable` in the administrative `postgres` database; PostGIS was verified in the restored target database after restore.
+- **Remaining Warnings:** Node.js 20 deprecation on v4/v5 GitHub Actions (forced onto Node.js 24), unwaived advisory Pillow `GHSA-rr9w-vmjp-9cg9` annotation, pre-existing `StarletteDeprecationWarning`.
+- **Release Governance Verdict (UNCHANGED):** Successful CI is **not** production or pilot authorization. All 16 Phase 19 owner decisions (`SEC-001`, `INF-001`, `DR-001`–`DR-005`, `AI-001`–`AI-004`, `LEG-001`–`LEG-002`, `PILOT-001`–`PILOT-003`) remain `PENDING_OWNER_DECISION`; Controlled Pilot remains **`BLOCKED`**; `v1.0.0 GA` remains **`NO-GO`**.

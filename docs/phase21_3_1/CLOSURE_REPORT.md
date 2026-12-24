@@ -16,3 +16,13 @@
 9. **Live CI status:** All 18 live PostgreSQL 16 backup/restore checks remain **`NOT VERIFIED`** until authorized push to `main`.
 10. **Governance:** Pillow `SEC-001`, `INF-001`, `DR-004`, AEAD evaluation, and all 16 Phase 19 owner decisions remain unchanged (`PENDING_OWNER_DECISION`). Controlled Pilot **`BLOCKED`**; `v1.0.0 GA` **`NO-GO`**; unauthorized remote actions **`NONE`**.
 11. **Next action awaiting approval:** Approve pushing the local Phase 21.3.1 commit to `main` so all 6 independent CI jobs execute and prove live PostgreSQL 16 encrypted backup and restore end-to-end.
+
+## Phase 21.3.2 Live CI Reconciliation Addendum (2026-12-24)
+
+*(Historical Phase 21.3.1 pre-push record above is preserved unchanged.)*
+
+- **Verified commit SHA on `origin/main`:** `dad3916ccd762dea51bffd603f6ce112cd65c941`
+- **GitHub Actions Run:** [`#32` / `51574741109`](https://github.com/itzsoftwaredevops-sys/geobal-intelligence/actions/runs/51574741109) — **`6/6 PASS`** (`2026-12-24T11:23:51Z` – `2026-12-24T11:27:55Z`, artifact `geobal-supply-chain-sboms`)
+- **Backup/Restore Drill (Job `159401830185`, `51s`):** Non-interactive PGDG key import succeeded; native `postgresql-client-16` (`16.16`) installed from `resolute-pgdg` (**no Docker fallback required**); server `16.4 (Debian 16.4-1.pgdg110+2)` (`server_version_num: 160004`); `check_pg_compat.py --expected-major 16` returned `"compatible": true` (with `postgis_full_version: "unavailable"` in admin DB — verified post-restore in target DB); `[drill] PASS: schema_version=20261223_0002 restore_seconds=1 fk_join=1 gist_indexes=8 src_unchanged=true`.
+- **Reconciled Phase 21.3.1 Technical Verdict:** **`A — VERIFIED`**
+- **Release Governance Verdict (unchanged):** All 16 Phase 19 owner decisions remain `PENDING_OWNER_DECISION`; Controlled Pilot **`BLOCKED`**; `v1.0.0 GA` **`NO-GO`**.
