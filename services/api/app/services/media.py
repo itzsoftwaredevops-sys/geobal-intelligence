@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import warnings
 from dataclasses import dataclass
 
 from fastapi import HTTPException, status
@@ -64,57 +65,66 @@ def sanitize_uploaded_image(raw: bytes, *, max_bytes: int) -> SanitizedImage:
         )
 
     try:
-        with Image.open(io.BytesIO(raw)) as img:
-            img_format = (img.format or "").upper()
-            if img_format not in _ALLOWED_SIGNATURES:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Decoded image format is not permitted.",
-                )
-            width, height = img.size
-            if (
-                width < MIN_DIM_PX
-                or height < MIN_DIM_PX
-                or width > MAX_DIM_PX
-                or height > MAX_DIM_PX
-            ):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        f"Image dimensions must be between {MIN_DIM_PX}px and {MAX_DIM_PX}px."
-                    ),
-                )
-            if width * height > 25_000_000:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Image pixel count exceeds safety limit.",
-                )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(raw)) as img:
+                img_format = (img.format or "").upper()
+                if img_format not in _ALLOWED_SIGNATURES:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Decoded image format is not permitted.",
+                    )
+                width, height = img.size
+                if (
+                    width < MIN_DIM_PX
+                    or height < MIN_DIM_PX
+                    or width > MAX_DIM_PX
+                    or height > MAX_DIM_PX
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Image dimensions must be between {MIN_DIM_PX}px and {MAX_DIM_PX}px."
+                        ),
+                    )
+                if width * height > 25_000_000:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Image pixel count exceeds safety limit.",
+                    )
 
-            img.load()
-            mime_type, extension = _ALLOWED_SIGNATURES[img_format]
-            if mime_type != detected_mime:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Image header does not match decoded content.",
+                img.load()
+                mime_type, extension = _ALLOWED_SIGNATURES[img_format]
+                if mime_type != detected_mime:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Image header does not match decoded content.",
+                    )
+
+                # Copy pure pixel buffer into a new Image to strip EXIF, GPS, XMP, and polyglots.
+                target_mode = (
+                    "RGBA" if (img_format == "PNG" and img.mode in {"RGBA", "LA"}) else "RGB"
                 )
+                converted = img.convert(target_mode)
+                clean = Image.frombytes(target_mode, converted.size, converted.tobytes())
 
-            # Copy pure pixel buffer into a brand-new Image to strip EXIF, GPS, XMP, and polyglots.
-            target_mode = "RGBA" if (img_format == "PNG" and img.mode in {"RGBA", "LA"}) else "RGB"
-            converted = img.convert(target_mode)
-            clean = Image.frombytes(target_mode, converted.size, converted.tobytes())
+                out = io.BytesIO()
+                if img_format == "JPEG":
+                    clean.save(out, format="JPEG", quality=88, optimize=True)
+                elif img_format == "PNG":
+                    clean.save(out, format="PNG", optimize=True)
+                else:
+                    clean.save(out, format="WEBP", quality=85)
 
-            out = io.BytesIO()
-            if img_format == "JPEG":
-                clean.save(out, format="JPEG", quality=88, optimize=True)
-            elif img_format == "PNG":
-                clean.save(out, format="PNG", optimize=True)
-            else:
-                clean.save(out, format="WEBP", quality=85)
-
-            sanitized_bytes = out.getvalue()
+                sanitized_bytes = out.getvalue()
     except HTTPException:
         raise
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+    except (
+        UnidentifiedImageError,
+        OSError,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Image could not be safely decoded.",

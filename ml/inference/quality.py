@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import warnings
 from dataclasses import dataclass
 
 from PIL import Image, UnidentifiedImageError
@@ -72,34 +73,41 @@ def assess_image_quality(image_bytes: bytes) -> ImageQualityResult:
         )
 
     try:
-        with Image.open(io.BytesIO(image_bytes)) as img:
-            if (img.format or "").upper() not in _ALLOWED_FORMATS:
-                return ImageQualityResult(
-                    quality_score=0.0,
-                    quality_status="POOR_QUALITY_RECAPTURE",
-                    blur_variance=0.0,
-                    mean_brightness=0.0,
-                    issues=["UNSUPPORTED_IMAGE_FORMAT"],
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(image_bytes)) as img:
+                if (img.format or "").upper() not in _ALLOWED_FORMATS:
+                    return ImageQualityResult(
+                        quality_score=0.0,
+                        quality_status="POOR_QUALITY_RECAPTURE",
+                        blur_variance=0.0,
+                        mean_brightness=0.0,
+                        issues=["UNSUPPORTED_IMAGE_FORMAT"],
+                    )
+                width, height = img.size
+                if width * height > 25_000_000:
+                    return ImageQualityResult(
+                        quality_score=0.0,
+                        quality_status="POOR_QUALITY_RECAPTURE",
+                        blur_variance=0.0,
+                        mean_brightness=0.0,
+                        issues=["IMAGE_TOO_LARGE"],
+                    )
+                gray = img.convert("L")
+                hist = gray.histogram()
+                total_pixels = sum(hist)
+                mean_brightness = (
+                    sum(level * count for level, count in enumerate(hist)) / total_pixels
+                    if total_pixels > 0
+                    else 0.0
                 )
-            width, height = img.size
-            if width * height > 25_000_000:
-                return ImageQualityResult(
-                    quality_score=0.0,
-                    quality_status="POOR_QUALITY_RECAPTURE",
-                    blur_variance=0.0,
-                    mean_brightness=0.0,
-                    issues=["IMAGE_TOO_LARGE"],
-                )
-            gray = img.convert("L")
-            hist = gray.histogram()
-            total_pixels = sum(hist)
-            mean_brightness = (
-                sum(level * count for level, count in enumerate(hist)) / total_pixels
-                if total_pixels > 0
-                else 0.0
-            )
-            blur_var = _laplacian_variance(gray)
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+                blur_var = _laplacian_variance(gray)
+    except (
+        UnidentifiedImageError,
+        OSError,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+    ):
         return ImageQualityResult(
             quality_score=0.0,
             quality_status="POOR_QUALITY_RECAPTURE",

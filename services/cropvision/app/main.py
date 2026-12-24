@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, status
 from ml.inference.engine import InferenceBackend, NotTrainedInferenceBackend
 from pydantic import BaseModel, Field
 
@@ -57,7 +57,13 @@ def create_cropvision_app(backend: InferenceBackend | None = None) -> FastAPI:
         crop_code: Annotated[str | None, Form()] = None,
         file: Annotated[UploadFile | None, File()] = None,
     ) -> CropVisionInferResponse:
-        raw = await file.read(10 * 1024 * 1024) if file is not None else None
+        max_upload_bytes = 10 * 1024 * 1024
+        raw = await file.read(max_upload_bytes + 1) if file is not None else None
+        if raw is not None and len(raw) > max_upload_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Image exceeds maximum allowed size ({max_upload_bytes} bytes).",
+            )
         out = app.state.inference_backend.predict(raw, crop_code=crop_code)
         return CropVisionInferResponse(
             status=out.status,

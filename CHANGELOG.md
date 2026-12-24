@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 22 Track B3 — Pillow Security Advisory Disposition & SEC-001 Preparation (2026-12-24)
+
+#### Security & Hardening
+- Promoted `Image.DecompressionBombWarning` to error inside `services/api/app/services/media.py` and `ml/inference/quality.py` so decompression-bomb warnings are deterministically rejected.
+- Updated `services/cropvision/app/main.py` `/v1/infer` to read `10 MiB + 1` bytes and return HTTP `413` instead of silently truncating oversized uploads.
+- Added targeted security regression suite `services/api/tests/test_pillow_security_controls.py` (6 tests covering unsupported/malformed formats, dimension/pixel limits, bomb warning/error, format mismatch, CropVision `413`, pre-storage rejection, error redaction, and `PY_PIL_IMAGEMATH` audit detection).
+
+#### Documentation & Governance
+- Re-verified `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` live (`2026-12-24T14:09:00Z`): still unfixed upstream in `pillow==13.0.0` (PR `#10641` merged `2026-11-27`, unreleased). Created 6 reports under `docs/phase22/` (`PHASE_22_B3_*`, `PILLOW_ADVISORY_MONITORING_RUNBOOK.md`) and updated `SEC-001` technical evidence in `docs/phase19/OWNER_DECISION_REGISTER.md` (keeping `SEC-001` and all 16 owner decisions `PENDING_OWNER_DECISION`, Pilot `BLOCKED`, `v1.0.0 GA` `NO-GO`).
+
 ### Phase 22.1 — CI Evidence Reconciliation & Track B Planning (2026-12-24)
 
 #### Documentation

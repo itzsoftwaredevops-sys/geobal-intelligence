@@ -101,3 +101,12 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 - **Honest limitations:** Live Redis 7 test did not invoke `oldest_queued_age_seconds()` (`lindex` peek remains `NOT VERIFIED` live). `Supply-Chain Security` passed gated checks while advisory `pip-audit` still flagged unfixed Pillow `GHSA-rr9w-vmjp-9cg9` (`Found 1 known vulnerability in 1 package`).
 - **Track B read-only plan (`B1`–`B8`):** See [PHASE_22_1_CI_EVIDENCE_RECONCILIATION.md](../phase22/PHASE_22_1_CI_EVIDENCE_RECONCILIATION.md).
 - **Release Governance Verdict (UNCHANGED):** All 16 Phase 19 owner decisions remain `PENDING_OWNER_DECISION`; Controlled Pilot remains **`BLOCKED`**; `v1.0.0 GA` remains **`NO-GO`**.
+
+---
+
+## 8. Phase 22 Track B3 — Pillow Advisory Disposition (2026-12-24)
+
+- **Authoritative live recheck (`2026-12-24T14:09:00Z`):** `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` remains **unfixed upstream** across OSV.dev, GitHub Advisory DB, GitHub Releases, and PyPI (`pillow==13.0.0` latest; `first_patched_version: null`; PR `#10641` merged `2026-11-27`, unreleased).
+- **Hardening added:** `DecompressionBombWarning` promoted to error in `media.py` & `quality.py`; CropVision `/v1/infer` returns HTTP `413` instead of truncating oversized uploads; 6 targeted regression tests added (`test_pillow_security_controls.py`).
+- **Disposition pack:** See [PHASE_22_B3_CLOSURE_REPORT.md](../phase22/PHASE_22_B3_CLOSURE_REPORT.md) and [PILLOW_ADVISORY_MONITORING_RUNBOOK.md](../phase22/PILLOW_ADVISORY_MONITORING_RUNBOOK.md).
+- **Governance Verdict (UNCHANGED):** `SEC-001` remains **`PENDING_OWNER_DECISION`** (unsigned); all 16 owner decisions remain `PENDING_OWNER_DECISION`; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.

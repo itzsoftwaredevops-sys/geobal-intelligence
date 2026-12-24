@@ -84,3 +84,5 @@
 - **Controlled Pilot:** **`BLOCKED`**
 - **`v1.0.0 GA`:** **`NO-GO`**
 - Passing CI verifies engineering and regression checks only; it is **not** pilot or production authorization.
+
+> **Track B3 Disposition Note (2026-12-24):** `B3` (`SEC-001` Pillow advisory disposition) was executed as a bounded zero-spend assessment. `GHSA-rr9w-vmjp-9cg9` remains unfixed upstream in `pillow==13.0.0` (PR `#10641` merged `2026-11-27`, unreleased), ingestion containment was hardened (`DecompressionBombWarning`-as-error + CropVision `413`), and **`SEC-001` remains `PENDING_OWNER_DECISION`**. See [PHASE_22_B3_CLOSURE_REPORT.md](./PHASE_22_B3_CLOSURE_REPORT.md).

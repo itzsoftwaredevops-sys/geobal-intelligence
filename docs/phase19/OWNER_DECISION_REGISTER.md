@@ -64,11 +64,12 @@
   3. Replace Pillow entirely in image quality validation (significant refactor with new dependency risk).
 - **Recommended option:** Option 1 (time-bounded risk acceptance for controlled pilot only, conditional on existing mitigations remaining enforced and re-verified on every CI run).
 - **Technical evidence:**
-  - Live PyPI & OSV check (2026-12-23): `pillow==13.0.0` latest; `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` unfixed upstream (`last_affected: 13.0.0`, OSV modified `2026-12-22T00:45:13.627279936Z`).
+  - Live authoritative recheck (**`2026-12-24T14:09:00Z`**): `pillow==13.0.0` remains latest on PyPI and GitHub Releases (`2026-10-16`); `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` remains unfixed upstream (`<= 13.0.0`, `first_patched_version: null`, CVSS 4.0 `MEDIUM`, OSV modified `2026-12-22T00:45:13.627279936Z`). Upstream PR `#10641` (`f1d7ae17507a9131ee5f7599dd045a6ef4d40e08`) merged `2026-11-27T02:23:52Z` to `main` but has **not** shipped in any released version.
+  - Phase 22 Track B3 disposition pack: [PHASE_22_B3_ADVISORY_REASSESSMENT.md](../phase22/PHASE_22_B3_ADVISORY_REASSESSMENT.md), [PHASE_22_B3_PILLOW_USAGE_AND_DEPENDENCY_INVENTORY.md](../phase22/PHASE_22_B3_PILLOW_USAGE_AND_DEPENDENCY_INVENTORY.md), [PHASE_22_B3_EXPOSURE_AND_MITIGATION_ASSESSMENT.md](../phase22/PHASE_22_B3_EXPOSURE_AND_MITIGATION_ASSESSMENT.md), [PHASE_22_B3_REMEDIATION_OPTIONS.md](../phase22/PHASE_22_B3_REMEDIATION_OPTIONS.md), [PILLOW_ADVISORY_MONITORING_RUNBOOK.md](../phase22/PILLOW_ADVISORY_MONITORING_RUNBOOK.md), and [PHASE_22_B3_CLOSURE_REPORT.md](../phase22/PHASE_22_B3_CLOSURE_REPORT.md).
   - Phase 17.2 assessment: [PILLOW_RISK_ACCEPTANCE.md](../phase17_2/PILLOW_RISK_ACCEPTANCE.md).
   - Phase 18 closure assessment: [PILLOW_SECURITY_CLOSURE_ASSESSMENT.md](../phase18/PILLOW_SECURITY_CLOSURE_ASSESSMENT.md).
-  - Mitigations enforced in [quality.py](../../ml/inference/quality.py), [security_audit.py](../../scripts/security_audit.py) (`PY_PIL_IMAGEMATH` rule), and `services/api/tests/test_observations_and_uploads.py` (TIFF & `ImageMath` regression tests).
-  - CI Run `51302817337` keeps the unwaived advisory visible while restricting the `pip-audit` exception strictly to `GHSA-rr9w-vmjp-9cg9`.
+  - Mitigations enforced in [media.py](../../services/api/app/services/media.py), [quality.py](../../ml/inference/quality.py) (incl. `DecompressionBombWarning`-as-error in B3), [cropvision/main.py](../../services/cropvision/app/main.py) (HTTP `413` cap in B3), [security_audit.py](../../scripts/security_audit.py) (`PY_PIL_IMAGEMATH` rule), `test_observations_and_uploads.py`, and `test_pillow_security_controls.py`.
+  - CI Run `#34` (`51591942311`) keeps the unwaived advisory visible (`Found 1 known vulnerability in 1 package`) while restricting the `pip-audit` exception strictly to `GHSA-rr9w-vmjp-9cg9`.
 - **Financial implications:** \$0 for Option 1; indeterminate engineering cost for Option 3; schedule delay cost for Option 2.
 - **Security implications:** Unfixed upstream vulnerability remains present in `pillow==13.0.0`. Mitigations eliminate known `PIL.ImageMath` and TIFF attack paths, and restrict image decoding to JPEG/PNG/WebP under pixel caps, reducing exposure without claiming remediation.
 - **Operational implications:** Requires monthly advisory checks and immediate CI action if a patched release ships or a new exploit emerges.
@@ -84,14 +85,14 @@
 | Field | Detail |
 | --- | --- |
 | Advisory IDs | `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` |
-| Affected Package & Version | `pillow==13.0.0` (status: **UNFIXED UPSTREAM** as of 2026-12-23) |
+| Affected Package & Version | `pillow==13.0.0` (status: **UNFIXED UPSTREAM** as of `2026-12-24T14:09:00Z`; PR `#10641` merged, unreleased) |
 | Attack Prerequisites & Exposure | Requires an authenticated or authorized upload path reaching vulnerable Pillow decoding/expression code (e.g., `PIL.ImageMath` or malicious TIFF inputs). Exposure is constrained by strict server-side validation, though zero-day decoder flaws cannot be ruled out while upstream remains unfixed. |
 | Existing Technical Mitigations | JPEG/PNG/WebP magic-byte & format allowlist; TIFF rejected prior to Pillow decode; `Image.MAX_IMAGE_PIXELS = 25_000_000`; zero `PIL.ImageMath` usage across codebase; `PY_PIL_IMAGEMATH` static security rule; 2 automated pytest guards; narrow single-advisory `pip-audit` exception with unwaived report visibility in CI. |
 | Residual Risk | **MODERATE / RESIDUAL** — unpatched image library remains in runtime dependency tree (`services/api`, `services/cropvision`, `ml`). |
 | Compensating Controls | Strict upload size limit (`max_upload_bytes = 10 MiB`), authenticated endpoints, non-root UID `10001` read-only containers (`cap_drop: [ALL]`, `no-new-privileges`), `imageCompression.ts` client-side re-encoding, and continuous CI unwaived audit reporting. |
 | Risk Owner | `PROJECT OWNER — UNSIGNED` |
 | Acceptance Date | `PENDING — NOT YET SIGNED` |
-| Proposed Reassessment Cadence | Every **30 days** (monthly OSV/PyPI check) |
+| Proposed Reassessment Cadence | Every **30 days** (next due: **`2027-01-23`**; monthly OSV/PyPI check) |
 | Proposed Expiration Date | **90 days from owner signature date** (auto-expires if not renewed or patched) |
 | Automatic Invalidation Triggers | (1) Patched Pillow release published upstream; (2) Active exploit or public PoC confirmed; (3) Any change to upload validation allowlist/magic-byte logic; (4) Any new Pillow API usage (especially `ImageMath`, TIFF, or untrusted metadata parsers); (5) New security disclosure affecting `pillow==13.0.0`. |
 
