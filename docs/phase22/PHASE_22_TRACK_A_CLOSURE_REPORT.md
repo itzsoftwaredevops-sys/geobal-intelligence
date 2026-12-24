@@ -51,3 +51,16 @@
 - **All 16 Phase 19 owner decisions remain `PENDING_OWNER_DECISION`** (`SEC-001`, `INF-001`, `DR-001`–`DR-005`, `AI-001`–`AI-004`, `LEG-001`–`LEG-002`, `PILOT-001`–`PILOT-003`).
 - AEAD ADR does not authorize encryption migration; SQL template does not authorize prod ACL changes; worker metrics do not establish prod SLOs; mock provider tests do not establish live availability or license approval.
 - **Controlled Pilot:** **`BLOCKED`** | **`v1.0.0 GA`:** **`NO-GO`** | **Unauthorized remote actions:** **`NONE`**.
+
+---
+
+## 5. Phase 22.1 Live CI Reconciliation Addendum (Run `#34` / `51591942311`)
+
+*(Historical pre-push Track A record above is preserved unchanged.)*
+
+- **Verified commit SHA on `origin/main`:** `3e008c63d9b87b146cb19433eb7a68843d48a708`
+- **GitHub Actions Run:** [`#34` / `51591942311`](https://github.com/itzsoftwaredevops-sys/geobal-intelligence/actions/runs/51591942311) — **`6/6 PASS`** (`2026-12-24T13:10:59Z` – `2026-12-24T13:14:28Z`, artifact `geobal-supply-chain-sboms`)
+- **Node 24 modernization verified:** `actions/checkout@v7`, `actions/setup-python@v7`, `pnpm/action-setup@v6`, `actions/setup-node@v7`, and `actions/upload-artifact@v7` executed cleanly with **`0` Node.js 20 deprecation warnings** (vs `6` job-level warnings in Run `#32`).
+- **Honest limitations:** Live Redis 7 test (`159459203752`) did **not** invoke `oldest_queued_age_seconds()` (`lindex` peek remains `NOT VERIFIED` on live Redis). `Supply-Chain Security` (`159459203909`) passed gated checks while the advisory unwaived step still reported `Found 1 known vulnerability in 1 package` (Pillow `GHSA-rr9w-vmjp-9cg9`).
+- **Full reconciliation & Track B assessment:** [PHASE_22_1_CI_EVIDENCE_RECONCILIATION.md](./PHASE_22_1_CI_EVIDENCE_RECONCILIATION.md).
+- **Governance unchanged:** All 16 owner decisions remain `PENDING_OWNER_DECISION`; Controlled Pilot **`BLOCKED`**; `v1.0.0 GA` **`NO-GO`**.

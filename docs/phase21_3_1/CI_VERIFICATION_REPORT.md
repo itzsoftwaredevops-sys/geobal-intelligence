@@ -28,3 +28,7 @@
 
 - Zero `continue-on-error` masking added to any required job; existing `timeout-minutes` preserved across all 6 jobs.
 - **Successful CI is NOT production or pilot authorization.** All 16 Phase 19 owner decisions remain `PENDING_OWNER_DECISION`; Controlled Pilot remains **`BLOCKED`**; `v1.0.0 GA` remains **`NO-GO`**.
+
+## 4. Phase 22.1 Follow-On Reconciliation Note (Run `#34` / `51591942311`)
+
+*(Historical Run `#32` record above is preserved unchanged.)* Subsequent Phase 22 Track A commit `3e008c63d9b87b146cb19433eb7a68843d48a708` passed `6/6` jobs in Run [`#34` / `51591942311`](https://github.com/itzsoftwaredevops-sys/geobal-intelligence/actions/runs/51591942311) with Node 24 actions (`0` Node.js 20 deprecation warnings). See [PHASE_22_1_CI_EVIDENCE_RECONCILIATION.md](../phase22/PHASE_22_1_CI_EVIDENCE_RECONCILIATION.md). Governance status remains unchanged (Pilot **`BLOCKED`**, `v1.0.0 GA` **`NO-GO`**).

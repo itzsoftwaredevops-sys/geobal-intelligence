@@ -32,7 +32,8 @@ Unchanged pinned non-JS/Docker actions:
 - `permissions: contents: read` least-privilege scope preserved.
 - Zero test coverage removed; zero security gates weakened.
 
-## 3. Live Verification Status
+## 3. Live Verification Status (Reconciled in Phase 22.1)
 
 - Local structural regression tests: **`PASS`** (`test_worker_observability_and_ci.py`).
-- Live GitHub Actions execution confirming Node 20 deprecation warnings are cleared: **`NOT VERIFIED`** until authorized push to `main`.
+- Live GitHub Actions execution (Run [`#34` / `51591942311`](https://github.com/itzsoftwaredevops-sys/geobal-intelligence/actions/runs/51591942311), commit `3e008c63d9b87b146cb19433eb7a68843d48a708`): **`PASS` (`6/6` jobs, `0` Node.js 20 deprecation warnings)**.
+- Verified resolved action SHAs: `checkout@v7` (`3d3c42e5`), `setup-python@v7` (`6d4fd22b`), `pnpm/action-setup@v6` (`73e46992`), `setup-node@v7` (`8fccf151`), `upload-artifact@v7` (`cf430e03`).

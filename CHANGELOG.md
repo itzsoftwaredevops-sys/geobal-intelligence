@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 22.1 — CI Evidence Reconciliation & Track B Planning (2026-12-24)
+
+#### Documentation
+- Reconciled GitHub Actions Run `#34` (`51591942311`) on verified commit `3e008c63d9b87b146cb19433eb7a68843d48a708` (`6/6 PASS`: Backend `159459203257`, Frontend `159459203667`, Backup/Restore `159459203741`, Live Redis 7 `159459203752`, Migration Lifecycle `159459203800`, Supply-Chain `159459203909`), recording exact Node 24 action SHAs and confirming `0` Node.js 20 deprecation warnings.
+- Added `docs/phase22/PHASE_22_1_CI_EVIDENCE_RECONCILIATION.md` documenting honest live Redis `lindex` peek & supply-chain advisory limitations alongside a read-only Phase 22 Track B engineering assessment (`B1`–`B8`). All 16 Phase 19 owner decisions remain `PENDING_OWNER_DECISION`; Controlled Pilot remains `BLOCKED`; `v1.0.0 GA` remains `NO-GO`.
+
 ### Phase 22 Track A — Zero-Spend Production Readiness Engineering (2026-12-24)
 
 #### Added
