@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 21.3.1 — PGDG Non-Interactive Key Import Fix & PG 16 Fallback Hardening (2026-12-24)
+
+#### Fixed
+- Resolved CI Run `51567424989` `backup-restore-drill` failure (`gpg: cannot open '/dev/tty'`, `curl: (23)`, exit `2`) by replacing the interactive `curl | sudo gpg --dearmor -o` pipeline with dedicated non-interactive installer `infrastructure/database/install_pg16_clients.sh` (temp `0600` key download, non-empty check, `gpg --batch --yes --no-tty --dearmor --output`, atomic `0644` keyring install + `-s`/`-r` checks, immediate temp key deletion, intact `[signed-by=...]` APT verification, verified `postgis/postgis:16-3.4` Docker wrapper fallback, and explicit refusal of PG 17+ clients or missing Docker).
+
+#### Added
+- 3 regression tests in `services/api/tests/test_pg_backup_compatibility.py` covering non-interactive GPG/APT security invariants, live mocked PGDG-failure-to-Docker-fallback with `PGPASSWORD` env forwarding & non-leakage, and PG 17 rejection / missing-Docker explicit failure (`116 passed, 1 skipped` full backend suite).
+- 8 Phase 21.3.1 reports under `docs/phase21_3_1/` (verdict `B — CONDITIONALLY VERIFIED`).
+
 ### Phase 21.3 — PostgreSQL 16 Client/Server Compatibility & Backup Hardening (2026-12-24)
 
 #### Fixed

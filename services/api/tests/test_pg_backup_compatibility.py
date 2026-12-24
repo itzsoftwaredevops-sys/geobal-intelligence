@@ -28,6 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 BACKUP_SH = REPO_ROOT / "infrastructure" / "database" / "backup.sh"
 RESTORE_SH = REPO_ROOT / "infrastructure" / "database" / "restore.sh"
 DRILL_SH = REPO_ROOT / "infrastructure" / "database" / "run_backup_restore_drill.sh"
+INSTALL_PG16_SH = REPO_ROOT / "infrastructure" / "database" / "install_pg16_clients.sh"
 CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
 
@@ -258,16 +259,17 @@ def test_ci_workflow_pins_pg16_and_preserves_six_independent_jobs() -> None:
     ):
         assert job_key in ci_text
 
-    # Confirm backup-restore-drill pins PG 16 and runs compatibility verifier before drill
+    # Confirm backup-restore-drill invokes dedicated PG 16 installer, compatibility gate, and drill
     backup_start = ci_text.index("  backup-restore-drill:")
     redis_start = ci_text.index("  redis-worker-reliability:")
     backup_block = ci_text[backup_start:redis_start]
-    assert "postgresql-client-16" in backup_block
-    assert "/usr/lib/postgresql/16/bin" in backup_block
-    assert "postgis/postgis:16-3.4" in backup_block
+    assert "bash ../../infrastructure/database/install_pg16_clients.sh" in backup_block
     assert "scripts/check_pg_compat.py --expected-major 16" in backup_block
     assert "bash ../../infrastructure/database/run_backup_restore_drill.sh" in backup_block
     assert "continue-on-error" not in backup_block
+    assert backup_block.index("install_pg16_clients.sh") < backup_block.index(
+        "check_pg_compat.py"
+    )
     assert backup_block.index("check_pg_compat.py") < backup_block.index(
         "run_backup_restore_drill.sh"
     )
@@ -277,3 +279,188 @@ def test_ci_workflow_pins_pg16_and_preserves_six_independent_jobs() -> None:
     redis_block = ci_text[redis_start:supply_start]
     assert "tests/test_redis_worker_reliability.py" in redis_block
     assert "continue-on-error" not in redis_block
+
+
+def test_install_pg16_script_noninteractive_gpg_and_security_invariants() -> None:
+    installer = INSTALL_PG16_SH.read_text(encoding="utf-8")
+
+    for required in (
+        "umask 077",
+        "mktemp -d",
+        "trap cleanup EXIT",
+        'curl -fsSL --retry 3 --retry-delay 2 -o "${tmp_asc}" "${PGDG_KEY_URL}"',
+        "chmod 600",
+        'gpg --batch --yes --no-tty --dearmor --output "${tmp_gpg}" "${tmp_asc}"',
+        'install -d -m 0755 "${PGDG_KEYRING_DIR}"',
+        'install -m 0644 "${tmp_gpg}" "${PGDG_KEYRING}"',
+        '[[ ! -s "${PGDG_KEYRING}" || ! -r "${PGDG_KEYRING}" ]]',
+        'rm -f "${tmp_asc}" "${tmp_gpg}"',
+        "signed-by=${PGDG_KEYRING}",
+        "postgresql-client-16",
+        "postgis/postgis:16-3.4",
+        "--network host",
+        "-e PGPASSWORD",
+        "-v /tmp:/tmp",
+    ):
+        assert required in installer
+
+    code_only = "\n".join(
+        line for line in installer.splitlines() if not line.lstrip().startswith("#")
+    )
+    for forbidden in (
+        "/dev/tty",
+        "| gpg",
+        "| sudo gpg",
+        "--allow-unauthenticated",
+        "trusted=yes",
+        "AllowInsecureRepositories",
+        "transaction_timeout",
+        "-e PGPASSWORD=",
+    ):
+        assert forbidden not in code_only
+    assert re.search(r"\bsed\s", code_only) is None
+
+
+def test_install_pg16_pgdg_failure_falls_back_to_verified_docker_wrappers(
+    tmp_path: Path,
+) -> None:
+    bash_exe = _find_bash()
+    if bash_exe is None:
+        pytest.skip("bash not available on host")
+
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    native_dir = tmp_path / "native_pg16"
+    native_dir.mkdir()
+    wrap_dir = tmp_path / "wrap_pg16"
+    gh_path = tmp_path / "github_path"
+    os_release = tmp_path / "os-release"
+    os_release.write_text('VERSION_CODENAME="resolute"\n', encoding="utf-8")
+
+    # Stubs: curl/gpg/install succeed, apt-get fails (simulating unavailable PGDG package)
+    (stubs / "curl").write_text("#!/usr/bin/env bash\necho KEYDATA > \"$7\"\n", encoding="utf-8")
+    (stubs / "gpg").write_text("#!/usr/bin/env bash\necho GPGDATA > \"$6\"\n", encoding="utf-8")
+    (stubs / "apt-get").write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+    (stubs / "docker").write_text(
+        "#!/usr/bin/env bash\n"
+        'if [[ "$1" == "info" ]]; then exit 0; fi\n'
+        'for arg in "$@"; do\n'
+        '  case "$arg" in\n'
+        '    pg_dump|pg_restore|psql) tool="$arg" ;;\n'
+        "  esac\n"
+        "done\n"
+        'if [[ "$*" == *"--version"* ]]; then\n'
+        '  echo "${tool} (PostgreSQL) 16.4 (Debian 16.4-1.pgdg110+2)"\n'
+        "  exit 0\n"
+        "fi\n"
+        'if [[ -n "${PGPASSWORD:-}" ]]; then hp=yes; else hp=no; fi\n'
+        'echo "WRAP_OK tool=${tool} has_pw=${hp}"\n',
+        encoding="utf-8",
+    )
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "PATH": f"{stubs}{os.pathsep}{env.get('PATH', '')}",
+            "PG16_NATIVE_BIN_DIR": native_dir.as_posix(),
+            "PG16_WRAP_DIR": wrap_dir.as_posix(),
+            "PGDG_KEYRING_DIR": (tmp_path / "pgdg").as_posix(),
+            "PGDG_KEYRING": (tmp_path / "pgdg" / "apt.postgresql.org.gpg").as_posix(),
+            "PGDG_LIST": (tmp_path / "pgdg.list").as_posix(),
+            "OS_RELEASE_FILE": os_release.as_posix(),
+            "PG16_SUDO": "",
+            "GITHUB_PATH": gh_path.as_posix(),
+        }
+    )
+
+    proc = subprocess.run(  # noqa: S603
+        [bash_exe, str(INSTALL_PG16_SH)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert f"SELECTED_PG16_BIN_DIR={wrap_dir.as_posix()}" in proc.stdout
+    assert gh_path.read_text(encoding="utf-8").strip() == wrap_dir.as_posix()
+    for tool in ("pg_dump", "pg_restore", "psql"):
+        wrapper = wrap_dir / tool
+        assert wrapper.exists()
+        w_text = wrapper.read_text(encoding="utf-8")
+        assert "-e PGPASSWORD" in w_text
+        assert "-e PGPASSWORD=" not in w_text
+        assert "--network host" in w_text
+        assert '"$@"' in w_text
+
+    # Confirm wrapper forwards PGPASSWORD via env without leaking value into stdout/stderr
+    env["PGPASSWORD"] = "super_secret_wrap_pw"  # noqa: S105
+    w_proc = subprocess.run(  # noqa: S603
+        [bash_exe, str(wrap_dir / "psql"), "-Atc", "SELECT 1;"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+    assert w_proc.returncode == 0, w_proc.stderr
+    assert "WRAP_OK tool=psql has_pw=yes" in w_proc.stdout
+    assert "super_secret_wrap_pw" not in w_proc.stdout
+    assert "super_secret_wrap_pw" not in w_proc.stderr
+
+
+def test_install_pg16_rejects_pg17_and_fails_explicitly_without_docker(tmp_path: Path) -> None:
+    bash_exe = _find_bash()
+    if bash_exe is None:
+        pytest.skip("bash not available on host")
+
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    native_dir = tmp_path / "native_pg17"
+    native_dir.mkdir()
+    for tool in ("pg_dump", "pg_restore", "psql"):
+        bin_file = native_dir / tool
+        bin_file.write_text(
+            f"#!/usr/bin/env bash\necho '{tool} (PostgreSQL) 17.2'\n",
+            encoding="utf-8",
+        )
+        bin_file.chmod(0o755)
+
+    (stubs / "curl").write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+    (stubs / "gpg").write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+    (stubs / "apt-get").write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+    (stubs / "docker").write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+
+    gh_path = tmp_path / "github_path"
+    env = os.environ.copy()
+    env.update(
+        {
+            "PATH": f"{stubs}{os.pathsep}{env.get('PATH', '')}",
+            "PG16_NATIVE_BIN_DIR": native_dir.as_posix(),
+            "PG16_WRAP_DIR": (tmp_path / "wrap_pg16").as_posix(),
+            "PGDG_KEYRING_DIR": (tmp_path / "pgdg").as_posix(),
+            "PGDG_KEYRING": (tmp_path / "pgdg" / "apt.postgresql.org.gpg").as_posix(),
+            "PGDG_LIST": (tmp_path / "pgdg.list").as_posix(),
+            "OS_RELEASE_FILE": (tmp_path / "os-release").as_posix(),
+            "PG16_SUDO": "",
+            "GITHUB_PATH": gh_path.as_posix(),
+        }
+    )
+
+    proc = subprocess.run(  # noqa: S603
+        [bash_exe, str(INSTALL_PG16_SH)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert proc.returncode == 1
+    assert "unexpected version" in proc.stderr
+    assert "Docker daemon unavailable" in proc.stderr
+    assert "Neither native PGDG postgresql-client-16 nor Docker" in proc.stderr
+    assert not gh_path.exists()
