@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
-# GEOBAL INTELLIGENCE — Hardened PostgreSQL + PostGIS restore with checksum verification.
+# GEOBAL INTELLIGENCE — Hardened PostgreSQL + PostGIS restore with checksum and version verification.
 # Refuses destructive restore unless --confirm-restore is explicitly passed.
 #
+# Owner/ACL policy (--no-owner --no-acl):
+#   Restores omit original role ownership and GRANT ACLs for portable recovery
+#   into isolated staging, DR, and CI databases with distinct roles. Re-apply
+#   least-privilege role bindings and GRANTs via infrastructure automation after restore.
+#
 # Usage:
-#   TARGET_DATABASE_URL="postgresql://..." ./infrastructure/database/restore.sh <dump_file> --confirm-restore
+#   TARGET_DATABASE_URL="postgresql://..." bash infrastructure/database/restore.sh <dump_file> --confirm-restore
 # For encrypted (.enc) backups, supply BACKUP_ENCRYPTION_KEY_FILE or BACKUP_ENCRYPTION_PASSPHRASE.
 set -euo pipefail
 umask 077
+
+if [[ -n "${PG_BIN_DIR:-}" ]]; then
+  export PATH="${PG_BIN_DIR}:${PATH}"
+fi
 
 DUMP_FILE="${1:-}"
 CONFIRM_FLAG="${2:-}"
@@ -35,18 +44,43 @@ if [[ "${CONFIRM_FLAG}" != "--confirm-restore" ]]; then
   exit 2
 fi
 
+if ! command -v pg_restore >/dev/null 2>&1; then
+  echo "[restore] ERROR: Required utility not found in PATH: pg_restore" >&2
+  exit 1
+fi
+
+parse_pg_major() {
+  local raw="$1"
+  if [[ "${raw}" =~ \(PostgreSQL\)[[:space:]]+([0-9]+) ]]; then
+    echo "${BASH_REMATCH[1]}"
+    return 0
+  fi
+  return 1
+}
+
+PG_RESTORE_MAJOR="$(parse_pg_major "$(pg_restore --version)" || echo "")"
+if [[ -z "${PG_RESTORE_MAJOR}" ]]; then
+  echo "[restore] ERROR: Unable to determine pg_restore major version." >&2
+  exit 1
+fi
+
 TMP_DIR="$(mktemp -d)"
 cleanup() {
   rm -rf "${TMP_DIR}"
+  unset PGPASSWORD SAFE_TARGET_URI DB_PASS
 }
 trap cleanup EXIT
 
 RESTORE_INPUT="${DUMP_FILE}"
 if [[ "${DUMP_FILE}" == *.enc ]]; then
+  if ! command -v openssl >/dev/null 2>&1; then
+    echo "[restore] ERROR: Required utility not found in PATH: openssl" >&2
+    exit 1
+  fi
   RESTORE_INPUT="${TMP_DIR}/decrypted.dump"
   if [[ -n "${BACKUP_ENCRYPTION_KEY_FILE:-}" ]]; then
-    if [[ ! -f "${BACKUP_ENCRYPTION_KEY_FILE}" ]]; then
-      echo "[restore] ERROR: BACKUP_ENCRYPTION_KEY_FILE not found." >&2
+    if [[ ! -f "${BACKUP_ENCRYPTION_KEY_FILE}" || ! -s "${BACKUP_ENCRYPTION_KEY_FILE}" ]]; then
+      echo "[restore] ERROR: BACKUP_ENCRYPTION_KEY_FILE does not exist or is empty." >&2
       exit 1
     fi
     echo "[restore] Decrypting archive with externally supplied key file..."
@@ -78,7 +112,20 @@ if [[ "${TARGET_DATABASE_URL}" =~ ^([^:]+://)([^:@/]+):([^@]+)@(.+)$ ]]; then
   SAFE_TARGET_URI="${SCHEME}${DB_USER}@${REST}"
 fi
 
-echo "[restore] Restoring archive into target database..."
+if command -v psql >/dev/null 2>&1; then
+  SERVER_VERSION_NUM="$(PGAPPNAME="geobal-restore-check" psql -Atc "SHOW server_version_num;" "${SAFE_TARGET_URI}" 2>/dev/null || echo "")"
+  if [[ ! "${SERVER_VERSION_NUM}" =~ ^[0-9]{6,}$ ]]; then
+    echo "[restore] ERROR: Failed to query target PostgreSQL server_version_num." >&2
+    exit 1
+  fi
+  SERVER_MAJOR="$((SERVER_VERSION_NUM / 10000))"
+  if [[ "${PG_RESTORE_MAJOR}" != "${SERVER_MAJOR}" ]]; then
+    echo "[restore] ERROR: PostgreSQL major-version mismatch (pg_restore=${PG_RESTORE_MAJOR}, server=${SERVER_MAJOR})." >&2
+    exit 1
+  fi
+fi
+
+echo "[restore] Restoring archive into target database (pg_restore_major=${PG_RESTORE_MAJOR})..."
 PGAPPNAME="geobal-restore" pg_restore \
   --clean \
   --if-exists \

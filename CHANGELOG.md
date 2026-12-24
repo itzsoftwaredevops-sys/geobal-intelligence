@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 21.3 — PostgreSQL 16 Client/Server Compatibility & Backup Hardening (2026-12-24)
+
+#### Fixed
+- Diagnosed CI Run `51562208726` `backup-restore-drill` failure (`ERROR: unrecognized configuration parameter "transaction_timeout"`): `ubuntu-26.04` runner preinstalled a newer PostgreSQL client (`>= 17`), causing the unpinned `if ! command -v pg_dump` check to skip installing PostgreSQL 16 clients against `postgis/postgis:16-3.4` (`PostgreSQL 16.4`).
+- Pinned PostgreSQL 16 client utilities in `.github/workflows/ci.yml` (`backup-restore-drill` job) via official PGDG `postgresql-client-16` (`/usr/lib/postgresql/16/bin` prepended to `GITHUB_PATH`) with a deterministic `postgis/postgis:16-3.4` container-wrapper fallback, plus explicit `check_pg_compat.py --expected-major 16` pre-flight verification.
+
+#### Added
+- Pure-stdlib PostgreSQL client/server major-version compatibility verifier (`services/api/scripts/check_pg_compat.py`) with URI credential redaction and missing-binary/mismatch refusal.
+- Workstream G regression test suite (`services/api/tests/test_pg_backup_compatibility.py`, 7 tests covering version mismatch, missing tools, secret redaction, mandatory encryption live `bash` check, non-suppression, and 6-job CI invariants).
+- 9 Phase 21.3 reports under `docs/phase21_3/` (verdict `B — CONDITIONALLY VERIFIED`).
+
+#### Changed
+- `infrastructure/database/backup.sh`: enforced mandatory encryption (exit `2`, plaintext fallback removed), pre-dump client/server major-version check, `--no-owner --no-acl` policy documentation, and `pg_dump_version`/`server_version` metadata fields.
+- `infrastructure/database/restore.sh`: added pre-restore `pg_restore` major-version check against target server and `PG_BIN_DIR` support while preserving strict checksum-before-decrypt ordering and `--exit-on-error` with zero error suppression.
+- `infrastructure/database/run_backup_restore_drill.sh`: expanded to cover D1–D34 assertions (version prints, `NO_KEY_EXIT == 2`, `.meta.json` PG 16 fields, 6-table FK join, source-DB immutability, plaintext cleanup, key non-leakage).
+
 ### Phase 21.2 — Backup Drill Execution Fix, Live Redis Isolation & CI Closure (2026-12-23)
 
 #### Fixed

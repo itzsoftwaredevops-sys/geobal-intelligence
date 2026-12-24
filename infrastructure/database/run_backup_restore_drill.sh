@@ -1,24 +1,29 @@
 #!/usr/bin/env bash
-# GEOBAL INTELLIGENCE — Disposable PostgreSQL 16 + PostGIS 3.4 Backup & Restore Drill (Phase 21).
+# GEOBAL INTELLIGENCE — Disposable PostgreSQL 16 + PostGIS 3.4 Backup & Restore Drill (Phase 21.3).
 #
-# Refuses non-local/non-disposable hosts. Creates two uniquely named temporary databases
-# (src and dst), exercises backup.sh + encrypted archive verification + negative tamper/confirm
-# checks + restore.sh into dst, verifies full relational & PostGIS parity, records wall-clock
-# restore duration, and drops both disposable databases on EXIT.
+# Refuses non-local/non-disposable hosts. Enforces PostgreSQL 16 client/server major-version
+# compatibility, mandatory encryption, negative confirm/tamper checks, full relational/FK/PostGIS
+# parity, source-DB immutability, temp plaintext cleanup, zero secret logging, wall-clock restore
+# duration measurement, and guaranteed cleanup of disposable databases on EXIT.
 #
 # Usage:
 #   PG_ADMIN_URL="postgresql://geobal_ci:ci_only_password@localhost:5432/postgres" \
-#     ./infrastructure/database/run_backup_restore_drill.sh
+#     bash infrastructure/database/run_backup_restore_drill.sh
 set -euo pipefail
 umask 077
+
+if [[ -n "${PG_BIN_DIR:-}" ]]; then
+  export PATH="${PG_BIN_DIR}:${PATH}"
+fi
 
 : "${PG_ADMIN_URL:?PG_ADMIN_URL must be set}"
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BACKUP_SCRIPT="${REPO_ROOT}/infrastructure/database/backup.sh"
 RESTORE_SCRIPT="${REPO_ROOT}/infrastructure/database/restore.sh"
+COMPAT_SCRIPT="${REPO_ROOT}/services/api/scripts/check_pg_compat.py"
 
-# Strict local-only safety guard
+# Strict local-only safety guard (D5)
 if [[ ! "${PG_ADMIN_URL}" =~ @(localhost|127\.0\.0\.1|postgres)(:[0-9]+)?/ ]]; then
   echo "[drill] REFUSED: PG_ADMIN_URL must target a local disposable host (localhost/127.0.0.1/postgres)." >&2
   exit 2
@@ -27,15 +32,21 @@ fi
 STAMP="$(date -u +%Y%m%d%H%M%S)"
 SRC_DB="geobal_p21_drill_src_${STAMP}"
 DST_DB="geobal_p21_drill_dst_${STAMP}"
+if [[ ! "${SRC_DB}" =~ ^[a-z0-9_]+$ || ! "${DST_DB}" =~ ^[a-z0-9_]+$ ]]; then
+  echo "[drill] ERROR: Invalid disposable database identifier." >&2
+  exit 2
+fi
+
 TMP_DIR="$(mktemp -d)"
 KEY_FILE="${TMP_DIR}/drill.key"
 BACKUP_DIR="${TMP_DIR}/backups"
-mkdir -p "${BACKUP_DIR}"
-head -c 32 /dev/urandom | base64 > "${KEY_FILE}"
+UNENC_DIR="${TMP_DIR}/unencrypted_attempt"
+mkdir -p "${BACKUP_DIR}" "${UNENC_DIR}"
+KEY_MATERIAL="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+printf '%s\n' "${KEY_MATERIAL}" > "${KEY_FILE}"
 chmod 600 "${KEY_FILE}"
 
-# Derive base URI without password for psql admin calls
-ADMIN_URI="${PG_ADMIN_URL}"
+# Derive base URI without password for psql admin calls (never expose password in argv)
 if [[ "${PG_ADMIN_URL}" =~ ^([^:]+://)([^:@/]+):([^@]+)@([^/]+)/(.+)$ ]]; then
   SCHEME="${BASH_REMATCH[1]}"
   DB_USER="${BASH_REMATCH[2]}"
@@ -59,9 +70,32 @@ cleanup() {
   psql "${SAFE_ADMIN_URI}" -v ON_ERROR_STOP=0 -c "DROP DATABASE IF EXISTS \"${SRC_DB}\" WITH (FORCE);" >/dev/null 2>&1 || true
   psql "${SAFE_ADMIN_URI}" -v ON_ERROR_STOP=0 -c "DROP DATABASE IF EXISTS \"${DST_DB}\" WITH (FORCE);" >/dev/null 2>&1 || true
   rm -rf "${TMP_DIR}"
-  unset PGPASSWORD DB_PASS SRC_URL DST_URL
+  unset PGPASSWORD DB_PASS SRC_URL DST_URL KEY_MATERIAL
 }
 trap cleanup EXIT
+
+# Workstream A/B pre-flight client/server version diagnostics & strict PG 16 gate (D1-D4)
+echo "[drill] Verifying PostgreSQL 16 client/server compatibility..."
+echo "[drill] pg_dump path: $(command -v pg_dump || echo MISSING)"
+pg_dump --version
+pg_restore --version
+psql --version
+psql "${SAFE_ADMIN_URI}" -Atc "SELECT version();"
+psql "${SAFE_ADMIN_URI}" -Atc "SHOW server_version;"
+SERVER_VER_NUM="$(psql "${SAFE_ADMIN_URI}" -Atc "SHOW server_version_num;")"
+echo "[drill] server_version_num=${SERVER_VER_NUM}"
+psql "${SAFE_ADMIN_URI}" -Atc "SELECT PostGIS_Full_Version();" 2>/dev/null || echo "[drill] PostGIS not loaded in admin DB (verified in target DB after restore)"
+
+PYTHON_BIN="$(command -v python3 || command -v python || echo "")"
+if [[ -n "${PYTHON_BIN}" && -f "${COMPAT_SCRIPT}" ]]; then
+  "${PYTHON_BIN}" "${COMPAT_SCRIPT}" --expected-major 16 --pg-admin-url "${PG_ADMIN_URL}"
+else
+  SERVER_MAJOR="$((SERVER_VER_NUM / 10000))"
+  if [[ "${SERVER_MAJOR}" != "16" ]]; then
+    echo "[drill] FAIL: Expected PostgreSQL server major 16, got ${SERVER_MAJOR}" >&2
+    exit 1
+  fi
+fi
 
 echo "[drill] Creating disposable databases: ${SRC_DB}, ${DST_DB}"
 psql "${SAFE_ADMIN_URI}" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${SRC_DB}\";"
@@ -86,6 +120,21 @@ INSERT INTO crop_images (id, organization_id, observation_id, object_key, sha256
 VALUES ('66666666-6666-6666-6666-666666666666', '22222222-2222-2222-2222-222222222222', '55555555-5555-5555-5555-555555555555', 'orgs/drill/img.png', 'abc123', 'image/png', 64, 64, 128, 'PENDING', NOW(), true);
 SQL
 
+# Negative test 0: missing encryption key MUST fail safely (Workstream E)
+echo "[drill] Negative test 0: backup without encryption key must refuse (exit 2)..."
+set +e
+DATABASE_URL="${SRC_URL}" BACKUP_ENCRYPTION_KEY_FILE="" BACKUP_ENCRYPTION_PASSPHRASE="" bash "${BACKUP_SCRIPT}" "${UNENC_DIR}" >/dev/null 2>&1
+NO_KEY_EXIT=$?
+set -e
+if [[ "${NO_KEY_EXIT}" -ne 2 ]]; then
+  echo "[drill] FAIL: expected exit 2 without encryption key, got ${NO_KEY_EXIT}" >&2
+  exit 1
+fi
+if [[ -n "$(find "${UNENC_DIR}" -mindepth 1 -print -quit)" ]]; then
+  echo "[drill] FAIL: unencrypted backup attempt created unexpected files" >&2
+  exit 1
+fi
+
 echo "[drill] Executing encrypted backup..."
 DATABASE_URL="${SRC_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" bash "${BACKUP_SCRIPT}" "${BACKUP_DIR}"
 ENC_FILE="$(find "${BACKUP_DIR}" -maxdepth 1 -name '*.dump.enc' | head -n 1)"
@@ -95,6 +144,14 @@ test -s "${ENC_FILE}.meta.json"
 grep -q '"encrypted": true' "${ENC_FILE}.meta.json"
 grep -q '"schema_version": "20261223_0002"' "${ENC_FILE}.meta.json"
 grep -q '"off_host_uploaded": false' "${ENC_FILE}.meta.json"
+grep -q '"pg_dump_version": "16\.' "${ENC_FILE}.meta.json"
+grep -q '"server_version": "16\.' "${ENC_FILE}.meta.json"
+
+# Confirm zero stray plaintext .dump artifacts remain in BACKUP_DIR (D30)
+if [[ -n "$(find "${BACKUP_DIR}" -maxdepth 1 -name '*.dump' -print -quit)" ]]; then
+  echo "[drill] FAIL: plaintext .dump file found in backup directory" >&2
+  exit 1
+fi
 
 echo "[drill] Negative test 1: restore without --confirm-restore must refuse (exit 2)..."
 set +e
@@ -125,13 +182,21 @@ if [[ "${DST_EMPTY_CNT}" != "0" ]]; then
   exit 1
 fi
 
+# Capture source fingerprint before restore to confirm immutability (D33)
+SRC_BEFORE=""
+for tbl in users organizations farms fields observations crop_images; do
+  CNT="$(psql "${SAFE_SRC_URI}" -Atc "SELECT COUNT(*) FROM ${tbl};")"
+  PKS="$(psql "${SAFE_SRC_URI}" -Atc "SELECT COALESCE(string_agg(id::text, ',' ORDER BY id), '') FROM ${tbl};")"
+  SRC_BEFORE="${SRC_BEFORE}${tbl}:${CNT}:${PKS};"
+done
+
 echo "[drill] Restoring encrypted backup into isolated target ${DST_DB}..."
 START_TS="$(date +%s)"
 TARGET_DATABASE_URL="${DST_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" bash "${RESTORE_SCRIPT}" "${ENC_FILE}" --confirm-restore
 END_TS="$(date +%s)"
 RESTORE_SECONDS="$((END_TS - START_TS))"
 
-echo "[drill] Verifying source vs restored parity (row counts + PK sets + spatial SRIDs/WKT)..."
+echo "[drill] Verifying source vs restored parity (row counts + PK sets + FK join + spatial SRIDs/WKT)..."
 for tbl in users organizations farms fields observations crop_images; do
   SRC_CNT="$(psql "${SAFE_SRC_URI}" -Atc "SELECT COUNT(*) FROM ${tbl};")"
   DST_CNT="$(psql "${SAFE_DST_URI}" -Atc "SELECT COUNT(*) FROM ${tbl};")"
@@ -146,6 +211,13 @@ for tbl in users organizations farms fields observations crop_images; do
     exit 1
   fi
 done
+
+# Foreign-key relational join check across all 6 restored tables (D22)
+DST_FK_JOIN="$(psql "${SAFE_DST_URI}" -Atc "SELECT COUNT(*) FROM crop_images ci JOIN observations o ON ci.observation_id = o.id JOIN fields fld ON o.field_id = fld.id JOIN farms f ON fld.farm_id = f.id JOIN organizations org ON f.organization_id = org.id JOIN users u ON f.owner_user_id = u.id;")"
+if [[ "${DST_FK_JOIN}" != "1" ]]; then
+  echo "[drill] FAIL: expected FK join count 1 on restored DB, got ${DST_FK_JOIN}" >&2
+  exit 1
+fi
 
 SRC_WKT="$(psql "${SAFE_SRC_URI}" -Atc "SELECT ST_SRID(centroid) || '|' || ST_AsText(centroid) FROM farms WHERE id='33333333-3333-3333-3333-333333333333';")"
 DST_WKT="$(psql "${SAFE_DST_URI}" -Atc "SELECT ST_SRID(centroid) || '|' || ST_AsText(centroid) FROM farms WHERE id='33333333-3333-3333-3333-333333333333';")"
@@ -173,5 +245,30 @@ if [[ "${DST_GIST}" != "8" ]]; then
   echo "[drill] FAIL: expected 8 GiST indexes on restored DB, got ${DST_GIST}" >&2
   exit 1
 fi
-echo "[drill] PASS: schema_version=${DST_REV} restore_seconds=${RESTORE_SECONDS} gist_indexes=${DST_GIST}"
+
+# Verify source DB remained unchanged after restore & negative tests (D33)
+SRC_AFTER=""
+for tbl in users organizations farms fields observations crop_images; do
+  CNT="$(psql "${SAFE_SRC_URI}" -Atc "SELECT COUNT(*) FROM ${tbl};")"
+  PKS="$(psql "${SAFE_SRC_URI}" -Atc "SELECT COALESCE(string_agg(id::text, ',' ORDER BY id), '') FROM ${tbl};")"
+  SRC_AFTER="${SRC_AFTER}${tbl}:${CNT}:${PKS};"
+done
+if [[ "${SRC_BEFORE}" != "${SRC_AFTER}" ]]; then
+  echo "[drill] FAIL: source database mutated during backup/restore drill" >&2
+  exit 1
+fi
+
+# Verify zero stray plaintext .dump files exist after restore (D30)
+if [[ -n "$(find "${BACKUP_DIR}" -maxdepth 1 -name '*.dump' -print -quit)" ]]; then
+  echo "[drill] FAIL: stray plaintext .dump file remained after restore" >&2
+  exit 1
+fi
+
+# Verify key material was not emitted into metadata manifest (D31)
+if grep -qF "${KEY_MATERIAL}" "${ENC_FILE}.meta.json"; then
+  echo "[drill] FAIL: encryption key leaked into metadata manifest" >&2
+  exit 1
+fi
+
+echo "[drill] PASS: schema_version=${DST_REV} restore_seconds=${RESTORE_SECONDS} fk_join=${DST_FK_JOIN} gist_indexes=${DST_GIST} src_unchanged=true"
 cat "${ENC_FILE}.meta.json"
