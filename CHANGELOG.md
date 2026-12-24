@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 22 Track B4 — Storage Provider & Off-Host Backup Architecture (2026-12-24)
+
+#### Added
+- Pure-Python 7-state off-host backup verification state machine (`services/api/app/services/offhost_backup.py`) with `BackupLifecycleState`, `OffHostBackupCoordinator`, `redact_storage_secrets()`, single/multipart upload with automatic abort cleanup, remote metadata/manifest/SHA-256 verification, isolated restore-verifier callback gating, and retention boundary pruning.
+- Loopback SigV4 S3 compatibility contract suite (24 items) and off-host backup integrity/recovery suite (16 scenarios) in `services/api/tests/test_storage_compatibility_and_offhost_backup.py` (in-process mock only; real cloud providers remain `NOT VERIFIED`).
+- 7 Phase 22 Track B4 reports and `INF-001` owner decision package under `docs/phase22/` (`PHASE_22_B4_*`).
+
+#### Changed
+- Safely extended `services/api/app/adapters/storage.py` (zero new dependencies, 100% backward-compatible): enforced `validate_bucket_name()` for both `path` and `virtual` styles, added `head_object()`, validated optional `x-amz-meta-*` headers, optional `expected_sha256` download digest verification, opt-in `max_retries` transient backoff, and pure-Python SigV4 multipart upload methods (`create_multipart_upload`, `upload_part`, `complete_multipart_upload`, `abort_multipart_upload`).
+- Updated `INF-001` evidence in `docs/phase19/OWNER_DECISION_REGISTER.md`, `docs/phase22/PHASE_22_1_CI_EVIDENCE_RECONCILIATION.md`, and `docs/releases/V1_GO_NO_GO_CHECKLIST.md` (preserving `docker-compose.yml` untouched, all 16 owner decisions `PENDING_OWNER_DECISION`, Pilot `BLOCKED`, `v1.0.0 GA` `NO-GO`).
+
 ### Phase 22 Track B3 — Pillow Security Advisory Disposition & SEC-001 Preparation (2026-12-24)
 
 #### Security & Hardening

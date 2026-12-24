@@ -110,3 +110,13 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 - **Hardening added:** `DecompressionBombWarning` promoted to error in `media.py` & `quality.py`; CropVision `/v1/infer` returns HTTP `413` instead of truncating oversized uploads; 6 targeted regression tests added (`test_pillow_security_controls.py`).
 - **Disposition pack:** See [PHASE_22_B3_CLOSURE_REPORT.md](../phase22/PHASE_22_B3_CLOSURE_REPORT.md) and [PILLOW_ADVISORY_MONITORING_RUNBOOK.md](../phase22/PILLOW_ADVISORY_MONITORING_RUNBOOK.md).
 - **Governance Verdict (UNCHANGED):** `SEC-001` remains **`PENDING_OWNER_DECISION`** (unsigned); all 16 owner decisions remain `PENDING_OWNER_DECISION`; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.
+
+---
+
+## 9. Phase 22 Track B4 — Storage Provider & Off-Host Backup Architecture (2026-12-24)
+
+- **Live upstream re-verification (`2026-12-24`):** Docker Hub `minio/minio:latest` and `minio/mc:latest` both returned `HTTP 404`; GitHub `minio/minio` is archived (`2026-04-24`). `rustfs/rustfs` latest stable is `1.1.0` (`Apache-2.0`, `2026-12-18`); `deuxfleurs-org/garage` is `AGPL-3.0` (lacks Object Lock/full versioning). `docker-compose.yml` was intentionally **not modified** pending `INF-001`.
+- **Engineering hardening (zero new deps, zero external calls):** Extended `S3ObjectStorageAdapter` (`head_object`, bucket validation in both styles, metadata, SHA-256 verification, opt-in retry, pure-Python SigV4 multipart upload); added 7-state `OffHostBackupCoordinator` (`offhost_backup.py`) and loopback SigV4 contract/recovery tests (`test_storage_compatibility_and_offhost_backup.py`).
+- **Explicit limitation:** All S3 contract tests ran against an **in-process loopback mock** (`127.0.0.1:0`). Real provider integration (R2/S3/B2/RustFS/Garage) and live off-host backup/restore remain **`NOT VERIFIED`** pending `INF-001`.
+- **Decision pack:** See [PHASE_22_B4_INF001_OWNER_DECISION_PACKAGE.md](../phase22/PHASE_22_B4_INF001_OWNER_DECISION_PACKAGE.md) and [PHASE_22_B4_CLOSURE_REPORT.md](../phase22/PHASE_22_B4_CLOSURE_REPORT.md).
+- **Governance Verdict (UNCHANGED):** `INF-001` and `DR-001`–`DR-005` remain **`PENDING_OWNER_DECISION`** (`0` approved, `16` pending); **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.
