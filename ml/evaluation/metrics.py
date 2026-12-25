@@ -24,6 +24,8 @@ class EvaluationReport:
     confusion_matrix: list[list[int]]
     ece_calibration: float | None
     brier_score: float | None
+    weighted_f1: float = 0.0
+    balanced_accuracy: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,11 @@ def compute_classification_metrics(
     n_samples = len(y_true)
     accuracy = round(correct / n_samples, 4)
     macro_f1 = round(f1_sum / n_classes, 4)
+    weighted_f1 = round(sum(m.f1 * m.support for m in per_class.values()) / n_samples, 4)
+    active_recalls = [m.recall for m in per_class.values() if m.support > 0]
+    balanced_accuracy = (
+        round(sum(active_recalls) / len(active_recalls), 4) if active_recalls else 0.0
+    )
 
     ece: float | None = None
     brier: float | None = None
@@ -98,6 +105,8 @@ def compute_classification_metrics(
         confusion_matrix=matrix,
         ece_calibration=ece,
         brier_score=brier,
+        weighted_f1=weighted_f1,
+        balanced_accuracy=balanced_accuracy,
     )
 
 

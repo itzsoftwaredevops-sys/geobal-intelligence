@@ -255,7 +255,7 @@
   2. Single-crop narrow AI track first (e.g., Maize only, proposed classes pending NARS confirmation).
   3. Three-crop track (Maize, Rice, Sorghum proposed classes simultaneously — higher labeling/training cost).
 - **Recommended option:** Option 1 for the initial controlled pilot, paired with scoped Option 2/3 proposal approval for dataset acquisition (`AI-002`). All disease classes remain **proposals pending NARS/agronomist confirmation**.
-- **Technical evidence:** [AI_PILOT_READINESS_PLAN.md](../phase18/AI_PILOT_READINESS_PLAN.md), [AI_DATASET_AND_VALIDATION_AUTHORIZATION.md](./AI_DATASET_AND_VALIDATION_AUTHORIZATION.md).
+- **Technical evidence:** [AI_PILOT_READINESS_PLAN.md](../phase18/AI_PILOT_READINESS_PLAN.md), [AI_DATASET_AND_VALIDATION_AUTHORIZATION.md](./AI_DATASET_AND_VALIDATION_AUTHORIZATION.md), [INITIAL_CROP_AND_DISEASE_SCOPE.md](../phase22/INITIAL_CROP_AND_DISEASE_SCOPE.md), [AI_AND_PILOT_OWNER_DECISION_PACKAGES.md](../phase22/AI_AND_PILOT_OWNER_DECISION_PACKAGES.md).
 - **Financial implications:** Option 1 avoids premature GPU/labeling spend until real field image quality is measured.
 - **Security implications:** Prevents misrepresenting unvalidated ML output as agricultural advice, avoiding crop-loss liability and trust harm.
 - **Operational implications:** Keeps UI disclaimers explicit (`NOT_TRAINED` / human agronomist review required).
@@ -279,7 +279,7 @@
   2. Use only verified permissive/commercial-compatible public datasets (e.g., explicit CC-BY-4.0 / CC0 verification required per dataset; poor Nigeria field-domain match risk).
   3. Defer dataset acquisition until after human-in-the-loop operational pilot concludes.
 - **Recommended option:** Option 3 for immediate pilot launch preparation, transitioning to Option 1 after `LEG-001`, `LEG-002`, and `AI-004` are finalized.
-- **Technical evidence:** [DATASET_GOVERNANCE_POLICY.md](../phase17_2/DATASET_GOVERNANCE_POLICY.md), [AI_DATASET_AND_VALIDATION_AUTHORIZATION.md](./AI_DATASET_AND_VALIDATION_AUTHORIZATION.md).
+- **Technical evidence:** [DATASET_GOVERNANCE_POLICY.md](../phase17_2/DATASET_GOVERNANCE_POLICY.md), [AI_DATASET_AND_VALIDATION_AUTHORIZATION.md](./AI_DATASET_AND_VALIDATION_AUTHORIZATION.md), [DATASET_PROVENANCE_AND_LICENSING_ASSESSMENT.md](../phase22/DATASET_PROVENANCE_AND_LICENSING_ASSESSMENT.md), [AI_AND_PILOT_OWNER_DECISION_PACKAGES.md](../phase22/AI_AND_PILOT_OWNER_DECISION_PACKAGES.md).
 - **Financial implications:** Dependent on sample count, field logistics, and annotation stipends (*no quotation available; requires owner budget cap*).
 - **Security implications:** Datasets containing GPS/farmer imagery must inherit NDPA 2023 / GDPR access and anonymization controls.
 - **Operational implications:** Enforces zero unverified downloads (no PlantVillage/third-party scraping without written license clearance).
@@ -327,7 +327,7 @@
   2. Pursue formal institutional review partnership with relevant NARS (e.g., IITA, NCRI, IAR, NAERLS — no outreach yet).
   3. Combined phased approach: independent agronomist for pilot + formal NARS partnership for GA/model validation.
 - **Recommended option:** Option 3 (fast, accountable review for pilot advisory safety; institutional rigor for GA model promotion).
-- **Technical evidence:** [AGRONOMIC_EXPERT_VALIDATION_PROTOCOL.md](../phase17_2/AGRONOMIC_EXPERT_VALIDATION_PROTOCOL.md), [AI_DATASET_AND_VALIDATION_AUTHORIZATION.md](./AI_DATASET_AND_VALIDATION_AUTHORIZATION.md).
+- **Technical evidence:** [AGRONOMIC_EXPERT_VALIDATION_PROTOCOL.md](../phase17_2/AGRONOMIC_EXPERT_VALIDATION_PROTOCOL.md), [AI_DATASET_AND_VALIDATION_AUTHORIZATION.md](./AI_DATASET_AND_VALIDATION_AUTHORIZATION.md), [AGRICULTURAL_VALIDATION_FRAMEWORK.md](../phase22/AGRICULTURAL_VALIDATION_FRAMEWORK.md), [INDEPENDENT_MODEL_EVALUATION_PROTOCOL.md](../phase22/INDEPENDENT_MODEL_EVALUATION_PROTOCOL.md), [AI_AND_PILOT_OWNER_DECISION_PACKAGES.md](../phase22/AI_AND_PILOT_OWNER_DECISION_PACKAGES.md).
 - **Financial implications:** Consulting honoraria or institutional collaboration costs (*requires live proposals/quotations — no outreach performed*).
 - **Security implications:** Mitigates incorrect treatment recommendations, chemical misuse, and agronomic harm.
 - **Operational implications:** Required before Gate 12 can move off `BLOCKED`.
@@ -396,7 +396,7 @@
   1. Single-state, single-cooperative controlled pilot (lowest operational risk; focused logistics).
   2. Multi-state pilot across 2–3 agro-ecological zones (broader validation; higher coordination cost).
 - **Recommended option:** Option 1 (one accessible state/LGA aligned with one chosen anchor crop ecosystem and one vetted cooperative partner under signed MoU).
-- **Technical evidence:** [NIGERIA_CONTROLLED_PILOT_PLAN.md](../phase18/NIGERIA_CONTROLLED_PILOT_PLAN.md), [NIGERIA_PILOT_AUTHORIZATION_CHECKLIST.md](./NIGERIA_PILOT_AUTHORIZATION_CHECKLIST.md).
+- **Technical evidence:** [NIGERIA_CONTROLLED_PILOT_PLAN.md](../phase18/NIGERIA_CONTROLLED_PILOT_PLAN.md), [NIGERIA_PILOT_AUTHORIZATION_CHECKLIST.md](./NIGERIA_PILOT_AUTHORIZATION_CHECKLIST.md), [NIGERIAN_PILOT_GEOGRAPHY_ASSESSMENT.md](../phase22/NIGERIAN_PILOT_GEOGRAPHY_ASSESSMENT.md), [AI_AND_PILOT_OWNER_DECISION_PACKAGES.md](../phase22/AI_AND_PILOT_OWNER_DECISION_PACKAGES.md).
 - **Financial implications:** Field logistics, training stipends, and connectivity support (*requires scoping after state selection*).
 - **Security implications:** Partner cooperative admins receive strictly org-scoped RBAC roles (verified org isolation).
 - **Operational implications:** Blocks Gate 15 (Cooperative MoU) and drives `LEG-002` language selection.
@@ -419,7 +419,7 @@
   1. **Tight controlled cohort:** e.g., ≤ 50 farmers, ≤ 5 extension officers, ≤ 2 agronomists, ≤ 100 fields, capped daily uploads/storage, human-in-the-loop SLA.
   2. Medium cohort: 100–250 farmers (higher review queue and storage cost).
 - **Recommended option:** Option 1 (expand only after post-pilot review gates pass).
-- **Technical evidence:** [NIGERIA_CONTROLLED_PILOT_PLAN.md](../phase18/NIGERIA_CONTROLLED_PILOT_PLAN.md), [PILOT_AUTHORIZATION_MATRIX.md](./PILOT_AUTHORIZATION_MATRIX.md).
+- **Technical evidence:** [NIGERIA_CONTROLLED_PILOT_PLAN.md](../phase18/NIGERIA_CONTROLLED_PILOT_PLAN.md), [PILOT_AUTHORIZATION_MATRIX.md](./PILOT_AUTHORIZATION_MATRIX.md), [FARMER_SAFEGUARDS_AND_PILOT_DESIGN.md](../phase22/FARMER_SAFEGUARDS_AND_PILOT_DESIGN.md), [PILOT_MEASUREMENT_FRAMEWORK.md](../phase22/PILOT_MEASUREMENT_FRAMEWORK.md), [PHASE_22_B8_CLOSURE_REPORT.md](../phase22/PHASE_22_B8_CLOSURE_REPORT.md).
 - **Financial implications:** Directly bounds pilot cloud storage, weather API calls, and agronomist review hours.
 - **Security implications:** Limits blast radius; supports mandatory rollback/pause if error rates, queue lag, or security alerts breach thresholds.
 - **Operational implications:** Configures rate-limit quotas, org caps, and staging load-test target sizing (Gate 8).

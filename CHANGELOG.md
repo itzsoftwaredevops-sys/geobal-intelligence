@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 22 Track B8 — Agricultural Expert Validation & Controlled Pilot Design (2026-12-25)
+
+#### Added & Hardened
+- Added backward-compatible `weighted_f1` and `balanced_accuracy` fields to `EvaluationReport` in `ml/evaluation/metrics.py` (`compute_classification_metrics`).
+- Added optional `content_sha256` field to `SampleRecord` and cross-split exact duplicate-hash leakage rejection to `SplitManifest.assert_zero_leakage()` in `ml/datasets/splitting.py`.
+- Added 2 synthetic regression tests in `services/api/tests/test_ml_pipeline.py` verifying minority-class imbalance detection and cross-group SHA-256 leakage rejection.
+- Created 9 Phase 22 Track B8 deliverables under `docs/phase22/` (`AGRICULTURAL_VALIDATION_FRAMEWORK.md`, `INITIAL_CROP_AND_DISEASE_SCOPE.md`, `DATASET_PROVENANCE_AND_LICENSING_ASSESSMENT.md`, `INDEPENDENT_MODEL_EVALUATION_PROTOCOL.md`, `NIGERIAN_PILOT_GEOGRAPHY_ASSESSMENT.md`, `FARMER_SAFEGUARDS_AND_PILOT_DESIGN.md`, `PILOT_MEASUREMENT_FRAMEWORK.md`, `AI_AND_PILOT_OWNER_DECISION_PACKAGES.md`, `PHASE_22_B8_CLOSURE_REPORT.md`) and updated governance records (keeping all 16 owner decisions `PENDING_OWNER_DECISION`, `PILOT = BLOCKED`, `CONTROLLED PILOT AUTHORIZATION = DENIED`, `v1.0.0 GA = NO-GO`).
+
 ### Phase 22 Track B7 — Privacy Deletion, Data Export, Erasure Reconciliation & Legal Validation (2026-12-25)
 
 #### Fixed & Added

@@ -23,6 +23,7 @@ class SampleRecord:
     label: str
     group_id: str
     is_simulated: bool = False
+    content_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,7 @@ class SplitManifest:
     manifest_hash_sha256: str
 
     def assert_zero_leakage(self) -> None:
-        """Raise ValueError if any group_id appears in more than one split."""
+        """Raise ValueError if any group_id or content_sha256 appears in more than one split."""
         train_groups = {r.group_id for r in self.train}
         val_groups = {r.group_id for r in self.val}
         test_groups = {r.group_id for r in self.independent_test}
@@ -47,6 +48,32 @@ class SplitManifest:
         )
         if overlap:
             raise ValueError(f"Data leakage detected across splits for groups: {sorted(overlap)}")
+
+        train_hashes = {
+            r.content_sha256.lower().strip()
+            for r in self.train
+            if r.content_sha256 and r.content_sha256.strip()
+        }
+        val_hashes = {
+            r.content_sha256.lower().strip()
+            for r in self.val
+            if r.content_sha256 and r.content_sha256.strip()
+        }
+        test_hashes = {
+            r.content_sha256.lower().strip()
+            for r in self.independent_test
+            if r.content_sha256 and r.content_sha256.strip()
+        }
+        hash_overlap = (
+            (train_hashes & val_hashes)
+            | (train_hashes & test_hashes)
+            | (val_hashes & test_hashes)
+        )
+        if hash_overlap:
+            raise ValueError(
+                "Duplicate content hash leakage detected across splits: "
+                f"{sorted(h[:12] for h in hash_overlap)}"
+            )
 
 
 def build_grouped_splits(

@@ -158,3 +158,12 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 - **Deliverables added:** `PRIVACY_DATA_INVENTORY.md` (17 categories / 42 ORM tables), `PRIVACY_EXPORT_ASSESSMENT.md`, `PRIVACY_DELETION_ASSESSMENT.md`, `ERASURE_RECONCILIATION_ASSESSMENT.md`, `ADR_002_POST_RESTORE_ERASURE_REPLAY.md` (design only), `PRIVACY_LEGAL_REVIEW_PACKAGE.md` (20 topics), `CONSENT_AND_DPA_ASSESSMENT.md`, `PRIVACY_THREAT_MODEL.md`, `PHASE_22_B7_CLOSURE_REPORT.md`, and `services/api/tests/test_privacy_security_and_erasure.py`.
 - **Honest boundaries:** No legal compliance claim; no individual consent table implemented yet; live S3 deletion/version purge, live Redis, and post-restore erasure replay remain **`NOT VERIFIED` / `NOT IMPLEMENTED`** (verdict **`B — CONDITIONALLY VERIFIED`**).
 - **Governance Verdict (UNCHANGED):** All 16 Phase 19 owner decisions (`LEG-001`, `LEG-002`, `DR-003`, `DR-005`, `INF-001`, `SEC-001`, etc.) remain **`PENDING_OWNER_DECISION`**; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.
+
+---
+
+## 14. Phase 22 Track B8 — Agricultural Expert Validation & Controlled Pilot Design (2026-12-25)
+
+- **Additive harness hardening:** Added `weighted_f1` & `balanced_accuracy` to `EvaluationReport` (`ml/evaluation/metrics.py`); added cross-split exact `content_sha256` duplicate-leakage check to `SampleRecord` / `SplitManifest.assert_zero_leakage()` (`ml/datasets/splitting.py`); added 2 synthetic regression tests in `services/api/tests/test_ml_pipeline.py`.
+- **Deliverables added:** `AGRICULTURAL_VALIDATION_FRAMEWORK.md`, `INITIAL_CROP_AND_DISEASE_SCOPE.md`, `DATASET_PROVENANCE_AND_LICENSING_ASSESSMENT.md`, `INDEPENDENT_MODEL_EVALUATION_PROTOCOL.md`, `NIGERIAN_PILOT_GEOGRAPHY_ASSESSMENT.md`, `FARMER_SAFEGUARDS_AND_PILOT_DESIGN.md`, `PILOT_MEASUREMENT_FRAMEWORK.md`, `AI_AND_PILOT_OWNER_DECISION_PACKAGES.md`, and `PHASE_22_B8_CLOSURE_REPORT.md`.
+- **Honest boundaries:** Zero datasets downloaded (`0 B`), zero models trained (`NOT_TRAINED`), zero experts engaged, zero farmers recruited, zero real farmer data collected, zero partnerships/endorsements claimed, and zero pilot thresholds approved (verdict **`B — CONDITIONALLY VERIFIED`**).
+- **Governance Verdict (UNCHANGED):** All 16 Phase 19 owner decisions (`AI-001`–`AI-004`, `PILOT-001`–`PILOT-003`, `LEG-001`, `LEG-002`, `SEC-001`, `INF-001`, `DR-001`–`DR-005`) remain **`PENDING_OWNER_DECISION`**; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.

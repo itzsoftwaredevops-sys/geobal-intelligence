@@ -231,3 +231,53 @@ def test_training_preflight_blocks_unverified_license() -> None:
 
     with pytest.raises(TrainingDependencyError):
         train_and_export_onnx(license_verified=True, split_manifest=manifest, config=cfg)
+
+
+def test_b8_imbalanced_weighted_f1_and_balanced_accuracy() -> None:
+    """Synthetic fixture verifying weighted_f1 and balanced_accuracy expose minority failure."""
+    labels = ["healthy", "common_blight", "rare_streak"]
+    # 10 total: healthy 8/8 correct, common_blight 1/1 correct, rare_streak 0/1 (missed!)
+    y_true = ["healthy"] * 8 + ["common_blight", "rare_streak"]
+    y_pred = ["healthy"] * 8 + ["common_blight", "healthy"]
+
+    report = compute_classification_metrics(y_true, y_pred, labels)
+    # Accuracy looks high (0.90) while balanced accuracy drops to (1.0 + 1.0 + 0.0) / 3 = 0.6667.
+    assert report.accuracy == 0.9
+    assert report.per_class["rare_streak"].recall == 0.0
+    assert report.per_class["healthy"].f1 == round(2 * (8 / 9) * 1.0 / ((8 / 9) + 1.0), 4)
+    assert report.weighted_f1 == round(
+        (report.per_class["healthy"].f1 * 8 + 1.0 * 1 + 0.0 * 1) / 10, 4
+    )
+    assert report.balanced_accuracy == 0.6667
+    assert report.macro_f1 < report.weighted_f1
+
+
+def test_b8_cross_group_exact_duplicate_sha256_leakage_rejected() -> None:
+    """Synthetic fixture ensuring duplicate image hashes cannot leak across grouped splits."""
+    distinct = [
+        SampleRecord(
+            sample_id=f"d-{g}",
+            label="healthy" if g % 2 == 0 else "blight",
+            group_id=f"farm-{g}",
+            content_sha256=f"{g:064x}",
+        )
+        for g in range(6)
+    ]
+    manifest = build_grouped_splits(distinct, "FARM_GROUPED", seed=11)
+    manifest.assert_zero_leakage()
+
+    # Reuse an identical SHA-256 across two distinct group_ids that land in separate splits.
+    dup_hash = "a" * 64
+    train_id = manifest.train[0].group_id
+    test_id = manifest.independent_test[0].group_id
+    leaking = [
+        SampleRecord(
+            sample_id=r.sample_id,
+            label=r.label,
+            group_id=r.group_id,
+            content_sha256=dup_hash if r.group_id in {train_id, test_id} else r.content_sha256,
+        )
+        for r in distinct
+    ]
+    with pytest.raises(ValueError, match="Duplicate content hash leakage"):
+        build_grouped_splits(leaking, "FARM_GROUPED", seed=11)
