@@ -167,6 +167,7 @@ cat > "${META_FILE}" <<EOF
   "pg_dump_version": "${PG_DUMP_VERSION}",
   "server_version": "${SERVER_VERSION}",
   "encrypted": ${ENCRYPTED},
+  "encryption_algorithm": "aes-256-cbc-pbkdf2-sha256",
   "sha256": "${DIGEST}",
   "size_bytes": ${SIZE_BYTES},
   "off_host_uploaded": false,

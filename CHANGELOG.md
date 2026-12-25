@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 22 Track B6 — Disaster Recovery, Backup/Restore Assurance & Operational Readiness (2026-12-25)
+
+#### Fixed & Added
+- Fixed `infrastructure/database/backup.sh` `.meta.json` manifest contract mismatch with `OffHostBackupCoordinator` by adding `"encryption_algorithm": "aes-256-cbc-pbkdf2-sha256"` (preserving existing cipher, key handling, `"off_host_uploaded": false`, and `"restore_verified": false`).
+- Added deterministic DR readiness & tabletop test suite `services/api/tests/test_dr_readiness_and_tabletop.py` covering manifest parity, `DR-EX-02`–`DR-EX-08` & `DR-EX-11`, synthetic SQLite parity drill, and `least_privilege_roles.sql` PostGIS exclusion invariants.
+- Created 8 Phase 22 Track B6 deliverables under `docs/phase22/` (`DR_ASSESSMENT.md`, `RECOVERY_DEPENDENCY_GRAPH.md`, `RECOVERY_RUNBOOKS.md`, `DR_TABLETOP_SCENARIOS.md`, `DR_RPO_RTO_OWNER_DECISIONS.md`, `BACKUP_RETENTION_ASSESSMENT.md`, `DATABASE_RECOVERY_ROLE_ASSESSMENT.md`, `PHASE_22_B6_CLOSURE_REPORT.md`) and updated governance records (keeping all 16 owner decisions `PENDING_OWNER_DECISION`, Pilot `BLOCKED`, `v1.0.0 GA` `NO-GO`).
+
 ### Phase 22 Track B5 — Redis Durability, Queue Observability & Worker Reliability (2026-12-25)
 
 #### Added & Hardened

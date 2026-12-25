@@ -140,3 +140,12 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 - **Honest boundaries:** No local Redis 7 binary/container exists on this Windows host; live Redis 7 execution, `INFO persistence`, and controlled restart persistence remain **`NOT VERIFIED`** locally (verdict **`B — CONDITIONALLY VERIFIED`**). Compose remains `--save "" --appendonly no` (untouched).
 - **Reports:** [PHASE_22_B5_CLOSURE_REPORT.md](../phase22/PHASE_22_B5_CLOSURE_REPORT.md), [PHASE_22_B5_REDIS_DURABILITY_ASSESSMENT.md](../phase22/PHASE_22_B5_REDIS_DURABILITY_ASSESSMENT.md).
 - **Governance Verdict (UNCHANGED):** `DR-001`–`DR-005` (including `DR-004`), `INF-001`, `SEC-001`, and all 16 owner decisions remain **`PENDING_OWNER_DECISION`**; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.
+
+---
+
+## 12. Phase 22 Track B6 — Disaster Recovery & Backup/Restore Assurance (2026-12-25)
+
+- **Contract defect fixed:** Added `"encryption_algorithm": "aes-256-cbc-pbkdf2-sha256"` to `infrastructure/database/backup.sh` `.meta.json` so manifests satisfy `OffHostBackupCoordinator` (preserving exact existing cipher, keys, `"off_host_uploaded": false`, and `"restore_verified": false`).
+- **Deliverables added:** `DR_ASSESSMENT.md`, `RECOVERY_DEPENDENCY_GRAPH.md`, `RECOVERY_RUNBOOKS.md` (`A`–`N`), `DR_TABLETOP_SCENARIOS.md` (`DR-EX-01`–`DR-EX-12`), `DR_RPO_RTO_OWNER_DECISIONS.md` (role placeholders, no invented RPO/RTO), `BACKUP_RETENTION_ASSESSMENT.md`, `DATABASE_RECOVERY_ROLE_ASSESSMENT.md`, `PHASE_22_B6_CLOSURE_REPORT.md`, and `services/api/tests/test_dr_readiness_and_tabletop.py`.
+- **Honest boundaries:** Local PG 16 restore drill (host has unrelated `postgresql-x64-19`), live `least_privilege_roles.sql`, live cloud off-host upload/restore, and live Redis 7 persistence remain **`NOT VERIFIED`** locally (verdict **`B — CONDITIONALLY VERIFIED`**).
+- **Governance Verdict (UNCHANGED):** All 16 Phase 19 owner decisions (`DR-001`–`DR-005`, `INF-001`, `SEC-001`, etc.) remain **`PENDING_OWNER_DECISION`**; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.

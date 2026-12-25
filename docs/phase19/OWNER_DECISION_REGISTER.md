@@ -135,7 +135,7 @@
   2. Tighter pilot profile: **RPO ≤ 1 hour**, **RTO ≤ 1 hour** (managed PG + WAL/PITR; higher cost).
   3. Best-effort manual snapshots (not recommended; unverified recovery risk).
 - **Recommended option:** Option 1 (**RPO ≤ 24 h / RTO ≤ 4 h**) for a human-in-the-loop controlled pilot.
-- **Technical evidence:** [DISASTER_RECOVERY_DECISION_PACKAGE.md](../phase18/DISASTER_RECOVERY_DECISION_PACKAGE.md), [backup.sh](../../infrastructure/database/backup.sh), [restore.sh](../../infrastructure/database/restore.sh), [DISASTER_RECOVERY_AUTHORIZATION.md](./DISASTER_RECOVERY_AUTHORIZATION.md).
+- **Technical evidence:** [DISASTER_RECOVERY_DECISION_PACKAGE.md](../phase18/DISASTER_RECOVERY_DECISION_PACKAGE.md), [backup.sh](../../infrastructure/database/backup.sh), [restore.sh](../../infrastructure/database/restore.sh), [DISASTER_RECOVERY_AUTHORIZATION.md](./DISASTER_RECOVERY_AUTHORIZATION.md), [DR_RPO_RTO_OWNER_DECISIONS.md](../phase22/DR_RPO_RTO_OWNER_DECISIONS.md), [PHASE_22_B6_CLOSURE_REPORT.md](../phase22/PHASE_22_B6_CLOSURE_REPORT.md).
 - **Financial implications:** Low incremental storage cost under Option 1; higher managed database tier required for Option 2 (*live provider quotation required*).
 - **Security implications:** Backups must be encrypted at rest and access-restricted to authorized recovery operators.
 - **Operational implications:** Sets the exact pass/fail timing threshold for the mandatory staging PostgreSQL/PostGIS restore drill (Gate 5).
@@ -159,7 +159,7 @@
   2. Strict enterprise profile: **RPO ≤ 5 minutes**, **RTO ≤ 30 minutes** (active-passive cross-region replica; significantly higher cost).
   3. Pilot-equivalent profile (**RPO ≤ 24 h / RTO ≤ 4 h** — not recommended for GA).
 - **Recommended option:** Option 1 (**RPO ≤ 15 min / RTO ≤ 1 h**).
-- **Technical evidence:** [DISASTER_RECOVERY_DECISION_PACKAGE.md](../phase18/DISASTER_RECOVERY_DECISION_PACKAGE.md) and [DISASTER_RECOVERY_PLAN.md](../phase17_2/DISASTER_RECOVERY_PLAN.md).
+- **Technical evidence:** [DISASTER_RECOVERY_DECISION_PACKAGE.md](../phase18/DISASTER_RECOVERY_DECISION_PACKAGE.md), [DISASTER_RECOVERY_PLAN.md](../phase17_2/DISASTER_RECOVERY_PLAN.md), and [DR_RPO_RTO_OWNER_DECISIONS.md](../phase22/DR_RPO_RTO_OWNER_DECISIONS.md).
 - **Financial implications:** Requires managed database tier with automated PITR and multi-AZ option (*live provider quotation required*).
 - **Security implications:** Cross-account/immutable backup vault recommended to mitigate ransomware or accidental deletion.
 - **Operational implications:** Dictates production database selection and quarterly failover drill cadence.
@@ -183,7 +183,7 @@
   2. Short retention: 14 days daily (pilot) / 30 days daily (production).
   3. Extended regulatory retention (e.g., 3–7 years anonymized aggregates — requires legal review).
 - **Recommended option:** Option 1 (**30 d pilot; 90 d daily + 12 m monthly production**), harmonized with legal review (`LEG-001`).
-- **Technical evidence:** [DISASTER_RECOVERY_DECISION_PACKAGE.md](../phase18/DISASTER_RECOVERY_DECISION_PACKAGE.md); [users.py](../../services/api/app/api/users.py) `DELETE /me` anonymization semantics.
+- **Technical evidence:** [DISASTER_RECOVERY_DECISION_PACKAGE.md](../phase18/DISASTER_RECOVERY_DECISION_PACKAGE.md); [users.py](../../services/api/app/api/users.py) `DELETE /me` anonymization semantics; [BACKUP_RETENTION_ASSESSMENT.md](../phase22/BACKUP_RETENTION_ASSESSMENT.md).
 - **Financial implications:** Longer retention increases cold/archive storage fees linearly with database and photo volume (*estimate pending `INF-001` live quote*).
 - **Security implications:** Old backups hold historical PII until expiration; must be encrypted and disclosed in privacy notices (`LEG-002`).
 - **Operational implications:** Lifecycle expiration rules must be configured in object storage and DB backup tooling.
@@ -231,7 +231,7 @@
   2. Contract external managed DevOps/SRE support for pilot operations.
   3. Single named owner (acceptable only for small internal dry-runs; single-point-of-failure risk for external farmer pilot).
 - **Recommended option:** Option 1 (at least two named individuals covering Primary/Secondary + Incident Commander authority before external farmer onboarding).
-- **Technical evidence:** [BACKUP_RESTORE_RUNBOOK.md](../phase17_2/BACKUP_RESTORE_RUNBOOK.md), [PILOT_AUTHORIZATION_MATRIX.md](./PILOT_AUTHORIZATION_MATRIX.md) Gate 16.
+- **Technical evidence:** [BACKUP_RESTORE_RUNBOOK.md](../phase17_2/BACKUP_RESTORE_RUNBOOK.md), [PILOT_AUTHORIZATION_MATRIX.md](./PILOT_AUTHORIZATION_MATRIX.md) Gate 16, [RECOVERY_RUNBOOKS.md](../phase22/RECOVERY_RUNBOOKS.md), [DR_RPO_RTO_OWNER_DECISIONS.md](../phase22/DR_RPO_RTO_OWNER_DECISIONS.md).
 - **Financial implications:** \$0 for internal assignments; contractor fee if Option 2 (*requires live quotation*).
 - **Security implications:** Recovery owners require scoped break-glass access to encrypted backups and audit logs; offboarding procedures must revoke access immediately.
 - **Operational implications:** Required before Gate 16 can move off `BLOCKED`.
