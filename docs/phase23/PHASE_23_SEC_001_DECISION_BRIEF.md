@@ -35,3 +35,14 @@
 - **Authorization boundaries:** **Does NOT** patch dependencies, suppress `pip-audit`/Trivy, authorize deployment, or accept risk on the owner's behalf.
 - **Expiry or reassessment conditions:** Auto-expires **90 days** after signature (or immediately on official release/exploit).
 - **Explicit owner response template:** Use [PHASE_23_OWNER_RESPONSE_TEMPLATE.md](./PHASE_23_OWNER_RESPONSE_TEMPLATE.md) (`Decision ID: SEC-001`).
+
+---
+
+## Phase 23.1 Owner Decision Addendum (`2026-12-25`)
+
+- **Selected Option:** **`Option A`** — Security-first operational hold.
+- **Supersession Notice:** **The historical recommendation above favoring Option B (time-limited conditional risk acceptance) is HISTORICAL and SUPERSEDED by the owner's explicit Option A decision.** Formal vulnerability risk acceptance is **`NOT_AUTHORIZED`** (`UNSIGNED`).
+- **Separated Statuses:** `OWNER_DECISION_OUTCOME: APPROVE_WITH_CONDITIONS` | `PLANNING_AUTHORIZATION: AUTHORIZED_WITH_CONDITIONS` | `IMPLEMENTATION_AUTHORIZATION: NOT_AUTHORIZED` | `OPERATIONAL_VERIFICATION: NOT_VERIFIED` | `OPERATIONAL_BLOCKER: OPEN` | `DECISION_RECORD_STATUS: RECORDED`.
+- **Owner Role / Date / Budget:** `Project Owner` | `2026-12-25` | `$0 — no spend authorized`.
+- **Explicit Instruction:** *"No other owner decision, GitHub push or deployment is authorized. Record this decision subject to governance validation."*
+- **Key Boundary:** Preserve compensating controls & unwaived `pip-audit`/Trivy visibility; no dependency edits, unverified patches, external exposure of affected image processing, or remediation claims. Full record: [PHASE_23_OWNER_DECISION_SESSION_RECORD.md](./PHASE_23_OWNER_DECISION_SESSION_RECORD.md).

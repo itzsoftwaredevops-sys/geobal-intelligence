@@ -50,3 +50,13 @@
 - **Authorization boundaries:** **Does NOT** assign real names, claim 24/7 coverage, create secrets, or edit `least_privilege_roles.sql` / `backup.sh`.
 - **Expiry or reassessment conditions:** Reassess quarterly and on any staff departure.
 - **Explicit owner response template:** Use [PHASE_23_OWNER_RESPONSE_TEMPLATE.md](./PHASE_23_OWNER_RESPONSE_TEMPLATE.md) (`Decision ID: DR-005`).
+
+---
+
+## Phase 23.1 Owner Decision Addendum (`2026-12-25`)
+
+- **Selected Option:** **`Option A`** — Dual-person recovery governance *(separate recovery execution & independent verification responsibilities; exact match with brief)*.
+- **Separated Statuses:** `OWNER_DECISION_OUTCOME: APPROVE_WITH_CONDITIONS` | `PLANNING_AUTHORIZATION: AUTHORIZED_WITH_CONDITIONS` | `IMPLEMENTATION_AUTHORIZATION: NOT_AUTHORIZED` | `OPERATIONAL_VERIFICATION: NOT_VERIFIED` | `OPERATIONAL_BLOCKER: OPEN` | `DECISION_RECORD_STATUS: RECORDED`.
+- **Owner Role / Date / Budget:** `Project Owner` | `2026-12-25` | `$0 — no spend authorized`.
+- **Explicit Instruction:** *"No other owner decision, GitHub push or deployment is authorized. Record this decision subject to governance validation."*
+- **Key Boundary:** Planning only; zero confirmed personnel assignments, zero 24/7 coverage, zero outreach/hiring/contracting/credential changes/live recovery authorized. Full record: [PHASE_23_OWNER_DECISION_SESSION_RECORD.md](./PHASE_23_OWNER_DECISION_SESSION_RECORD.md).

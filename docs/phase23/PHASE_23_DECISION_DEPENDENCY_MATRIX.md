@@ -98,3 +98,12 @@ flowchart TD
 - Approved: **`0`** | Conditionally approved: **`0`** | Rejected: **`0`** | Deferred: **`0`** | Pending: **`16`**
 - Review-ready (`READY_FOR_OWNER_REVIEW`): **`8`** | Blocked (`EXTERNAL_REVIEW`: `2`, `EVIDENCE`: `2`, `DEPENDENCY`: `4`): **`8`**
 - Note: Even after approval, a blocker remains open until required engineering, evidence, validation, and conditions precedent are closed.
+
+---
+
+## Phase 23.1 Post-Deliberation Addendum (`2026-12-25`)
+
+- `REVIEW_READY_SESSION_COMPLETED`: **`8 / 8`** (`LEG-001=B`, `INF-001=A`, `SEC-001=A`, `AI-004=C`, `DR-001=B`, `DR-004=F`, `DR-005=A`, `AI-001=C` — all `APPROVE_WITH_CONDITIONS`, planning only, `\$0`).
+- `PENDING_OWNER_DECISIONS`: **`8 / 16`** (`DR-003`, `LEG-002`, `DR-002`, `PILOT-001`, `AI-002`, `AI-003`, `PILOT-002`, `PILOT-003`).
+- `UNCONDITIONAL_APPROVALS`: **`0`** | `OPERATIONAL_BLOCKERS_REMOVED_BY_THIS_SESSION`: **`0`**.
+- **Zero circular dependencies** preserved. See [PHASE_23_1_REMAINING_DECISION_REGISTER.md](./PHASE_23_1_REMAINING_DECISION_REGISTER.md).

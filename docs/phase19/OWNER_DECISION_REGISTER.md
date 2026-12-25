@@ -5,14 +5,16 @@
 **Latest Verified CI Run:** [51302817337](https://github.com/itzsoftwaredevops-sys/geobal-intelligence/actions/runs/51302817337) (`SUCCESS` — 3/3 jobs)
 **Register Date:** 2026-12-23
 **Decisions Recorded:** 16
-**Decisions Approved:** 0
-**Decisions Pending Owner Decision:** 16
+**Decisions Approved (Conditional Planning Only):** 8 (`LEG-001`, `INF-001`, `SEC-001`, `AI-004`, `DR-001`, `DR-004`, `DR-005`, `AI-001`)
+**Decisions Approved (Unconditional):** 0
+**Decisions Pending Owner Decision:** 8 (`DR-003`, `LEG-002`, `DR-002`, `PILOT-001`, `AI-002`, `AI-003`, `PILOT-002`, `PILOT-003`)
+**Operational Blockers Open:** 16 / 16 (`0` removed by Phase 23 / 23.1)
 
 > **Governance Rule:** No decision in this register may be marked `APPROVED` based on an engineering recommendation, prior discussion, or assumption. Every approval requires an explicit written directive from the project owner.
 >
-> **Phase 22 Track B9 Navigation (`2026-12-25`):** See the reconciled [Executive Owner Decision Dashboard](../phase22/PHASE_22_B9_OWNER_DECISION_DASHBOARD.md) (`8` `READY_FOR_OWNER_REVIEW`, `2` `BLOCKED_BY_EXTERNAL_REVIEW`, `2` `BLOCKED_BY_EVIDENCE`, `4` `BLOCKED_BY_DEPENDENCY` — **NOT approvals**), [Decision Dependency Graph](../phase22/PHASE_22_B9_DECISION_DEPENDENCY_GRAPH.md), and [Phase 22 Track B9 Closure Report](../phase22/PHASE_22_B9_CLOSURE_REPORT.md). All **16** decisions below remain **`PENDING_OWNER_DECISION`**.
+> **Phase 22 Track B9 Navigation (`2026-12-25`):** See the reconciled [Executive Owner Decision Dashboard](../phase22/PHASE_22_B9_OWNER_DECISION_DASHBOARD.md) (`8` `READY_FOR_OWNER_REVIEW`, `2` `BLOCKED_BY_EXTERNAL_REVIEW`, `2` `BLOCKED_BY_EVIDENCE`, `4` `BLOCKED_BY_DEPENDENCY` — **NOT approvals**), [Decision Dependency Graph](../phase22/PHASE_22_B9_DECISION_DEPENDENCY_GRAPH.md), and [Phase 22 Track B9 Closure Report](../phase22/PHASE_22_B9_CLOSURE_REPORT.md).
 >
-> **Phase 23 Owner Decision Session (`2026-12-25` — Preparation Stage):** See [Owner Decision Session Guide](../phase23/PHASE_23_OWNER_DECISION_SESSION_GUIDE.md), [Pilot Blocker Reconciliation](../phase23/PHASE_23_PILOT_BLOCKER_RECONCILIATION.md), and [Phase 23 Preparation Report](../phase23/PHASE_23_PREPARATION_REPORT.md). Stopped at **`LEG-001`** awaiting explicit owner response; **`0` approved**, **`17/17` permissions `NOT_AUTHORIZED`**.
+> **Phase 23.1 Closure Navigation (`2026-12-25`):** All 8 review-ready owner decisions were recorded as **`APPROVE_WITH_CONDITIONS` (planning only, `USD 0.00`, `IMPLEMENTATION_AUTHORIZATION: NOT_AUTHORIZED`, `OPERATIONAL_BLOCKER: OPEN`)**. See [Owner Decision Session Record](../phase23/PHASE_23_OWNER_DECISION_SESSION_RECORD.md), [Readiness Reassessment](../phase23/PHASE_23_READINESS_REASSESSMENT.md), [Phase 24 Authorization Request](../phase23/PHASE_23_1_PHASE_24_AUTHORIZATION_REQUEST.md), and [Phase 23 Closure Report](../phase23/PHASE_23_CLOSURE_REPORT.md). Remaining **8** decisions stay **`PENDING_OWNER_DECISION`**.
 
 ---
 
@@ -35,18 +37,18 @@
 
 | ID | Category | Decision Title | Approval Status | Blocks Pilot? | Blocks v1.0.0 GA? |
 | --- | --- | --- | --- | --- | --- |
-| `SEC-001` | Security | Pillow temporary risk acceptance (`GHSA-rr9w-vmjp-9cg9`) | `PENDING_OWNER_DECISION` | Yes | Yes |
-| `INF-001` | Infrastructure | Production & pilot object storage provider | `PENDING_OWNER_DECISION` | Yes | Yes |
-| `DR-001` | Disaster Recovery | Controlled pilot RPO/RTO targets | `PENDING_OWNER_DECISION` | Yes | Yes |
+| `SEC-001` | Security | Pillow operational hold (`GHSA-rr9w-vmjp-9cg9`) | `APPROVE_WITH_CONDITIONS` *(Option A planning only — blocker OPEN)* | Yes | Yes |
+| `INF-001` | Infrastructure | Production & pilot object storage provider | `APPROVE_WITH_CONDITIONS` *(Option A planning only — blocker OPEN)* | Yes | Yes |
+| `DR-001` | Disaster Recovery | Controlled pilot RPO/RTO targets (`<=24h` / `<=4h` design) | `APPROVE_WITH_CONDITIONS` *(Option B planning only — blocker OPEN)* | Yes | Yes |
 | `DR-002` | Disaster Recovery | Production RPO/RTO targets | `PENDING_OWNER_DECISION` | No (GA only) | Yes |
 | `DR-003` | Disaster Recovery | Backup retention policy | `PENDING_OWNER_DECISION` | Yes | Yes |
-| `DR-004` | Disaster Recovery | Redis durability & job reconciliation strategy | `PENDING_OWNER_DECISION` | Yes | Yes |
-| `DR-005` | Disaster Recovery | Named recovery ownership & on-call roles | `PENDING_OWNER_DECISION` | Yes | Yes |
-| `AI-001` | AI & Agronomy | Initial crop & disease class scope | `PENDING_OWNER_DECISION` | Yes | Yes |
+| `DR-004` | Disaster Recovery | Redis durability & job reconciliation strategy | `APPROVE_WITH_CONDITIONS` *(Option F planning only — blocker OPEN)* | Yes | Yes |
+| `DR-005` | Disaster Recovery | Dual-person recovery ownership & accountability | `APPROVE_WITH_CONDITIONS` *(Option A planning only — blocker OPEN)* | Yes | Yes |
+| `AI-001` | AI & Agronomy | Initial crop & disease class scope | `APPROVE_WITH_CONDITIONS` *(Option C planning only — blocker OPEN)* | Yes | Yes |
 | `AI-002` | AI & Agronomy | Dataset licensing & acquisition budget | `PENDING_OWNER_DECISION` | AI track only | Yes |
 | `AI-003` | AI & Agronomy | GPU training & experiment budget | `PENDING_OWNER_DECISION` | AI track only | Yes |
-| `AI-004` | AI & Agronomy | Agronomic validation / NARS engagement | `PENDING_OWNER_DECISION` | Yes | Yes |
-| `LEG-001` | Legal & Privacy | NDPA 2023 & GDPR legal/privacy review | `PENDING_OWNER_DECISION` | Yes | Yes |
+| `AI-004` | AI & Agronomy | Agronomic validation / NARS engagement | `APPROVE_WITH_CONDITIONS` *(Option C planning only — blocker OPEN)* | Yes | Yes |
+| `LEG-001` | Legal & Privacy | NDPA 2023 & GDPR legal/privacy review | `APPROVE_WITH_CONDITIONS` *(Option B planning only — blocker OPEN)* | Yes | Yes |
 | `LEG-002` | Legal & Privacy | Consent forms & data-processing agreements (DPAs) | `PENDING_OWNER_DECISION` | Yes | Yes |
 | `PILOT-001` | Pilot Operations | Pilot geography & partner cooperative selection | `PENDING_OWNER_DECISION` | Yes | Yes |
 | `PILOT-002` | Pilot Operations | Pilot participant limits & rollback triggers | `PENDING_OWNER_DECISION` | Yes | Yes |
@@ -79,12 +81,16 @@
 - **Operational implications:** Requires monthly advisory checks and immediate CI action if a patched release ships or a new exploit emerges.
 - **Risks of delaying the decision:** Pilot deployment remains hard-blocked (`PILOT_AUTHORIZATION_MATRIX.md` Gate 1).
 - **Required owner approval:** Signed written acceptance of the Risk Acceptance Record below (or directive selecting Option 2 or Option 3).
-- **Approval status:** `PENDING_OWNER_DECISION`
-- **Decision date:** `PENDING — NOT YET DECIDED`
-- **Decision owner:** `PROJECT OWNER (APPROVAL REQUIRED)`
-- **Follow-up implementation tasks:** Monitor PyPI/OSV for Pillow `>13.0.0`; upon patch release, bump lockfiles, remove narrow `pip-audit` exception, regenerate CycloneDX SBOMs, and re-run CI.
+- **Approval status:** `APPROVE_WITH_CONDITIONS` *(Phase 23.1 Option A — Security-first operational hold; formal vulnerability risk acceptance NOT_AUTHORIZED)*
+- **Selected option / strategy:** `Option A` — Security-first operational hold *(supersedes prior Option B/1 risk-acceptance recommendation)*
+- **OWNER_DECISION_OUTCOME:** `APPROVE_WITH_CONDITIONS` | **PLANNING_AUTHORIZATION:** `AUTHORIZED_WITH_CONDITIONS` | **IMPLEMENTATION_AUTHORIZATION:** `NOT_AUTHORIZED` | **OPERATIONAL_VERIFICATION:** `NOT_VERIFIED` | **OPERATIONAL_BLOCKER:** `OPEN` | **DECISION_RECORD_STATUS:** `RECORDED`
+- **Budget ceiling:** `$0 — no spend authorized` | **Source provenance:** Explicit owner deliberation response (`2026-12-25`, Project Owner)
+- **Conditions & review requirement:** Preserve compensating controls & unwaived `pip-audit`/Trivy visibility; no dependency changes, unverified patches, or external exposure. Reassess upon verified patched release, advisory status change, new exploit evidence, image-processing dependency changes, or before external exposure/pilot.
+- **Decision date:** `2026-12-25`
+- **Decision owner:** `Project Owner`
+- **Follow-up implementation tasks:** Monitor PyPI/OSV for Pillow `>13.0.0`; upon patch release, bump lockfiles, remove narrow `pip-audit` exception, regenerate CycloneDX SBOMs, and re-run CI *(requires separate implementation auth)*.
 
-#### Explicit Risk Acceptance Record — `SEC-001` (UNSIGNED)
+#### Explicit Risk Acceptance Record — `SEC-001` (UNSIGNED — SUPERSEDED BY OPTION A OPERATIONAL HOLD)
 
 | Field | Detail |
 | --- | --- |
@@ -121,9 +127,13 @@
 - **Operational implications:** Replacing Compose MinIO requires removing `HTTP 404` references (`docker-compose.yml` intentionally preserved unchanged pending `INF-001`); live provider smoke tests and live off-host backup restore drill remain required post-approval.
 - **Risks of delaying the decision:** Object storage integration tests and pilot deployment remain blocked (Gates 2 & 3).
 - **Required owner approval:** Written selection of provider, target region/residency, and permission to provision a pilot bucket.
-- **Approval status:** `PENDING_OWNER_DECISION`
-- **Decision date:** `PENDING — NOT YET DECIDED`
-- **Decision owner:** `PROJECT OWNER (APPROVAL REQUIRED)`
+- **Approval status:** `APPROVE_WITH_CONDITIONS` *(Phase 23.1 Option A — Cloudflare R2-first hybrid planning only; no activation authorized)*
+- **Selected option / strategy:** `Option A` — Cloudflare R2-first hybrid architecture *(local dev/CI allowed; RustFS remains future candidate)*
+- **OWNER_DECISION_OUTCOME:** `APPROVE_WITH_CONDITIONS` | **PLANNING_AUTHORIZATION:** `AUTHORIZED_WITH_CONDITIONS` | **IMPLEMENTATION_AUTHORIZATION:** `NOT_AUTHORIZED` | **OPERATIONAL_VERIFICATION:** `NOT_VERIFIED` | **OPERATIONAL_BLOCKER:** `OPEN` | **DECISION_RECORD_STATUS:** `RECORDED`
+- **Budget ceiling:** `$0 — no spend authorized` | **Source provenance:** Explicit owner deliberation response (`2026-12-25`, Project Owner)
+- **Conditions & review requirement:** Zero-spend local planning only; no accounts, buckets, credentials, real uploads, paid services, Compose changes, or deployment. Before activation verify pricing, legal/residency, S3 compatibility, security controls, and off-host recovery.
+- **Decision date:** `2026-12-25`
+- **Decision owner:** `Project Owner`
 - **Follow-up implementation tasks:** Update `storage.py` (if virtual-hosted-style or multipart needed), replace `minio` in `docker-compose.yml` only after approval, run S3 integration smoke tests (presigned PUT/GET/DELETE, health probe, IAM scoping).
 
 ---
@@ -145,9 +155,13 @@
 - **Operational implications:** Sets the exact pass/fail timing threshold for the mandatory staging PostgreSQL/PostGIS restore drill (Gate 5).
 - **Risks of delaying the decision:** Gate 4 (`BLOCKED`) and Gate 5 (`NOT VERIFIED`) cannot close.
 - **Required owner approval:** Written approval of numeric pilot RPO and RTO targets.
-- **Approval status:** `PENDING_OWNER_DECISION`
-- **Decision date:** `PENDING — NOT YET DECIDED`
-- **Decision owner:** `PROJECT OWNER (APPROVAL REQUIRED)`
+- **Approval status:** `APPROVE_WITH_CONDITIONS` *(Phase 23.1 Option B — pilot design targets `RPO <= 24h`, `RTO <= 4h` only; NOT achieved performance)*
+- **Selected option / strategy:** `Option B` — Balanced controlled-pilot recovery objectives (`RPO <= 24 hours`, `RTO <= 4 hours` design targets)
+- **OWNER_DECISION_OUTCOME:** `APPROVE_WITH_CONDITIONS` | **PLANNING_AUTHORIZATION:** `AUTHORIZED_WITH_CONDITIONS` | **IMPLEMENTATION_AUTHORIZATION:** `NOT_AUTHORIZED` | **OPERATIONAL_VERIFICATION:** `NOT_VERIFIED` | **OPERATIONAL_BLOCKER:** `OPEN` | **DECISION_RECORD_STATUS:** `RECORDED`
+- **Budget ceiling:** `$0 — no spend authorized` | **Source provenance:** Explicit owner deliberation response (`2026-12-25`, Project Owner)
+- **Conditions & review requirement:** Design targets only; no provisioning, DB/Redis edits, external uploads, destructive drills, or Windows PG 19 changes. Before pilot verify off-host restore, integrity, Redis durability, retention, ownership, erasure replay, and end-to-end recovery performance.
+- **Decision date:** `2026-12-25`
+- **Decision owner:** `Project Owner`
 - **Follow-up implementation tasks:** Add backup encryption + off-host upload wrapper, execute timed live PostgreSQL/PostGIS restore drill against a disposable database, record measured RTO.
 
 ---
@@ -217,9 +231,13 @@
 - **Operational implications:** Enables repeatable crash-recovery testing (Gates 6 & 7).
 - **Risks of delaying the decision:** Gates 6 (`BLOCKED`) and 7 (`NOT VERIFIED`) remain open.
 - **Required owner approval:** Written selection of Option 1, Option 2, or Option 3.
-- **Approval status:** `PENDING_OWNER_DECISION`
-- **Decision date:** `PENDING — NOT YET DECIDED`
-- **Decision owner:** `PROJECT OWNER (APPROVAL REQUIRED)`
+- **Approval status:** `APPROVE_WITH_CONDITIONS` *(Phase 23.1 Option F — phased hybrid durability planning only)*
+- **Selected option / strategy:** `Option F` *(owner-added alternative)* — Phased hybrid durability strategy (ephemeral dev/CI; AOF or managed persistence + PG critical-job reconciliation planned for pilot)
+- **OWNER_DECISION_OUTCOME:** `APPROVE_WITH_CONDITIONS` | **PLANNING_AUTHORIZATION:** `AUTHORIZED_WITH_CONDITIONS` | **IMPLEMENTATION_AUTHORIZATION:** `NOT_AUTHORIZED` | **OPERATIONAL_VERIFICATION:** `NOT_VERIFIED` | **OPERATIONAL_BLOCKER:** `OPEN` | **DECISION_RECORD_STATUS:** `RECORDED`
+- **Budget ceiling:** `$0 — no spend authorized` | **Source provenance:** Explicit owner deliberation response (`2026-12-25`, Project Owner)
+- **Conditions & review requirement:** Zero-spend local planning; no Redis/Compose/app/DB schema edits, provisioning, paid services, or live restart drills. Before pilot verify persistence, storage, auth, TLS, eviction, restart recovery, queue integrity, idempotency, reconciliation, and `DR-001` alignment.
+- **Decision date:** `2026-12-25`
+- **Decision owner:** `Project Owner`
 - **Follow-up implementation tasks:** Update staging/prod Redis persistence & `noeviction` config after approval; run live Redis 7 CI verification including newly added B5 queue-age checks; execute live AOF restart persistence drill.
 
 ---
@@ -241,9 +259,13 @@
 - **Operational implications:** Required before Gate 16 can move off `BLOCKED`.
 - **Risks of delaying the decision:** Unassigned incidents risk exceeding RTO and leaking sensitive recovery credentials informally.
 - **Required owner approval:** Written designation of named individuals, roles, escalation SLAs, and backup-access boundaries.
-- **Approval status:** `PENDING_OWNER_DECISION`
-- **Decision date:** `PENDING — NOT YET DECIDED`
-- **Decision owner:** `PROJECT OWNER (APPROVAL REQUIRED)`
+- **Approval status:** `APPROVE_WITH_CONDITIONS` *(Phase 23.1 Option A — dual-person governance planning only; zero confirmed personnel)*
+- **Selected option / strategy:** `Option A` — Dual-person recovery governance (separate execution & independent verification)
+- **OWNER_DECISION_OUTCOME:** `APPROVE_WITH_CONDITIONS` | **PLANNING_AUTHORIZATION:** `AUTHORIZED_WITH_CONDITIONS` | **IMPLEMENTATION_AUTHORIZATION:** `NOT_AUTHORIZED` | **OPERATIONAL_VERIFICATION:** `NOT_VERIFIED` | **OPERATIONAL_BLOCKER:** `OPEN` | **DECISION_RECORD_STATUS:** `RECORDED`
+- **Budget ceiling:** `$0 — no spend authorized` | **Source provenance:** Explicit owner deliberation response (`2026-12-25`, Project Owner)
+- **Conditions & review requirement:** Zero-spend planning; no unconfirmed personnel assignments, hiring, outreach, live recovery, prod access, or credential edits. Before pilot verify named qualified personnel, SoD, availability, contacts, escalation, access controls, auth procedures, privacy/security roles, and exercises.
+- **Decision date:** `2026-12-25`
+- **Decision owner:** `Project Owner`
 - **Follow-up implementation tasks:** Record approved escalation contacts in private operational vault (never in Git); execute tabletop recovery walkthrough.
 
 ---
@@ -265,9 +287,13 @@
 - **Operational implications:** Keeps UI disclaimers explicit (`NOT_TRAINED` / human agronomist review required).
 - **Risks of delaying the decision:** Blocks dataset curation charter (`AI-002`) and NARS review scope (`AI-004`).
 - **Required owner approval:** Written approval of initial pilot mode (human-in-the-loop) and proposed crop/class shortlist for expert confirmation.
-- **Approval status:** `PENDING_OWNER_DECISION`
-- **Decision date:** `PENDING — NOT YET DECIDED`
-- **Decision owner:** `PROJECT OWNER (APPROVAL REQUIRED)`
+- **Approval status:** `APPROVE_WITH_CONDITIONS` *(Phase 23.1 Option C — human-in-the-loop first, maize-first AI research planning only)*
+- **Selected option / strategy:** `Option C` — Human-in-the-loop first, followed by maize-first AI research and evidence-driven crop expansion (`maize, rice, sorghum` research portfolio; `0` prod diagnostic classes)
+- **OWNER_DECISION_OUTCOME:** `APPROVE_WITH_CONDITIONS` | **PLANNING_AUTHORIZATION:** `AUTHORIZED_WITH_CONDITIONS` | **IMPLEMENTATION_AUTHORIZATION:** `NOT_AUTHORIZED` | **OPERATIONAL_VERIFICATION:** `NOT_VERIFIED` | **OPERATIONAL_BLOCKER:** `OPEN` | **DECISION_RECORD_STATUS:** `RECORDED`
+- **Budget ceiling:** `$0 — no spend authorized` | **Source provenance:** Explicit owner deliberation response (`2026-12-25`, Project Owner)
+- **Conditions & review requirement:** Zero-spend planning; no dataset downloads, annotation, training, GPU provisioning, code edits, expert outreach, real farmer data, prod diagnosis, or accuracy claims. Before acquisition/training/pilot verify taxonomy, provenance, licensing, experts, budgets, legal/privacy, evaluation, abstention, safety, and field generalization.
+- **Decision date:** `2026-12-25`
+- **Decision owner:** `Project Owner`
 - **Follow-up implementation tasks:** Submit approved candidate class list to engaged agronomists (`AI-004`) before collecting or licensing training data.
 
 ---
@@ -337,9 +363,13 @@
 - **Operational implications:** Required before Gate 12 can move off `BLOCKED`.
 - **Risks of delaying the decision:** All agronomic rule sets and advisory outputs remain unvalidated (`BLOCKED`).
 - **Required owner approval:** Written authorization to initiate expert/NARS outreach and approve engagement budget.
-- **Approval status:** `PENDING_OWNER_DECISION`
-- **Decision date:** `PENDING — NOT YET DECIDED`
-- **Decision owner:** `PROJECT OWNER (APPROVAL REQUIRED)`
+- **Approval status:** `APPROVE_WITH_CONDITIONS` *(Phase 23.1 Option C — phased academic & independent expert planning only)*
+- **Selected option / strategy:** `Option C` — Phased academic and independent expert validation planning
+- **OWNER_DECISION_OUTCOME:** `APPROVE_WITH_CONDITIONS` | **PLANNING_AUTHORIZATION:** `AUTHORIZED_WITH_CONDITIONS` | **IMPLEMENTATION_AUTHORIZATION:** `NOT_AUTHORIZED` | **OPERATIONAL_VERIFICATION:** `NOT_VERIFIED` | **OPERATIONAL_BLOCKER:** `OPEN` | **DECISION_RECORD_STATUS:** `RECORDED`
+- **Budget ceiling:** `$0 — no spend authorized` | **Source provenance:** Explicit owner deliberation response (`2026-12-25`, Project Owner)
+- **Conditions & review requirement:** Zero-spend internal planning; no outreach, commitments, appointments, fees, dataset acquisition, training, farmer recruitment, field validation, or endorsement claims. Verify qualifications, independence, scope, legal terms, and budget before engagement.
+- **Decision date:** `2026-12-25`
+- **Decision owner:** `Project Owner`
 - **Follow-up implementation tasks:** Prepare NDA/review packet and class validation sheets after approval.
 
 ---
@@ -360,9 +390,13 @@
 - **Operational implications:** Blocks Gate 13 and real farmer PII processing.
 - **Risks of delaying the decision:** Regulatory exposure, fines, and inability to launch pilot legally.
 - **Required owner approval:** Written authorization and budget to engage privacy counsel.
-- **Approval status:** `PENDING_OWNER_DECISION`
-- **Decision date:** `PENDING — NOT YET DECIDED`
-- **Decision owner:** `PROJECT OWNER (APPROVAL REQUIRED)`
+- **Approval status:** `APPROVE_WITH_CONDITIONS` *(Phase 23.1 Option B — qualified legal review planning only; zero engagement authorized)*
+- **Selected option / strategy:** `Option B` — Qualified legal review planning
+- **OWNER_DECISION_OUTCOME:** `APPROVE_WITH_CONDITIONS` | **PLANNING_AUTHORIZATION:** `AUTHORIZED_WITH_CONDITIONS` | **IMPLEMENTATION_AUTHORIZATION:** `NOT_AUTHORIZED` | **OPERATIONAL_VERIFICATION:** `NOT_VERIFIED` | **OPERATIONAL_BLOCKER:** `OPEN` | **DECISION_RECORD_STATUS:** `RECORDED`
+- **Budget ceiling:** `$0 — no spend authorized` | **Source provenance:** Explicit owner deliberation response (`2026-12-25`, Project Owner)
+- **Conditions & review requirement:** Zero-spend local planning; no external engagement, legal fees, real participant data, deployment, or legal compliance claims. Required before any external legal engagement or controlled pilot authorization.
+- **Decision date:** `2026-12-25`
+- **Decision owner:** `Project Owner`
 - **Follow-up implementation tasks:** Remediate `DELETE /me` media/export gaps; incorporate counsel findings into system retention and residency config.
 
 ---

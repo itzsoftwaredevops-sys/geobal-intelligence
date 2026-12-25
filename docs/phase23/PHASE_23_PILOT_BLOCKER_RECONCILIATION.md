@@ -34,3 +34,10 @@ Phase 22 Track B9 stated: *"All 12 pilot-blocking decisions + `PILOT-003` remain
 ## 4. Subtle Register Tension Flagged (`UNRESOLVED` Policy Note)
 
 In [PILOT_AUTHORIZATION_MATRIX.md](../phase19/PILOT_AUTHORIZATION_MATRIX.md), **Hard Gate 11** (`Approved dataset and external API licensing`) references **`AI-002 / Legal`**. Even if ML dataset acquisition (`AI-002`) is deferred for a human-in-the-loop pilot, **Open-Meteo and Copernicus commercial/attribution terms** still require legal clearance before live external weather/satellite API calls are enabled for pilot farmers. **Resolution recommended during `LEG-001` review:** track external weather/satellite API licensing cleanly under `LEG-001` (or split Gate 11 into Gate 11a API terms vs Gate 11b ML dataset terms) without altering `OWNER_DECISION_REGISTER.md` prematurely.
+
+---
+
+## Phase 23.1 Post-Deliberation Addendum (`2026-12-25`)
+
+- All 8 review-ready decisions recorded as `APPROVE_WITH_CONDITIONS` (**planning only**; `$0 — no spend authorized`).
+- **Operational blockers removed by this session:** **`0`**. All `12` direct upstream pilot blockers + `PILOT-003` + `AI-002` + `AI-003` + `DR-002` remain **`OPEN`** (`16/16`). See [PHASE_23_1_BLOCKER_STATUS_RECONCILIATION.md](./PHASE_23_1_BLOCKER_STATUS_RECONCILIATION.md).

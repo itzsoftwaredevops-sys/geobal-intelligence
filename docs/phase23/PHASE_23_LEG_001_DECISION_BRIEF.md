@@ -35,3 +35,13 @@
 - **Authorization boundaries:** **Does NOT authorize** contacting or retaining counsel, issuing legal opinions, spending money, claiming NDPA compliance, creating `consent_records` migrations, or onboarding farmers.
 - **Expiry or reassessment conditions:** Reassess when owner approves counsel budget or if target jurisdictions expand beyond Nigeria.
 - **Explicit owner response template:** See [PHASE_23_OWNER_RESPONSE_TEMPLATE.md](./PHASE_23_OWNER_RESPONSE_TEMPLATE.md) (`Decision ID: LEG-001`, `Selected option: A / B / C`, `Outcome: APPROVE | APPROVE_WITH_CONDITIONS | REJECT | DEFER | REQUEST_MORE_EVIDENCE`).
+
+---
+
+## Phase 23.1 Owner Decision Addendum (`2026-12-25`)
+
+- **Selected Option:** **`Option B`** — Qualified legal review planning *(exact match with brief)*.
+- **Separated Statuses:** `OWNER_DECISION_OUTCOME: APPROVE_WITH_CONDITIONS` | `PLANNING_AUTHORIZATION: AUTHORIZED_WITH_CONDITIONS` | `IMPLEMENTATION_AUTHORIZATION: NOT_AUTHORIZED` | `OPERATIONAL_VERIFICATION: NOT_VERIFIED` | `OPERATIONAL_BLOCKER: OPEN` | `DECISION_RECORD_STATUS: RECORDED`.
+- **Owner Role / Date / Budget:** `Project Owner` | `2026-12-25` | `$0 — no spend authorized`.
+- **Explicit Instruction:** *"No other owner decision, GitHub push or deployment is authorized. Record this decision subject to governance validation."*
+- **Key Boundary:** Internal planning approved only; external legal engagement, fees, compliance claims, and real participant data processing remain **`NOT_AUTHORIZED`**. Full record: [PHASE_23_OWNER_DECISION_SESSION_RECORD.md](./PHASE_23_OWNER_DECISION_SESSION_RECORD.md).

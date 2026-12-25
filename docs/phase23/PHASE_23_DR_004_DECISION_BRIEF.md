@@ -46,3 +46,14 @@
 - **Authorization boundaries:** **Does NOT** change `docker-compose.yml`, enable persistence, provision managed Redis, or run live restart drills.
 - **Expiry or reassessment conditions:** Reassess if background job volume justifies full **Option E** PG outbox migration.
 - **Explicit owner response template:** Use [PHASE_23_OWNER_RESPONSE_TEMPLATE.md](./PHASE_23_OWNER_RESPONSE_TEMPLATE.md) (`Decision ID: DR-004`).
+
+---
+
+## Phase 23.1 Owner Decision Addendum (`2026-12-25`)
+
+- **Selected Option:** **`Option F`** *(additional owner-selected alternative — historical Options A–E preserved unchanged)* — **Phased hybrid durability strategy**.
+- **Option F Definition:** Retain ephemeral Redis for disposable development and CI workloads; plan AOF or verified managed persistence for the controlled pilot, paired with PostgreSQL-backed reconciliation of critical jobs.
+- **Separated Statuses:** `OWNER_DECISION_OUTCOME: APPROVE_WITH_CONDITIONS` | `PLANNING_AUTHORIZATION: AUTHORIZED_WITH_CONDITIONS` | `IMPLEMENTATION_AUTHORIZATION: NOT_AUTHORIZED` | `OPERATIONAL_VERIFICATION: NOT_VERIFIED` | `OPERATIONAL_BLOCKER: OPEN` | `DECISION_RECORD_STATUS: RECORDED`.
+- **Owner Role / Date / Budget:** `Project Owner` | `2026-12-25` | `$0 — no spend authorized`.
+- **Explicit Instruction:** *"No other owner decision, GitHub push or deployment is authorized. Record this decision subject to governance validation."*
+- **Key Boundary:** Planning only; no Redis/Compose/app/DB schema edits, provisioning, or live restart drills authorized. Full record: [PHASE_23_OWNER_DECISION_SESSION_RECORD.md](./PHASE_23_OWNER_DECISION_SESSION_RECORD.md).

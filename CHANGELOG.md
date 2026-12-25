@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 23.1 — Owner Decision Consolidation & Final Phase 23 Closure (2026-12-25)
+
+#### Added (Governance Consolidation Only — Zero Code Changes, No Version Bump)
+- Recorded 8 explicit conditional planning owner decisions (`2026-12-25`, `Project Owner`, `$0 — no spend authorized`, `APPROVE_WITH_CONDITIONS`): `LEG-001=B`, `INF-001=A`, `SEC-001=A` (operational hold — no risk acceptance), `AI-004=C`, `DR-001=B` (`RPO <= 24h`, `RTO <= 4h` design targets), `DR-004=F` (phased hybrid durability), `DR-005=A` (dual-person governance), `AI-001=C` (human-in-the-loop first → maize-first research).
+- Preserved 8 remaining pending decisions (`DR-003`, `LEG-002`, `DR-002`, `PILOT-001`, `AI-002`, `AI-003`, `PILOT-002`, `PILOT-003`) and all `16/16` operational blockers **`OPEN`**.
+- Created `PHASE_23_OWNER_DECISION_SESSION_RECORD.md`, `PHASE_23_READINESS_REASSESSMENT.md`, `PHASE_23_CLOSURE_REPORT.md`, `PHASE_23_1_PHASE_24_AUTHORIZATION_REQUEST.md`, and supporting reconciliation reports under `docs/phase23/`; appended traceable addenda to all 8 Phase 23 briefs; updated `OWNER_DECISION_REGISTER.md`, `V1_GO_NO_GO_CHECKLIST.md`, and `PHASE_22_1_CI_EVIDENCE_RECONCILIATION.md`.
+- `CONTROLLED_PILOT = BLOCKED`, `CONTROLLED_PILOT_AUTHORIZATION = DENIED`, `V1_0_0_GA = NO_GO`, `PHASE_24_IMPLEMENTATION = NOT_AUTHORIZED`.
+
 ### Phase 23 — Owner Decision Session Preparation (2026-12-25)
 
 #### Added (Governance Documentation Only — Zero Code Changes)

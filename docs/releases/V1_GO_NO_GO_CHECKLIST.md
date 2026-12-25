@@ -185,3 +185,13 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 - **Blocker reconciliation (`0` double counting):** `16` unique decisions = `12` direct upstream pilot blockers + `1` final pilot auth gate (`PILOT-003`) + `2` AI-track conditional deps (`AI-002`, `AI-003` — Open-Meteo/Copernicus API licensing overlap flagged under `LEG-001`) + `1` GA-only blocker (`DR-002`).
 - **Session status:** **STOPPED AT DECISION #1 (`LEG-001`)** awaiting explicit owner response.
 - **Governance Verdict (UNCHANGED):** `16/16` **`PENDING_OWNER_DECISION`** (`0` approved), `17/17` permissions **`NOT_AUTHORIZED`**, **`PILOT = BLOCKED`**, **`CONTROLLED PILOT AUTHORIZATION = DENIED`**, **`v1.0.0 GA = NO-GO`**.
+
+---
+
+## 17. Phase 23.1 — Owner Decision Consolidation & Final Phase 23 Closure (2026-12-25)
+
+- **Owner decisions recorded (`8 / 16` conditional planning only, `\$0`):** `LEG-001=B`, `INF-001=A`, `SEC-001=A` *(operational hold; NO risk acceptance)*, `AI-004=C`, `DR-001=B` *(`RPO <= 24h`, `RTO <= 4h` design targets)*, `DR-004=F` *(phased hybrid)*, `DR-005=A` *(dual-person governance)*, `AI-001=C` *(human-in-the-loop first → maize-first research; `0` prod classes)*.
+- **Remaining pending (`8 / 16`):** `DR-003`, `LEG-002`, `DR-002`, `PILOT-001`, `AI-002`, `AI-003`, `PILOT-002`, `PILOT-003`.
+- **Operational blockers removed:** **`0`** (`16/16` open).
+- **Authoritative readiness:** **`LOCAL_GOVERNANCE_CONSOLIDATION = A — VERIFIED`** *(pending final checks)*; **Overall Phase 23 = `B — CONDITIONALLY VERIFIED`**; **`CONTROLLED_PILOT = BLOCKED`**; **`CONTROLLED_PILOT_AUTHORIZATION = DENIED`**; **`V1_0_0_GA = NO_GO`**; **`PHASE_24_IMPLEMENTATION = NOT_AUTHORIZED`**.
+- **Closure artifacts:** `docs/phase23/PHASE_23_OWNER_DECISION_SESSION_RECORD.md`, `PHASE_23_READINESS_REASSESSMENT.md`, `PHASE_23_1_PHASE_24_AUTHORIZATION_REQUEST.md`, `PHASE_23_CLOSURE_REPORT.md`.

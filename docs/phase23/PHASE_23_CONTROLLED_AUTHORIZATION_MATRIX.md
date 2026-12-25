@@ -27,3 +27,10 @@
 | 15 | **Real participant data processing** | **`NOT_AUTHORIZED`** | `LEG-001`, `LEG-002`, `INF-001`, `PILOT-003` | App readiness ≠ collecting real farmer PII |
 | 16 | **Controlled pilot launch** | **`NOT_AUTHORIZED`** (**`DENIED`**) | `PILOT-003` + `17/17` hard gates `PASS` | Pilot planning ≠ pilot launch |
 | 17 | **General availability launch (`v1.0.0 GA`)** | **`NOT_AUTHORIZED`** (**`NO-GO`**) | Separate GA sign-off + `DR-002` + `AI-002`/`AI-003` | Pilot success ≠ automatic GA approval |
+
+---
+
+## Phase 23.1 Post-Deliberation Addendum (`2026-12-25`)
+
+- Historical pre-session snapshot above (`17/17` `NOT_AUTHORIZED`) is preserved intact.
+- Post-deliberation mapping separates **planning** (`AUTHORIZED_WITH_CONDITIONS` for the 8 decisions, `OWNER_DECISION_RECORDING: AUTHORIZED`, `LOCAL_GOVERNANCE_CONSOLIDATION: AUTHORIZED`) from **all operational/external/spend/push/tag/release/deploy/pilot/Phase-24 categories**, which remain strictly **`NOT_AUTHORIZED`** (`AUTHORIZED_EXPENDITURE_USD = 0`). See [PHASE_23_1_AUTHORIZATION_BOUNDARY_RECONCILIATION.md](./PHASE_23_1_AUTHORIZATION_BOUNDARY_RECONCILIATION.md).

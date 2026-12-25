@@ -36,3 +36,13 @@
 - **Authorization boundaries:** **Does NOT authorize** contacting any expert/institution, claiming NARS/IITA/IAR/NCRI endorsement, committing fees, or granting RBAC access.
 - **Expiry or reassessment conditions:** Reassess when `AI-001` scope narrows or pilot budget is set.
 - **Explicit owner response template:** Use [PHASE_23_OWNER_RESPONSE_TEMPLATE.md](./PHASE_23_OWNER_RESPONSE_TEMPLATE.md) (`Decision ID: AI-004`).
+
+---
+
+## Phase 23.1 Owner Decision Addendum (`2026-12-25`)
+
+- **Selected Option:** **`Option C`** — Phased academic and independent expert validation planning *(exact match with brief)*.
+- **Separated Statuses:** `OWNER_DECISION_OUTCOME: APPROVE_WITH_CONDITIONS` | `PLANNING_AUTHORIZATION: AUTHORIZED_WITH_CONDITIONS` | `IMPLEMENTATION_AUTHORIZATION: NOT_AUTHORIZED` | `OPERATIONAL_VERIFICATION: NOT_VERIFIED` | `OPERATIONAL_BLOCKER: OPEN` | `DECISION_RECORD_STATUS: RECORDED`.
+- **Owner Role / Date / Budget:** `Project Owner` | `2026-12-25` | `$0 — no spend authorized`.
+- **Explicit Instruction:** *"No other owner decision, GitHub push or deployment is authorized. Record this decision subject to governance validation."*
+- **Key Boundary:** Internal planning only; zero outreach, academic commitments, expert appointments, fees, dataset annotation, field validation, or endorsements authorized. Full record: [PHASE_23_OWNER_DECISION_SESSION_RECORD.md](./PHASE_23_OWNER_DECISION_SESSION_RECORD.md).

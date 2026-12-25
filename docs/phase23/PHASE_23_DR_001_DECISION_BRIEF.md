@@ -38,3 +38,14 @@
 - **Authorization boundaries:** **Does NOT** authorize provisioning DBs, modifying `backup.sh`, running live restore, or committing spend.
 - **Expiry or reassessment conditions:** Reassess upon cohort expansion beyond pilot cap or transition toward `v1.0.0 GA` (`DR-002`).
 - **Explicit owner response template:** Use [PHASE_23_OWNER_RESPONSE_TEMPLATE.md](./PHASE_23_OWNER_RESPONSE_TEMPLATE.md) (`Decision ID: DR-001`).
+
+---
+
+## Phase 23.1 Owner Decision Addendum (`2026-12-25`)
+
+- **Selected Option:** **`Option B`** — Balanced controlled-pilot recovery objectives (**`RPO <= 24 hours`**, **`RTO <= 4 hours`** design targets only).
+- **Option-Letter Reconciliation:** Historical brief table above labeled `<= 24h / <= 4h` as Option A and `<= 1h / <= 1h` as Option B; preserved historically without rewriting. The owner's explicit **Option B** selection governs strictly as **`PILOT_RPO_HOURS = 24`, `PILOT_RTO_HOURS = 4` design targets only** (NOT achieved performance or service guarantees).
+- **Separated Statuses:** `OWNER_DECISION_OUTCOME: APPROVE_WITH_CONDITIONS` | `PLANNING_AUTHORIZATION: AUTHORIZED_WITH_CONDITIONS` | `IMPLEMENTATION_AUTHORIZATION: NOT_AUTHORIZED` | `OPERATIONAL_VERIFICATION: NOT_VERIFIED` | `OPERATIONAL_BLOCKER: OPEN` | `DECISION_RECORD_STATUS: RECORDED`.
+- **Owner Role / Date / Budget:** `Project Owner` | `2026-12-25` | `$0 — no spend authorized`.
+- **Explicit Instruction:** *"No other owner decision, GitHub push or deployment is authorized. Record this decision subject to governance validation."*
+- **Key Boundary:** No provisioning, DB/Redis config edits, external uploads, destructive drills, or Windows PG 19 changes authorized. Full record: [PHASE_23_OWNER_DECISION_SESSION_RECORD.md](./PHASE_23_OWNER_DECISION_SESSION_RECORD.md).

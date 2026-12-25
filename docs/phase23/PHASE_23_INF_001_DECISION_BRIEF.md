@@ -31,3 +31,13 @@
 - **Authorization boundaries:** Selecting a provider candidate **does NOT authorize** account creation, budget spend, credential generation, bucket creation, `docker-compose.yml` edits, real uploads, or production adoption.
 - **Expiry or reassessment conditions:** Reassess if `LEG-001` mandates Nigerian-only hosting, pricing shifts materially, or live smoke test fails.
 - **Explicit owner response template:** Use [PHASE_23_OWNER_RESPONSE_TEMPLATE.md](./PHASE_23_OWNER_RESPONSE_TEMPLATE.md) (`Decision ID: INF-001`).
+
+---
+
+## Phase 23.1 Owner Decision Addendum (`2026-12-25`)
+
+- **Selected Option:** **`Option A`** — Cloudflare R2-first hybrid architecture *(planning/candidate selection only)*.
+- **Separated Statuses:** `OWNER_DECISION_OUTCOME: APPROVE_WITH_CONDITIONS` | `PLANNING_AUTHORIZATION: AUTHORIZED_WITH_CONDITIONS` | `IMPLEMENTATION_AUTHORIZATION: NOT_AUTHORIZED` | `OPERATIONAL_VERIFICATION: NOT_VERIFIED` | `OPERATIONAL_BLOCKER: OPEN` | `DECISION_RECORD_STATUS: RECORDED`.
+- **Owner Role / Date / Budget:** `Project Owner` | `2026-12-25` | `$0 — no spend authorized`.
+- **Explicit Instruction:** *"No other owner decision, GitHub push or deployment is authorized. Record this decision subject to governance validation."*
+- **Key Boundary:** Local dev/CI filesystem remains permissible; RustFS remains a future evaluation candidate; no cloud account, bucket, credentials, uploads, `docker-compose.yml` changes, or provider activation authorized. Full record: [PHASE_23_OWNER_DECISION_SESSION_RECORD.md](./PHASE_23_OWNER_DECISION_SESSION_RECORD.md).

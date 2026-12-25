@@ -46,3 +46,14 @@
 - **Authorization boundaries:** **Does NOT authorize** dataset downloads, GPU training, marketing AI diagnosis claims, or skipping `AI-004`.
 - **Expiry or reassessment conditions:** Reassess after `AI-004` expert review or Wave 1 pilot audit.
 - **Explicit owner response template:** Use [PHASE_23_OWNER_RESPONSE_TEMPLATE.md](./PHASE_23_OWNER_RESPONSE_TEMPLATE.md) (`Decision ID: AI-001`).
+
+---
+
+## Phase 23.1 Owner Decision Addendum (`2026-12-25`)
+
+- **Selected Option:** **`Option C`** — **Human-in-the-loop first, followed by maize-first AI research and evidence-driven crop expansion.**
+- **Option-Letter Reconciliation:** Historical brief labeled simultaneous 3-crop AI as Option C and human-in-the-loop + maize-first research as Option B; preserved historically without rewriting. The owner's explicit **Option C** selection **is NOT simultaneous 3-crop AI** — it retains `maize, rice, sorghum` in the research portfolio, selects **human-in-the-loop-first** operational direction (operations NOT yet authorized), designates **maize** as first AI research crop, and keeps rice/sorghum expansion evidence-dependent (`PRODUCTION_DIAGNOSTIC_CLASSES = 0`).
+- **Separated Statuses:** `OWNER_DECISION_OUTCOME: APPROVE_WITH_CONDITIONS` | `PLANNING_AUTHORIZATION: AUTHORIZED_WITH_CONDITIONS` | `IMPLEMENTATION_AUTHORIZATION: NOT_AUTHORIZED` | `OPERATIONAL_VERIFICATION: NOT_VERIFIED` | `OPERATIONAL_BLOCKER: OPEN` | `DECISION_RECORD_STATUS: RECORDED`.
+- **Owner Role / Date / Budget:** `Project Owner` | `2026-12-25` | `$0 — no spend authorized`.
+- **Explicit Instruction:** *"No other owner decision, GitHub push or deployment is authorized. Record this decision subject to governance validation."*
+- **Key Boundary:** No dataset downloads, annotation, training, GPU spend, real farmer data, production diagnosis, autonomous recommendations, or accuracy claims authorized. Full record: [PHASE_23_OWNER_DECISION_SESSION_RECORD.md](./PHASE_23_OWNER_DECISION_SESSION_RECORD.md).
