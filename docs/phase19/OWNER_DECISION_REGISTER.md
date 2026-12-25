@@ -11,6 +11,8 @@
 > **Governance Rule:** No decision in this register may be marked `APPROVED` based on an engineering recommendation, prior discussion, or assumption. Every approval requires an explicit written directive from the project owner.
 >
 > **Phase 22 Track B9 Navigation (`2026-12-25`):** See the reconciled [Executive Owner Decision Dashboard](../phase22/PHASE_22_B9_OWNER_DECISION_DASHBOARD.md) (`8` `READY_FOR_OWNER_REVIEW`, `2` `BLOCKED_BY_EXTERNAL_REVIEW`, `2` `BLOCKED_BY_EVIDENCE`, `4` `BLOCKED_BY_DEPENDENCY` — **NOT approvals**), [Decision Dependency Graph](../phase22/PHASE_22_B9_DECISION_DEPENDENCY_GRAPH.md), and [Phase 22 Track B9 Closure Report](../phase22/PHASE_22_B9_CLOSURE_REPORT.md). All **16** decisions below remain **`PENDING_OWNER_DECISION`**.
+>
+> **Phase 23 Owner Decision Session (`2026-12-25` — Preparation Stage):** See [Owner Decision Session Guide](../phase23/PHASE_23_OWNER_DECISION_SESSION_GUIDE.md), [Pilot Blocker Reconciliation](../phase23/PHASE_23_PILOT_BLOCKER_RECONCILIATION.md), and [Phase 23 Preparation Report](../phase23/PHASE_23_PREPARATION_REPORT.md). Stopped at **`LEG-001`** awaiting explicit owner response; **`0` approved**, **`17/17` permissions `NOT_AUTHORIZED`**.
 
 ---
 
