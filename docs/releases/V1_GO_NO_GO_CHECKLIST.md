@@ -167,3 +167,12 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 - **Deliverables added:** `AGRICULTURAL_VALIDATION_FRAMEWORK.md`, `INITIAL_CROP_AND_DISEASE_SCOPE.md`, `DATASET_PROVENANCE_AND_LICENSING_ASSESSMENT.md`, `INDEPENDENT_MODEL_EVALUATION_PROTOCOL.md`, `NIGERIAN_PILOT_GEOGRAPHY_ASSESSMENT.md`, `FARMER_SAFEGUARDS_AND_PILOT_DESIGN.md`, `PILOT_MEASUREMENT_FRAMEWORK.md`, `AI_AND_PILOT_OWNER_DECISION_PACKAGES.md`, and `PHASE_22_B8_CLOSURE_REPORT.md`.
 - **Honest boundaries:** Zero datasets downloaded (`0 B`), zero models trained (`NOT_TRAINED`), zero experts engaged, zero farmers recruited, zero real farmer data collected, zero partnerships/endorsements claimed, and zero pilot thresholds approved (verdict **`B — CONDITIONALLY VERIFIED`**).
 - **Governance Verdict (UNCHANGED):** All 16 Phase 19 owner decisions (`AI-001`–`AI-004`, `PILOT-001`–`PILOT-003`, `LEG-001`, `LEG-002`, `SEC-001`, `INF-001`, `DR-001`–`DR-005`) remain **`PENDING_OWNER_DECISION`**; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.
+
+---
+
+## 15. Phase 22 Track B9 — Owner Decision Readiness & Prerequisite Evidence Closure (2026-12-25)
+
+- **Scope:** Zero-spend documentation and governance reconciliation only (zero source, infra, DB, lockfile, or frontend edits).
+- **Deliverables added (10):** `PHASE_22_B9_EVIDENCE_RECONCILIATION.md`, `SEC_001_PILLOW_OWNER_DECISION_PACKAGE.md`, `INF_001_STORAGE_PROVIDER_DECISION_PACKAGE.md`, `DR_001_TO_DR_005_OWNER_DECISION_PACKAGES.md`, `AI_001_TO_AI_004_OWNER_DECISION_PACKAGES.md`, `LEG_001_LEG_002_LEGAL_PRIVACY_REVIEW_PACKAGE.md`, `PILOT_001_TO_PILOT_003_AUTHORIZATION_PACKAGES.md`, `PHASE_22_B9_DECISION_DEPENDENCY_GRAPH.md`, `PHASE_22_B9_OWNER_DECISION_DASHBOARD.md`, and `PHASE_22_B9_CLOSURE_REPORT.md`.
+- **Readiness split (NOT approvals):** `8` `READY_FOR_OWNER_REVIEW` (`SEC-001`, `INF-001`, `DR-001`, `DR-004`, `DR-005`, `AI-001`, `AI-004`, `LEG-001`), `2` `BLOCKED_BY_EXTERNAL_REVIEW` (`DR-003`, `LEG-002`), `2` `BLOCKED_BY_EVIDENCE` (`DR-002`, `PILOT-001`), `4` `BLOCKED_BY_DEPENDENCY` (`AI-002`, `AI-003`, `PILOT-002`, `PILOT-003`), `0` `APPROVED_WITH_EVIDENCE`.
+- **Governance Verdict (UNCHANGED):** All 16 Phase 19 owner decisions remain **`PENDING_OWNER_DECISION`**; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.
