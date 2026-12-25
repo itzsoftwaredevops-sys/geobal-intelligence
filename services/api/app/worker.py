@@ -11,6 +11,7 @@ from types import FrameType
 from typing import Any
 from uuid import UUID
 
+from redis.exceptions import RedisError
 from sqlalchemy.engine import Engine
 
 from app.adapters.queue import RedisTaskQueue, TaskQueueBackend
@@ -20,7 +21,7 @@ from app.adapters.storage import (
     S3ObjectStorageAdapter,
 )
 from app.core.config import get_settings
-from app.core.logging import configure_logging, request_id_ctx
+from app.core.logging import configure_logging, redact_presigned_urls, request_id_ctx
 from app.core.observability import MetricsRegistry
 from app.db.session import create_db_engine, make_session_factory
 from app.services.privacy import process_account_deletion
@@ -126,12 +127,18 @@ class WorkerRunner:
         if self.metrics is None:
             return
         self.metrics.record_worker_heartbeat(time.time() if now_ts is None else now_ts)
-        self.metrics.update_worker_queue_gauges(
-            queue_depth=self.queue.queue_depth(),
-            active_processing=self.queue.processing_depth(),
-            dlq_depth=self.queue.dlq_count(),
-            oldest_age_seconds=self.queue.oldest_queued_age_seconds(),
-        )
+        try:
+            self.metrics.update_worker_queue_gauges(
+                queue_depth=self.queue.queue_depth(),
+                active_processing=self.queue.processing_depth(),
+                dlq_depth=self.queue.dlq_count(),
+                oldest_age_seconds=self.queue.oldest_queued_age_seconds(),
+            )
+        except (RedisError, OSError, TimeoutError) as exc:
+            logger.warning(
+                "worker_observability_refresh_failed",
+                extra={"extra_fields": {"error_type": type(exc).__name__}},
+            )
 
     def process_one(self, timeout_seconds: int = 1) -> bool:
         if self._stop_event.is_set():
@@ -182,31 +189,15 @@ class WorkerRunner:
                 return True
 
             attempt_job = job.model_copy(update={"attempts": job.attempts + 1})
+            handler_succeeded = False
             try:
                 handler(attempt_job.payload)
-                self.queue.ack(attempt_job.id, raw_entry)
-                duration_s = time.perf_counter() - started
-                duration_ms = round(duration_s * 1000, 2)
-                self._record_metric(attempt_job.task_name, "completed")
-                if self.metrics is not None:
-                    self.metrics.record_worker_job_duration(attempt_job.task_name, duration_s)
-                logger.info(
-                    "job_completed",
-                    extra={
-                        "extra_fields": {
-                            "job_id": attempt_job.id,
-                            "correlation_id": corr_id,
-                            "task_name": attempt_job.task_name,
-                            "attempts": attempt_job.attempts,
-                            "max_attempts": attempt_job.max_attempts,
-                            "duration_ms": duration_ms,
-                        }
-                    },
-                )
+                handler_succeeded = True
             except Exception as exc:
                 duration_s = time.perf_counter() - started
                 error_code = type(exc).__name__
-                safe_error = str(exc)[:200] if str(exc) else error_code
+                raw_err = redact_presigned_urls(str(exc)) if str(exc) else error_code
+                safe_error = raw_err[:200]
                 if self.metrics is not None:
                     self.metrics.record_worker_job_duration(attempt_job.task_name, duration_s)
                 if attempt_job.attempts < attempt_job.max_attempts:
@@ -257,6 +248,50 @@ class WorkerRunner:
                                 "max_attempts": attempt_job.max_attempts,
                                 "dlq_reason_code": "MAX_RETRIES_EXCEEDED",
                                 "error_type": error_code,
+                            }
+                        },
+                    )
+
+            if handler_succeeded:
+                try:
+                    self.queue.ack(attempt_job.id, raw_entry)
+                except Exception as ack_exc:
+                    # Do NOT report completed or send a succeeded job to DLQ; leave in processing
+                    # for abandoned-job recovery under at-least-once + idempotency semantics.
+                    ack_error_code = type(ack_exc).__name__
+                    self._record_metric(attempt_job.task_name, "ack_failed")
+                    if self.metrics is not None:
+                        self.metrics.record_worker_job_failure(
+                            attempt_job.task_name, "ACK_FAILED"
+                        )
+                    logger.error(
+                        "job_ack_failed",
+                        extra={
+                            "extra_fields": {
+                                "job_id": attempt_job.id,
+                                "correlation_id": corr_id,
+                                "task_name": attempt_job.task_name,
+                                "attempts": attempt_job.attempts,
+                                "error_type": ack_error_code,
+                            }
+                        },
+                    )
+                else:
+                    duration_s = time.perf_counter() - started
+                    duration_ms = round(duration_s * 1000, 2)
+                    self._record_metric(attempt_job.task_name, "completed")
+                    if self.metrics is not None:
+                        self.metrics.record_worker_job_duration(attempt_job.task_name, duration_s)
+                    logger.info(
+                        "job_completed",
+                        extra={
+                            "extra_fields": {
+                                "job_id": attempt_job.id,
+                                "correlation_id": corr_id,
+                                "task_name": attempt_job.task_name,
+                                "attempts": attempt_job.attempts,
+                                "max_attempts": attempt_job.max_attempts,
+                                "duration_ms": duration_ms,
                             }
                         },
                     )

@@ -179,6 +179,8 @@ def test_c1_to_c15_worker_recovery_and_volatile_redis_loss_boundary(
     reason="GEOBAL_LIVE_REDIS_URL not set; runs against live redis:7-alpine in CI",
 )
 def test_live_redis_blmove_ack_recovery_and_dlq_cli() -> None:
+    from datetime import UTC, datetime, timedelta
+
     redis_url = os.environ["GEOBAL_LIVE_REDIS_URL"]
     ns = uuid.uuid4().hex[:8]
     q = RedisTaskQueue(
@@ -188,7 +190,53 @@ def test_live_redis_blmove_ack_recovery_and_dlq_cli() -> None:
         processing_meta_key=f"geobal:p21:{ns}:meta",
         dlq_name=f"geobal:p21:{ns}:dlq",
     )
+    metrics = MetricsRegistry()
     try:
+        # B5 live queue-age inspection (empty, single, FIFO oldest, future, malformed, missing/bad)
+        ref = datetime(2026, 12, 25, 12, 0, 0, tzinfo=UTC)
+        assert q.inspect_oldest_queued_age(now=ref).status == "empty"
+        assert q.oldest_queued_age_seconds(now=ref) == 0.0
+
+        j_old = BackgroundJob(
+            task_name="system.ping", enqueued_at=ref - timedelta(seconds=90)
+        )
+        j_new = BackgroundJob(
+            task_name="system.ping", enqueued_at=ref - timedelta(seconds=10)
+        )
+        q.enqueue(j_old)
+        assert q.inspect_oldest_queued_age(now=ref).status == "ok"
+        assert q.queue_depth() == 1  # non-destructive peek
+        q.enqueue(j_new)
+        age_multi = q.inspect_oldest_queued_age(now=ref)
+        assert age_multi.status == "ok" and age_multi.age_seconds == pytest.approx(90.0)
+        metrics.update_worker_queue_gauges(
+            queue_depth=q.queue_depth(),
+            active_processing=q.processing_depth(),
+            dlq_depth=q.dlq_count(),
+            oldest_age_seconds=age_multi.age_seconds,
+        )
+        assert "geobal_worker_oldest_queued_job_age_seconds 90.000" in (
+            metrics.render_prometheus_text()
+        )
+        q._client.delete(q.queue_name)
+
+        q.enqueue(
+            BackgroundJob(task_name="system.ping", enqueued_at=ref + timedelta(seconds=30))
+        )
+        assert q.inspect_oldest_queued_age(now=ref).status == "future_clamped"
+        assert q.oldest_queued_age_seconds(now=ref) == 0.0
+        q._client.delete(q.queue_name)
+
+        for bad_raw, expected_status in (
+            ("{not-json", "malformed"),
+            ('{"id":"x","task_name":"system.ping"}', "missing_timestamp"),
+            ('{"id":"y","task_name":"system.ping","enqueued_at":"invalid"}', "invalid_timestamp"),
+        ):
+            q._client.lpush(q.queue_name, bad_raw)
+            insp_bad = q.inspect_oldest_queued_age(now=ref)
+            assert insp_bad.status == expected_status and insp_bad.age_seconds is None
+            q._client.delete(q.queue_name)
+
         # C1-C3: Normal BLMOVE delivery & explicit ACK
         job = BackgroundJob(task_name="system.ping", payload={"live": ns}, max_attempts=2)
         q.enqueue(job)
@@ -218,7 +266,7 @@ def test_live_redis_blmove_ack_recovery_and_dlq_cli() -> None:
         )
         reg = TaskRegistry()
         reg.register("task.flaky", lambda _p: (_ for _ in ()).throw(RuntimeError("boom")))
-        runner = WorkerRunner(queue=q, registry=reg)
+        runner = WorkerRunner(queue=q, registry=reg, metrics=metrics)
         q.enqueue(bad_job)
         assert runner.process_one(timeout_seconds=1) is True  # attempt 1 -> retry
         assert q.dlq_count() == 0 and q.queue_depth() == 1

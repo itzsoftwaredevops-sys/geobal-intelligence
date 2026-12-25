@@ -9,16 +9,74 @@ their authoritative pending state in the relational database.
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
 import time
 from collections import deque
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from uuid import uuid4
 
 import redis
 from pydantic import BaseModel, Field, ValidationError
+from redis.exceptions import RedisError
+
+logger = logging.getLogger("geobal.queue")
 
 MAX_DLQ_REPLAY_BATCH = 100
+MAX_JOB_PAYLOAD_BYTES = 256 * 1024
+
+QueueAgeStatus = Literal[
+    "empty",
+    "ok",
+    "future_clamped",
+    "malformed",
+    "missing_timestamp",
+    "invalid_timestamp",
+    "unavailable",
+]
+
+
+@dataclass(frozen=True)
+class QueueAgeInspection:
+    """Explicit result of non-destructive oldest-queued-message inspection."""
+
+    status: QueueAgeStatus
+    age_seconds: float | None
+    detail: str | None = None
+
+
+def _inspect_raw_queue_age(raw: Any, now: datetime | None = None) -> QueueAgeInspection:
+    """Evaluate age of oldest queued serialized entry without fabricating unknown ages."""
+    if raw is None:
+        return QueueAgeInspection(status="empty", age_seconds=0.0)
+    try:
+        parsed = json.loads(str(raw))
+    except (ValueError, TypeError):
+        return QueueAgeInspection(status="malformed", age_seconds=None, detail="invalid_json")
+    if not isinstance(parsed, dict):
+        return QueueAgeInspection(status="malformed", age_seconds=None, detail="non_object_json")
+    if "enqueued_at" not in parsed or parsed["enqueued_at"] is None:
+        return QueueAgeInspection(status="missing_timestamp", age_seconds=None)
+    raw_ts = parsed["enqueued_at"]
+    if not isinstance(raw_ts, str) or not raw_ts.strip():
+        return QueueAgeInspection(status="invalid_timestamp", age_seconds=None)
+    try:
+        enq = datetime.fromisoformat(raw_ts.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return QueueAgeInspection(status="invalid_timestamp", age_seconds=None)
+    try:
+        BackgroundJob.model_validate(parsed)
+    except (ValidationError, ValueError):
+        return QueueAgeInspection(status="malformed", age_seconds=None, detail="schema_invalid")
+    enq_utc = enq.astimezone(UTC) if enq.tzinfo is not None else enq.replace(tzinfo=UTC)
+    ref = now if now is not None else datetime.now(UTC)
+    ref_utc = ref.astimezone(UTC) if ref.tzinfo is not None else ref.replace(tzinfo=UTC)
+    delta = (ref_utc - enq_utc).total_seconds()
+    if delta < 0:
+        return QueueAgeInspection(status="future_clamped", age_seconds=0.0)
+    return QueueAgeInspection(status="ok", age_seconds=delta)
 
 
 class BackgroundJob(BaseModel):
@@ -76,7 +134,7 @@ class TaskQueueBackend(Protocol):
     def queue_depth(self) -> int: ...
     def processing_depth(self) -> int: ...
     def dlq_count(self) -> int: ...
-    def oldest_queued_age_seconds(self, now: datetime | None = None) -> float: ...
+    def oldest_queued_age_seconds(self, now: datetime | None = None) -> float | None: ...
     def dlq_inspect(self, limit: int = 20) -> list[dict[str, Any]]: ...
     def dlq_replay_one(self, job_id: str) -> BackgroundJob | None: ...
     def dlq_replay_bounded(self, limit: int) -> dict[str, Any]: ...
@@ -84,6 +142,8 @@ class TaskQueueBackend(Protocol):
 
 class RedisTaskQueue:
     """Atomic Redis queue using BLMOVE into a processing list with explicit ACK/NACK/DLQ."""
+
+    max_payload_bytes: int = MAX_JOB_PAYLOAD_BYTES
 
     def __init__(
         self,
@@ -93,11 +153,13 @@ class RedisTaskQueue:
         processing_meta_key: str = "geobal:processing:meta",
         dlq_name: str = "geobal:dlq",
         socket_timeout_seconds: float = 5.0,
+        max_payload_bytes: int = MAX_JOB_PAYLOAD_BYTES,
     ) -> None:
         self.queue_name = queue_name
         self.processing_name = processing_name
         self.processing_meta_key = processing_meta_key
         self.dlq_name = dlq_name
+        self.max_payload_bytes = max_payload_bytes
         self._client: Any = redis.Redis.from_url(
             redis_url,
             decode_responses=True,
@@ -119,7 +181,12 @@ class RedisTaskQueue:
         self._client.hdel(self.processing_meta_key, _entry_digest(raw_entry))
 
     def enqueue(self, job: BackgroundJob) -> str:
-        self._client.lpush(self.queue_name, job.model_dump_json())
+        serialized = job.model_dump_json()
+        if len(serialized.encode("utf-8")) > self.max_payload_bytes:
+            raise ValueError(
+                f"Job payload exceeds maximum allowed size ({self.max_payload_bytes} bytes)"
+            )
+        self._client.lpush(self.queue_name, serialized)
         return job.id
 
     def claim(self, timeout_seconds: int = 1) -> tuple[BackgroundJob, str] | None:
@@ -161,9 +228,13 @@ class RedisTaskQueue:
         return claimed[0] if claimed is not None else None
 
     def ack(self, job_id: str, raw_entry: str) -> None:
-        _ = job_id
-        self._client.lrem(self.processing_name, 1, raw_entry)
+        removed = int(self._client.lrem(self.processing_name, 1, raw_entry) or 0)
         self._client.hdel(self.processing_meta_key, _entry_digest(raw_entry))
+        if removed == 0:
+            logger.warning(
+                "worker_ack_missing_processing_entry",
+                extra={"extra_fields": {"job_id": job_id, "queue": self.processing_name}},
+            )
 
     def nack_retry(
         self,
@@ -262,17 +333,17 @@ class RedisTaskQueue:
     def dlq_count(self) -> int:
         return int(self._client.llen(self.dlq_name) or 0)
 
-    def oldest_queued_age_seconds(self, now: datetime | None = None) -> float:
-        raw = self._client.lindex(self.queue_name, -1)
-        if raw is None:
-            return 0.0
+    def inspect_oldest_queued_age(self, now: datetime | None = None) -> QueueAgeInspection:
         try:
-            job = BackgroundJob.model_validate_json(str(raw))
-        except (ValidationError, ValueError):
-            return 0.0
-        ref = now or datetime.now(UTC)
-        enq = job.enqueued_at if job.enqueued_at.tzinfo else job.enqueued_at.replace(tzinfo=UTC)
-        return max(0.0, (ref - enq).total_seconds())
+            raw = self._client.lindex(self.queue_name, -1)
+        except (RedisError, OSError, TimeoutError) as exc:
+            return QueueAgeInspection(
+                status="unavailable", age_seconds=None, detail=type(exc).__name__
+            )
+        return _inspect_raw_queue_age(raw, now=now)
+
+    def oldest_queued_age_seconds(self, now: datetime | None = None) -> float | None:
+        return self.inspect_oldest_queued_age(now=now).age_seconds
 
     def dlq_inspect(self, limit: int = 20) -> list[dict[str, Any]]:
         bounded = max(1, min(int(limit), MAX_DLQ_REPLAY_BATCH))
@@ -363,12 +434,20 @@ class RedisTaskQueue:
 class InMemoryTaskQueue:
     """In-memory reliable queue with processing buffer + DLQ for deterministic tests."""
 
-    def __init__(self) -> None:
+    max_payload_bytes: int = MAX_JOB_PAYLOAD_BYTES
+
+    def __init__(self, max_payload_bytes: int = MAX_JOB_PAYLOAD_BYTES) -> None:
         self.items: deque[BackgroundJob] = deque()
         self.processing: dict[str, tuple[BackgroundJob, float]] = {}
         self.dlq: list[BackgroundJob] = []
+        self.max_payload_bytes = max_payload_bytes
 
     def enqueue(self, job: BackgroundJob) -> str:
+        serialized = job.model_dump_json()
+        if len(serialized.encode("utf-8")) > self.max_payload_bytes:
+            raise ValueError(
+                f"Job payload exceeds maximum allowed size ({self.max_payload_bytes} bytes)"
+            )
         self.items.append(job)
         return job.id
 
@@ -469,14 +548,13 @@ class InMemoryTaskQueue:
     def dlq_count(self) -> int:
         return len(self.dlq)
 
-    def oldest_queued_age_seconds(self, now: datetime | None = None) -> float:
+    def inspect_oldest_queued_age(self, now: datetime | None = None) -> QueueAgeInspection:
         if not self.items:
-            return 0.0
-        ref = now or datetime.now(UTC)
-        enq = self.items[0].enqueued_at
-        if enq.tzinfo is None:
-            enq = enq.replace(tzinfo=UTC)
-        return max(0.0, (ref - enq).total_seconds())
+            return QueueAgeInspection(status="empty", age_seconds=0.0)
+        return _inspect_raw_queue_age(self.items[0].model_dump_json(), now=now)
+
+    def oldest_queued_age_seconds(self, now: datetime | None = None) -> float | None:
+        return self.inspect_oldest_queued_age(now=now).age_seconds
 
     def dlq_inspect(self, limit: int = 20) -> list[dict[str, Any]]:
         bounded = max(1, min(int(limit), MAX_DLQ_REPLAY_BATCH))

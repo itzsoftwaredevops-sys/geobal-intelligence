@@ -130,3 +130,13 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
   2. Replaced `HEAD /{bucket}/healthprobe` `404`-as-`HEALTHY` with S3 `HeadBucket` (`HEAD /{bucket}` / virtual `HEAD /`) and optional `ComponentHealth` fields (`endpoint_available`, `bucket_ready`, `reason`). Missing buckets now return `UNAVAILABLE` (`endpoint_available=True, bucket_ready=False, reason="bucket_not_found"`).
 - **Reports:** [PHASE_22_B4_1_PRESIGNED_URL_LOGGING_REMEDIATION.md](../phase22/PHASE_22_B4_1_PRESIGNED_URL_LOGGING_REMEDIATION.md), [PHASE_22_B4_1_STORAGE_HEALTH_CHECK_REMEDIATION.md](../phase22/PHASE_22_B4_1_STORAGE_HEALTH_CHECK_REMEDIATION.md), [PHASE_22_B4_1_CLOSURE_REPORT.md](../phase22/PHASE_22_B4_1_CLOSURE_REPORT.md).
 - **Boundaries & Governance Verdict (UNCHANGED):** Real providers & live off-host restore remain **`NOT VERIFIED`**. All 16 Phase 19 owner decisions (`INF-001`, `SEC-001`, `DR-001`–`DR-005`, etc.) remain **`PENDING_OWNER_DECISION`**; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.
+
+---
+
+## 11. Phase 22 Track B5 — Redis Durability, Queue Observability & Worker Reliability (2026-12-25)
+
+- **Hardening completed locally:** `inspect_oldest_queued_age()` (distinguishing `empty`, `ok`, `future_clamped`, `malformed`, `missing_timestamp`, `invalid_timestamp`, `unavailable`; Prometheus `NaN` for unknown), separated handler vs `ACK` failure handling (`ack_failed` / `ACK_FAILED`), `256 KiB` job payload cap, `RedisCacheAdapter.health_check()` credential-safe error detail, `redis://`/`rediss://`/`postgresql*://` URI redaction, `worker_ack_missing_processing_entry` warning, and guarded `refresh_observability()`.
+- **Enhanced CI live Redis 7 test:** Added queue-age assertions (empty, single, FIFO oldest, future, malformed, missing/invalid timestamp) into CI-only `test_live_redis_blmove_ack_recovery_and_dlq_cli()`.
+- **Honest boundaries:** No local Redis 7 binary/container exists on this Windows host; live Redis 7 execution, `INFO persistence`, and controlled restart persistence remain **`NOT VERIFIED`** locally (verdict **`B — CONDITIONALLY VERIFIED`**). Compose remains `--save "" --appendonly no` (untouched).
+- **Reports:** [PHASE_22_B5_CLOSURE_REPORT.md](../phase22/PHASE_22_B5_CLOSURE_REPORT.md), [PHASE_22_B5_REDIS_DURABILITY_ASSESSMENT.md](../phase22/PHASE_22_B5_REDIS_DURABILITY_ASSESSMENT.md).
+- **Governance Verdict (UNCHANGED):** `DR-001`–`DR-005` (including `DR-004`), `INF-001`, `SEC-001`, and all 16 owner decisions remain **`PENDING_OWNER_DECISION`**; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.

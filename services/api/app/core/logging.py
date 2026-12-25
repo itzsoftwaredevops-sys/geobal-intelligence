@@ -26,6 +26,7 @@ _AUTH_HEADER_RE = re.compile(
     r"(?i)\b(authorization\s*:\s*)(?:(?:bearer|basic|aws4-hmac-sha256|token)\s+)?[^\r\n,;'\"]+"
 )
 _AKIA_RE = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{8,}\b")
+_URI_CRED_RE = re.compile(r"(?i)\b(rediss?|postgresql(?:\+\w+)?)://[^@\s'\"]+@")
 
 _SENSITIVE_KEYS = frozenset(
     {
@@ -67,6 +68,7 @@ def redact_presigned_urls(text: str) -> str:
         text,
     )
     redacted = _AUTH_HEADER_RE.sub(r"\1[REDACTED]", redacted)
+    redacted = _URI_CRED_RE.sub(r"\1://[REDACTED]@", redacted)
     redacted = _AKIA_RE.sub("[REDACTED_KEY_ID]", redacted)
     return redacted
 

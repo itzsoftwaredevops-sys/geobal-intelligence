@@ -201,22 +201,22 @@
 - **Unique decision ID:** `DR-004`
 - **Decision category:** Disaster Recovery
 - **Decision title:** Approve Redis persistence strategy and background-job durability architecture
-- **Why it matters:** `docker-compose.yml` currently launches Redis with `--save "" --appendonly no`, and [worker.py](../../services/api/app/worker.py) uses `BRPOP` (at-most-once delivery). A Redis restart or mid-job crash permanently drops queued jobs (`geobal:jobs`) and dead-letter entries (`geobal:dlq`).
+- **Why it matters:** `docker-compose.yml` still launches Redis with `--save "" --appendonly no`. While the queue implementation now uses atomic `BLMOVE` + processing list + visibility-timeout recovery + `DLQ` + `SIGTERM` graceful shutdown (Phase 20–22 B5), a Redis restart or crash without AOF/RDB persistence permanently drops in-RAM queued jobs (`geobal:jobs`) and dead-letter entries (`geobal:dlq`) unless backed by PostgreSQL state.
 - **Available options:**
-  1. **Hybrid (recommended):** Enable Redis AOF (`appendonly yes`, `appendfsync everysec`) **plus** implement a PostgreSQL-backed job outbox / reconciliation table and `LMOVE` processing queue.
-  2. **Redis AOF only:** Enable `appendonly yes` + `appendfsync everysec` with persistent volume (faster to ship; still leaves narrow `BRPOP` in-flight crash gap).
-  3. **Ephemeral Redis:** Treat Redis strictly as cache/rate-limiter; move all durable jobs to PostgreSQL (eliminates Redis durability risk, adds DB polling load).
-- **Recommended option:** Option 1 for production (Option 2 acceptable as minimum pilot baseline if `worker.py` `SIGTERM` + pending-job reconciliation tests pass).
-- **Technical evidence:** [queue.py](../../services/api/app/adapters/queue.py), [worker.py](../../services/api/app/worker.py), [docker-compose.yml](../../docker-compose.yml), [DISASTER_RECOVERY_AUTHORIZATION.md](./DISASTER_RECOVERY_AUTHORIZATION.md).
-- **Financial implications:** Minimal extra cost (persistent disk/managed Redis tier); engineering time required if implementing DB outbox.
-- **Security implications:** Persistent AOF files must reside on encrypted volumes because queued payloads could carry resource IDs/metadata.
+  1. **Hybrid (recommended):** Enable Redis AOF (`appendonly yes`, `appendfsync everysec`) **plus** keep/extend PostgreSQL-backed job outbox / reconciliation for critical workflows (already present for `account_deletion_requests`).
+  2. **Redis AOF only:** Enable `appendonly yes` + `appendfsync everysec` with persistent encrypted volume and `maxmemory-policy noeviction` (acceptable pilot minimum).
+  3. **Ephemeral Redis:** Treat Redis strictly as cache/rate-limiter; move all durable jobs to PostgreSQL.
+- **Recommended option:** Option 1 for production (Option 2 acceptable as minimum pilot baseline after live Redis 7 AOF restart verification).
+- **Technical evidence:** [queue.py](../../services/api/app/adapters/queue.py), [worker.py](../../services/api/app/worker.py), [cache.py](../../services/api/app/adapters/cache.py), [docker-compose.yml](../../docker-compose.yml), [DISASTER_RECOVERY_AUTHORIZATION.md](./DISASTER_RECOVERY_AUTHORIZATION.md), [PHASE_22_B5_CLOSURE_REPORT.md](../phase22/PHASE_22_B5_CLOSURE_REPORT.md), [PHASE_22_B5_REDIS_DURABILITY_ASSESSMENT.md](../phase22/PHASE_22_B5_REDIS_DURABILITY_ASSESSMENT.md).
+- **Financial implications:** Minimal extra cost (persistent disk/managed Redis tier); engineering time required if extending DB outbox.
+- **Security implications:** Persistent AOF files must reside on encrypted volumes because queued payloads could carry resource IDs/metadata. Dedicated queue instances should enforce `noeviction` and TLS (`rediss://`) in staging/production.
 - **Operational implications:** Enables repeatable crash-recovery testing (Gates 6 & 7).
 - **Risks of delaying the decision:** Gates 6 (`BLOCKED`) and 7 (`NOT VERIFIED`) remain open.
 - **Required owner approval:** Written selection of Option 1, Option 2, or Option 3.
 - **Approval status:** `PENDING_OWNER_DECISION`
 - **Decision date:** `PENDING — NOT YET DECIDED`
 - **Decision owner:** `PROJECT OWNER (APPROVAL REQUIRED)`
-- **Follow-up implementation tasks:** Update staging/prod Redis persistence config, add `SIGTERM` handler in `worker.py`, add DLQ replay CLI + Prometheus DLQ metric, execute restart & DLQ recovery tests.
+- **Follow-up implementation tasks:** Update staging/prod Redis persistence & `noeviction` config after approval; run live Redis 7 CI verification including newly added B5 queue-age checks; execute live AOF restart persistence drill.
 
 ---
 

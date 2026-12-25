@@ -55,7 +55,10 @@ class RedisCacheAdapter:
                 return ComponentHealth(status=ComponentStatus.HEALTHY, detail="redis ping ok")
             return ComponentHealth(status=ComponentStatus.UNAVAILABLE, detail="redis ping false")
         except RedisError as exc:
-            return ComponentHealth(status=ComponentStatus.UNAVAILABLE, detail=str(exc))
+            return ComponentHealth(
+                status=ComponentStatus.UNAVAILABLE,
+                detail=f"redis connection failed ({type(exc).__name__})",
+            )
 
     def get(self, key: str) -> str | None:
         value = self._client.get(key)

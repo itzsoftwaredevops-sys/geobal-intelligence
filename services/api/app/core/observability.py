@@ -37,7 +37,7 @@ class MetricsRegistry:
         self._worker_jobs: dict[tuple[str, str], int] = {}
         self._worker_heartbeat_ts: float = 0.0
         self._worker_queue_depth: int = 0
-        self._worker_oldest_age_s: float = 0.0
+        self._worker_oldest_age_s: float | None = 0.0
         self._worker_active_processing: int = 0
         self._worker_dlq_depth: int = 0
         self._worker_recoveries: int = 0
@@ -89,13 +89,15 @@ class MetricsRegistry:
         queue_depth: int,
         active_processing: int,
         dlq_depth: int,
-        oldest_age_seconds: float,
+        oldest_age_seconds: float | None,
     ) -> None:
         with self._lock:
             self._worker_queue_depth = max(0, int(queue_depth))
             self._worker_active_processing = max(0, int(active_processing))
             self._worker_dlq_depth = max(0, int(dlq_depth))
-            self._worker_oldest_age_s = max(0.0, float(oldest_age_seconds))
+            self._worker_oldest_age_s = (
+                None if oldest_age_seconds is None else max(0.0, float(oldest_age_seconds))
+            )
 
     def record_worker_job_duration(self, task_name: str, duration_s: float) -> None:
         safe_duration = max(0.0, float(duration_s))
@@ -251,7 +253,12 @@ class MetricsRegistry:
                     f"geobal_worker_queue_depth {self._worker_queue_depth}",
                     "# HELP geobal_worker_oldest_queued_job_age_seconds Age of oldest queued job.",
                     "# TYPE geobal_worker_oldest_queued_job_age_seconds gauge",
-                    f"geobal_worker_oldest_queued_job_age_seconds {self._worker_oldest_age_s:.3f}",
+                    (
+                        "geobal_worker_oldest_queued_job_age_seconds NaN"
+                        if self._worker_oldest_age_s is None
+                        else f"geobal_worker_oldest_queued_job_age_seconds "
+                        f"{self._worker_oldest_age_s:.3f}"
+                    ),
                     "# HELP geobal_worker_active_processing Jobs currently in processing state.",
                     "# TYPE geobal_worker_active_processing gauge",
                     f"geobal_worker_active_processing {self._worker_active_processing}",

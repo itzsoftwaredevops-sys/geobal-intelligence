@@ -148,6 +148,8 @@ def _make_mock_handler(state: _MockS3State) -> type[BaseHTTPRequestHandler]:
 
             ok, code, msg = self._verify_sigv4(method)
             if not ok:
+                if method in {"PUT", "POST"}:
+                    self._read_body()
                 self.send_response(code)
                 self.end_headers()
                 self.wfile.write(msg.encode("utf-8"))
@@ -171,6 +173,8 @@ def _make_mock_handler(state: _MockS3State) -> type[BaseHTTPRequestHandler]:
                 self.end_headers()
                 return
             if bk[0] != _BUCKET:
+                if method in {"PUT", "POST"}:
+                    self._read_body()
                 self.send_response(404)
                 self.end_headers()
                 return

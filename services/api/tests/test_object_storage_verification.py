@@ -97,6 +97,10 @@ def _make_handler(state: _EphemeralS3State) -> type[BaseHTTPRequestHandler]:
             if state.delay_seconds > 0:
                 time.sleep(state.delay_seconds)
             if state.force_status is not None:
+                if method in {"PUT", "POST"}:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length > 0:
+                        self.rfile.read(length)
                 self.send_response(state.force_status)
                 self.end_headers()
                 return

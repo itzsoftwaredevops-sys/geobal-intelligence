@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 22 Track B5 — Redis Durability, Queue Observability & Worker Reliability (2026-12-25)
+
+#### Added & Hardened
+- Added `QueueAgeInspection`, `MAX_JOB_PAYLOAD_BYTES` (`256 KiB`), and O(1) non-destructive `inspect_oldest_queued_age()` in `services/api/app/adapters/queue.py`, distinguishing `empty`, `ok`, `future_clamped`, `malformed`, `missing_timestamp`, `invalid_timestamp`, and `unavailable` without fabricating current timestamps or zeros.
+- Updated `MetricsRegistry` (`services/api/app/core/observability.py`) to accept `float | None` for `geobal_worker_oldest_queued_job_age_seconds` and render Prometheus `NaN` when unknown/unavailable.
+- Separated handler execution from `ACK` execution in `WorkerRunner.process_one()` (`services/api/app/worker.py`) so Redis `ACK` failures record `ack_failed` / `ACK_FAILED` and leave succeeded work in `processing` for recovery rather than falsely retrying/DLQ-ing or reporting `"completed"`; guarded `refresh_observability()` against transient `RedisError`/`OSError`/`TimeoutError`; redacted stored worker errors via `redact_presigned_urls()`.
+- Extended `redact_presigned_urls()` (`services/api/app/core/logging.py`) to scrub `redis://`, `rediss://`, and `postgresql*://` URI credentials; changed `RedisCacheAdapter.health_check()` (`services/api/app/adapters/cache.py`) to emit `type(exc).__name__` instead of raw `str(exc)`.
+- Added deterministic command-faithful fake-Redis contract suite (`services/api/tests/test_redis_durability_and_observability.py`), enhanced CI live Redis 7 test (`services/api/tests/test_redis_worker_reliability.py`), created 5 reports under `docs/phase22/PHASE_22_B5_*.md`, and reconciled governance records (keeping `DR-004` and all 16 owner decisions `PENDING_OWNER_DECISION`, Pilot `BLOCKED`, `v1.0.0 GA` `NO-GO`).
+
 ### Phase 22 Track B4.1 — Storage Presigned URL Redaction & Health-Check Semantics (2026-12-24)
 
 #### Security & Fixed
