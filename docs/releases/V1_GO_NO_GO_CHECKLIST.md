@@ -149,3 +149,12 @@ Allowed statuses: `VERIFIED`, `CONDITIONALLY VERIFIED`, `NOT VERIFIED`, `BLOCKED
 - **Deliverables added:** `DR_ASSESSMENT.md`, `RECOVERY_DEPENDENCY_GRAPH.md`, `RECOVERY_RUNBOOKS.md` (`A`–`N`), `DR_TABLETOP_SCENARIOS.md` (`DR-EX-01`–`DR-EX-12`), `DR_RPO_RTO_OWNER_DECISIONS.md` (role placeholders, no invented RPO/RTO), `BACKUP_RETENTION_ASSESSMENT.md`, `DATABASE_RECOVERY_ROLE_ASSESSMENT.md`, `PHASE_22_B6_CLOSURE_REPORT.md`, and `services/api/tests/test_dr_readiness_and_tabletop.py`.
 - **Honest boundaries:** Local PG 16 restore drill (host has unrelated `postgresql-x64-19`), live `least_privilege_roles.sql`, live cloud off-host upload/restore, and live Redis 7 persistence remain **`NOT VERIFIED`** locally (verdict **`B — CONDITIONALLY VERIFIED`**).
 - **Governance Verdict (UNCHANGED):** All 16 Phase 19 owner decisions (`DR-001`–`DR-005`, `INF-001`, `SEC-001`, etc.) remain **`PENDING_OWNER_DECISION`**; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.
+
+---
+
+## 13. Phase 22 Track B7 — Privacy Deletion, Data Export, Erasure Reconciliation & Legal Validation (2026-12-25)
+
+- **Fixes applied:** Guarded `queue.enqueue()` on `PARTIAL_FAILURE` in `privacy.py` (logs `privacy_deletion_enqueue_failed`; preserves HTTP `202` + authoritative PG state during simultaneous Redis outage); added `Cache-Control: no-store` on `GET /api/v1/users/me/export`.
+- **Deliverables added:** `PRIVACY_DATA_INVENTORY.md` (17 categories / 42 ORM tables), `PRIVACY_EXPORT_ASSESSMENT.md`, `PRIVACY_DELETION_ASSESSMENT.md`, `ERASURE_RECONCILIATION_ASSESSMENT.md`, `ADR_002_POST_RESTORE_ERASURE_REPLAY.md` (design only), `PRIVACY_LEGAL_REVIEW_PACKAGE.md` (20 topics), `CONSENT_AND_DPA_ASSESSMENT.md`, `PRIVACY_THREAT_MODEL.md`, `PHASE_22_B7_CLOSURE_REPORT.md`, and `services/api/tests/test_privacy_security_and_erasure.py`.
+- **Honest boundaries:** No legal compliance claim; no individual consent table implemented yet; live S3 deletion/version purge, live Redis, and post-restore erasure replay remain **`NOT VERIFIED` / `NOT IMPLEMENTED`** (verdict **`B — CONDITIONALLY VERIFIED`**).
+- **Governance Verdict (UNCHANGED):** All 16 Phase 19 owner decisions (`LEG-001`, `LEG-002`, `DR-003`, `DR-005`, `INF-001`, `SEC-001`, etc.) remain **`PENDING_OWNER_DECISION`**; **`PILOT = BLOCKED`**; **`CONTROLLED PILOT AUTHORIZATION = DENIED`**; **`v1.0.0 GA = NO-GO`**.

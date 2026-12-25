@@ -593,13 +593,26 @@ def process_account_deletion(
         metrics.record_privacy_deletion(req.status)
 
     if queue is not None and req.status == "PARTIAL_FAILURE":
-        queue.enqueue(
-            BackgroundJob(
-                task_name="privacy.process_account_deletion",
-                payload={"deletion_request_id": str(req.id)},
-                request_id=request_id,
-                correlation_id=str(req.id),
-                max_attempts=3,
+        try:
+            queue.enqueue(
+                BackgroundJob(
+                    task_name="privacy.process_account_deletion",
+                    payload={"deletion_request_id": str(req.id)},
+                    request_id=request_id,
+                    correlation_id=str(req.id),
+                    max_attempts=3,
+                )
             )
-        )
+        except Exception as exc:  # noqa: BLE001
+            # PostgreSQL holds authoritative PARTIAL_FAILURE state; do not turn HTTP 202 into 500
+            # when Redis is transiently unavailable during retry scheduling.
+            logger.warning(
+                "privacy_deletion_enqueue_failed",
+                extra={
+                    "extra_fields": {
+                        "deletion_request_id": str(req.id),
+                        "error_type": type(exc).__name__,
+                    }
+                },
+            )
     return req

@@ -114,11 +114,13 @@ def update_me(
 
 @router.get("/me/export", response_model=UserExportResponse)
 def export_me(
+    response: Response,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
     auth: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db_session),
 ) -> UserExportResponse:
+    response.headers["Cache-Control"] = "no-store"
     export_data = build_user_export(db, auth.user, page=page, page_size=page_size)
     record_audit_event(
         db,

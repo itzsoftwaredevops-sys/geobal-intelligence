@@ -350,7 +350,7 @@
   1. Retain qualified external privacy counsel familiar with NDPA 2023 & GDPR to complete DPIA and review `PRIVACY_POLICY_REQUIREMENTS.md`.
   2. Defer external counsel (blocks any real farmer data collection — internal synthetic testing only).
 - **Recommended option:** Option 1 prior to any non-synthetic farmer onboarding.
-- **Technical evidence:** [PRIVACY_POLICY_REQUIREMENTS.md](../security/PRIVACY_POLICY_REQUIREMENTS.md); `users.py` export/erasure gap documented in [PHASE_19_ENGINEERING_AUDIT.md](./PHASE_19_ENGINEERING_AUDIT.md) (Area 12: `DELETE /me` does not yet cascade-delete stored `CropImage` blobs).
+- **Technical evidence:** [PRIVACY_POLICY_REQUIREMENTS.md](../security/PRIVACY_POLICY_REQUIREMENTS.md); Phase 20–22 B7 export v2.0 (`Cache-Control: no-store`), durable `AccountDeletionRequest` + S3 blob cleanup + Redis-outage-safe `PARTIAL_FAILURE` handling, and remaining gaps (no post-revocation status endpoint, no external post-restore erasure replay ledger, unexported secondary tables) documented in [PHASE_22_B7_CLOSURE_REPORT.md](../phase22/PHASE_22_B7_CLOSURE_REPORT.md), [PRIVACY_LEGAL_REVIEW_PACKAGE.md](../phase22/PRIVACY_LEGAL_REVIEW_PACKAGE.md), and [ADR_002_POST_RESTORE_ERASURE_REPLAY.md](../phase22/ADR_002_POST_RESTORE_ERASURE_REPLAY.md).
 - **Financial implications:** Legal review fee (*requires live law-firm quotation*).
 - **Security implications:** Identifies lawful basis, data minimization, cross-border hosting restrictions (`INF-001` alignment), and DPO registration requirements.
 - **Operational implications:** Blocks Gate 13 and real farmer PII processing.
@@ -373,7 +373,7 @@
   1. Counsel-drafted multilingual consent forms (English + Hausa/Yoruba/Igbo/Pidgin matching pilot geography) and signed cooperative/cloud-vendor DPAs.
   2. English-only consent (not recommended for smallholder accessibility/informed consent compliance).
 - **Recommended option:** Option 1, finalized with counsel (`LEG-001`) and matched to selected pilot geography (`PILOT-001`).
-- **Technical evidence:** [NIGERIA_PILOT_AUTHORIZATION_CHECKLIST.md](./NIGERIA_PILOT_AUTHORIZATION_CHECKLIST.md) (Privacy & Consent gate).
+- **Technical evidence:** [NIGERIA_PILOT_AUTHORIZATION_CHECKLIST.md](./NIGERIA_PILOT_AUTHORIZATION_CHECKLIST.md) (Privacy & Consent gate) and [CONSENT_AND_DPA_ASSESSMENT.md](../phase22/CONSENT_AND_DPA_ASSESSMENT.md) (confirms no individual farmer consent table/capture/withdrawal mechanism exists in code yet; `data_access_grants` covers org-to-org sharing only).
 - **Financial implications:** Translation + counsel drafting cost (*bundled or quoted under `LEG-001`*).
 - **Security implications:** Documents explicit consent for image storage, human review, future optional model training (separate opt-in), and withdrawal/erasure rights.
 - **Operational implications:** Blocks Gate 14 and all farmer onboarding.

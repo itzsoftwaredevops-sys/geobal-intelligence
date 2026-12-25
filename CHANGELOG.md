@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Phase 22 Track B7 — Privacy Deletion, Data Export, Erasure Reconciliation & Legal Validation (2026-12-25)
+
+#### Fixed & Added
+- Guarded `queue.enqueue()` in `services/api/app/services/privacy.py` (`process_account_deletion`) so a Redis outage during `PARTIAL_FAILURE` retry scheduling logs `privacy_deletion_enqueue_failed` instead of turning HTTP `202` into HTTP `500` over committed PostgreSQL deletion state.
+- Added `Cache-Control: no-store` header on `GET /api/v1/users/me/export` in `services/api/app/api/users.py` to prevent browser/proxy caching of personal data exports.
+- Added `services/api/tests/test_privacy_security_and_erasure.py` covering security scenarios `A`–`O` with synthetic accounts/organizations.
+- Created 9 Phase 22 Track B7 deliverables under `docs/phase22/` (`PRIVACY_DATA_INVENTORY.md`, `PRIVACY_EXPORT_ASSESSMENT.md`, `PRIVACY_DELETION_ASSESSMENT.md`, `ERASURE_RECONCILIATION_ASSESSMENT.md`, `ADR_002_POST_RESTORE_ERASURE_REPLAY.md`, `PRIVACY_LEGAL_REVIEW_PACKAGE.md`, `CONSENT_AND_DPA_ASSESSMENT.md`, `PRIVACY_THREAT_MODEL.md`, `PHASE_22_B7_CLOSURE_REPORT.md`) and updated governance records (keeping all 16 owner decisions `PENDING_OWNER_DECISION`, Pilot `BLOCKED`, `v1.0.0 GA` `NO-GO`).
+
 ### Phase 22 Track B6 — Disaster Recovery, Backup/Restore Assurance & Operational Readiness (2026-12-25)
 
 #### Fixed & Added
