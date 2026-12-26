@@ -82,7 +82,57 @@ class MetricsRegistry:
         self._worker_duration_buckets: dict[tuple[str, float], int] = {}
         self._backup_verifications: dict[str, int] = {}
         self._storage_errors: dict[tuple[str, str], int] = {}
+        self._storage_requests: dict[tuple[str, str], int] = {}
+        self._upload_admissions: dict[str, int] = {}
+        self._durable_jobs: dict[tuple[str, str], int] = {}
+        self._durable_reconciliation_backlog: int = 0
         self._dependency_health_failures: dict[str, int] = {}
+
+    def record_storage_request(self, operation: str, outcome: str) -> None:
+        safe_op = (
+            operation if operation in {"get_bytes", "put_bytes", "delete", "head"} else "other"
+        )
+        safe_out = (
+            outcome
+            if outcome in {"ok", "error", "integrity_rejected", "not_found"}
+            else "other"
+        )
+        key = (safe_op, safe_out)
+        with self._lock:
+            self._storage_requests[key] = self._storage_requests.get(key, 0) + 1
+
+    def record_upload_admission(self, outcome: str) -> None:
+        safe_out = (
+            outcome
+            if outcome in {"admitted", "rejected_capacity", "rejected_unconfigured", "failed"}
+            else "other"
+        )
+        with self._lock:
+            self._upload_admissions[safe_out] = self._upload_admissions.get(safe_out, 0) + 1
+
+    def record_durable_job(self, task_name: str, status: str) -> None:
+        safe_status = (
+            status
+            if status
+            in {
+                "PENDING",
+                "QUEUED",
+                "PROCESSING",
+                "SUCCEEDED",
+                "RETRYABLE_FAILURE",
+                "TERMINAL_FAILURE",
+                "RECONCILED",
+            }
+            else "other"
+        )
+        safe_task = task_name[:64] if task_name else "unknown"
+        key = (safe_task, safe_status)
+        with self._lock:
+            self._durable_jobs[key] = self._durable_jobs.get(key, 0) + 1
+
+    def set_durable_reconciliation_backlog(self, count: int) -> None:
+        with self._lock:
+            self._durable_reconciliation_backlog = max(0, int(count))
 
     def record_storage_error(self, operation: str, error_type: str) -> None:
         key = (operation, error_type)
@@ -390,6 +440,50 @@ class MetricsRegistry:
                 lines.append(
                     f'geobal_dependency_health_failures_total{{component="{component}"}} {count}'
                 )
+
+            lines.extend(
+                [
+                    "# HELP geobal_storage_requests_total Object storage request outcomes.",
+                    "# TYPE geobal_storage_requests_total counter",
+                ]
+            )
+            for (operation, outcome), count in sorted(self._storage_requests.items()):
+                lines.append(
+                    f'geobal_storage_requests_total{{operation="{operation}",'
+                    f'outcome="{outcome}"}} {count}'
+                )
+
+            lines.extend(
+                [
+                    "# HELP geobal_upload_admission_total Bounded upload admission decisions.",
+                    "# TYPE geobal_upload_admission_total counter",
+                ]
+            )
+            for outcome, count in sorted(self._upload_admissions.items()):
+                lines.append(
+                    f'geobal_upload_admission_total{{outcome="{outcome}"}} {count}'
+                )
+
+            lines.extend(
+                [
+                    "# HELP geobal_durable_jobs_total Durable critical job lifecycle events.",
+                    "# TYPE geobal_durable_jobs_total counter",
+                ]
+            )
+            for (task_name, j_status), count in sorted(self._durable_jobs.items()):
+                lines.append(
+                    f'geobal_durable_jobs_total{{task_name="{task_name}",'
+                    f'status="{j_status}"}} {count}'
+                )
+
+            lines.extend(
+                [
+                    "# HELP geobal_durable_job_reconciliation_backlog Reconciliation backlog.",
+                    "# TYPE geobal_durable_job_reconciliation_backlog gauge",
+                    "geobal_durable_job_reconciliation_backlog "
+                    f"{self._durable_reconciliation_backlog}",
+                ]
+            )
 
         return "\n".join(lines) + "\n"
 

@@ -32,7 +32,11 @@ from app.api.schemas_agriculture import (
 from app.core.logging import request_id_ctx
 from app.core.rbac import AuthContext, get_auth_context, get_db_session, require_farm_access
 from app.core.schemas import CropVisionStatus, PaginatedResponse, PaginationMeta
-from app.core.security import enforce_inference_rate_limits, enforce_rate_limit
+from app.core.security import (
+    CodedHTTPException,
+    enforce_inference_rate_limits,
+    enforce_rate_limit,
+)
 from app.db.models import (
     Crop,
     CropCycle,
@@ -439,10 +443,48 @@ def analyze_observation(
     )
     image_bytes: bytes | None = None
     if first_image is not None:
+        settings = request.app.state.settings
+        metrics = getattr(request.app.state, "metrics", None)
+        expected_digest = (first_image.sha256_hash or "").strip().lower()
+        if not expected_digest and settings.is_production_like:
+            if metrics is not None:
+                metrics.record_storage_error("get_bytes", "missing_authoritative_digest")
+                metrics.record_storage_request("get_bytes", "integrity_rejected")
+            raise CodedHTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Stored observation image lacks authoritative integrity metadata.",
+                error_code="STORAGE_INTEGRITY_ERROR",
+                headers={"Cache-Control": "no-store"},
+            )
         try:
-            image_bytes = request.app.state.storage.get_bytes(first_image.object_key)
-        except OSError:
-            image_bytes = None
+            image_bytes = request.app.state.storage.get_bytes(
+                first_image.object_key,
+                expected_sha256=expected_digest or None,
+            )
+            if len(image_bytes) > settings.max_upload_bytes:
+                raise ValueError("Stored object exceeds maximum allowed upload bytes.")
+            if metrics is not None:
+                metrics.record_storage_request("get_bytes", "ok")
+        except ValueError as exc:
+            if metrics is not None:
+                metrics.record_storage_error("get_bytes", "integrity_error")
+                metrics.record_storage_request("get_bytes", "integrity_rejected")
+            raise CodedHTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Stored observation image failed integrity verification.",
+                error_code="STORAGE_INTEGRITY_ERROR",
+                headers={"Cache-Control": "no-store"},
+            ) from exc
+        except OSError as exc:
+            if metrics is not None:
+                metrics.record_storage_error("get_bytes", type(exc).__name__)
+                metrics.record_storage_request("get_bytes", "error")
+            raise CodedHTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Stored observation image is temporarily unavailable.",
+                error_code="STORAGE_UNAVAILABLE",
+                headers={"Cache-Control": "no-store"},
+            ) from exc
 
     crop_code: str | None = None
     if obs.crop_cycle_id is not None:

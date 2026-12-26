@@ -144,7 +144,9 @@ def create_app(
             max_object_bytes=cfg.max_upload_bytes,
         )
     else:
-        storage_backend = LocalFilesystemStorageAdapter(cfg.local_storage_dir)
+        storage_backend = LocalFilesystemStorageAdapter(
+            cfg.local_storage_dir, max_object_bytes=cfg.max_upload_bytes
+        )
 
     queue_backend: TaskQueueBackend
     if queue is not None:

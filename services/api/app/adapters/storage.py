@@ -100,7 +100,11 @@ class ObjectStorageBackend(Protocol):
         metadata: dict[str, str] | None = None,
     ) -> str: ...
     def get_bytes(
-        self, object_key: str, *, expected_sha256: str | None = None
+        self,
+        object_key: str,
+        *,
+        expected_sha256: str | None = None,
+        max_bytes: int | None = None,
     ) -> bytes: ...
     def head_object(self, object_key: str) -> dict[str, Any] | None: ...
     def delete(self, object_key: str) -> None: ...
@@ -302,7 +306,11 @@ class S3ObjectStorageAdapter:
     ) -> httpx.Response:
         attempts = self.max_retries + 1
         last_err_type = "UnknownError"
-        with httpx.Client(timeout=self.timeout_seconds, verify=self.verify_tls) as client:
+        with httpx.Client(
+            timeout=self.timeout_seconds,
+            verify=self.verify_tls,
+            follow_redirects=False,
+        ) as client:
             for attempt in range(attempts):
                 try:
                     response = request_fn(client)
@@ -352,7 +360,11 @@ class S3ObjectStorageAdapter:
             )
         probe_url = self._presign_bucket_request(method="HEAD", expires_in=60)
         try:
-            with httpx.Client(timeout=self.timeout_seconds, verify=self.verify_tls) as client:
+            with httpx.Client(
+                timeout=self.timeout_seconds,
+                verify=self.verify_tls,
+                follow_redirects=False,
+            ) as client:
                 response = client.head(probe_url)
         except httpx.TimeoutException as exc:
             # Never emit str(exc): httpx error messages may include presigned URL/signature.
@@ -498,18 +510,101 @@ class S3ObjectStorageAdapter:
         )
         return safe_key
 
-    def get_bytes(self, object_key: str, *, expected_sha256: str | None = None) -> bytes:
+    def get_bytes(
+        self,
+        object_key: str,
+        *,
+        expected_sha256: str | None = None,
+        max_bytes: int | None = None,
+    ) -> bytes:
         safe_key = validate_object_key(object_key)
-        response = self._request_with_retry(
-            "get_bytes",
-            lambda client: client.get(self.presign_url(safe_key, method="GET", expires_in=120)),
+        effective_max = (
+            self.max_object_bytes if max_bytes is None else min(max_bytes, self.max_object_bytes)
         )
-        data = response.content
-        if expected_sha256 is not None:
-            actual = hashlib.sha256(data).hexdigest().lower()
-            if actual != expected_sha256.strip().lower():
-                raise ValueError("Downloaded object SHA-256 mismatch")
-        return data
+        if (
+            isinstance(effective_max, bool)
+            or not isinstance(effective_max, int)
+            or effective_max < 1
+        ):
+            raise ValueError("max_bytes must be a positive integer")
+
+        attempts = self.max_retries + 1
+        last_err_type = "UnknownError"
+        with httpx.Client(
+            timeout=self.timeout_seconds,
+            verify=self.verify_tls,
+            follow_redirects=False,
+        ) as client:
+            for attempt in range(attempts):
+                try:
+                    url = self.presign_url(safe_key, method="GET", expires_in=120)
+                    with client.stream("GET", url) as response:
+                        if response.status_code in _RETRYABLE_STATUSES and attempt < attempts - 1:
+                            if self.retry_backoff_seconds > 0:
+                                time.sleep(self.retry_backoff_seconds * (2**attempt))
+                            last_err_type = f"HTTP_{response.status_code}"
+                            continue
+                        if not (200 <= response.status_code < 300):
+                            response.raise_for_status()
+
+                        declared_len: int | None = None
+                        raw_cl = response.headers.get("content-length")
+                        if raw_cl is not None:
+                            stripped_cl = raw_cl.strip()
+                            if stripped_cl.isascii() and stripped_cl.isdigit():
+                                declared_len = int(stripped_cl, 10)
+                                if declared_len > effective_max:
+                                    raise ValueError(
+                                        f"Object exceeds maximum allowed size "
+                                        f"({effective_max} bytes)"
+                                    )
+
+                        chunks: list[bytes] = []
+                        digest = hashlib.sha256()
+                        total = 0
+                        for chunk in response.iter_bytes(chunk_size=65536):
+                            total += len(chunk)
+                            if total > effective_max:
+                                raise ValueError(
+                                    f"Streamed object exceeds maximum allowed size "
+                                    f"({effective_max} bytes)"
+                                )
+                            digest.update(chunk)
+                            chunks.append(chunk)
+
+                        if declared_len is not None and total != declared_len:
+                            raise ValueError(
+                                "Downloaded object truncated or Content-Length mismatch"
+                            )
+
+                        actual_sha = digest.hexdigest().lower()
+                        if expected_sha256 is not None:
+                            exp_norm = expected_sha256.strip().lower()
+                            if not hmac.compare_digest(actual_sha, exp_norm):
+                                raise ValueError("Downloaded object SHA-256 mismatch")
+
+                        return b"".join(chunks)
+                except ValueError:
+                    raise
+                except httpx.HTTPStatusError as exc:
+                    last_err_type = f"HTTP_{exc.response.status_code}"
+                    break
+                except (
+                    httpx.TimeoutException,
+                    httpx.ConnectError,
+                    httpx.RemoteProtocolError,
+                ) as exc:
+                    last_err_type = type(exc).__name__
+                    if attempt < attempts - 1:
+                        if self.retry_backoff_seconds > 0:
+                            time.sleep(self.retry_backoff_seconds * (2**attempt))
+                        continue
+                    break
+                except httpx.HTTPError as exc:
+                    last_err_type = type(exc).__name__
+                    break
+        self._log_and_raise_storage_error("get_bytes", last_err_type)
+        raise AssertionError("unreachable")  # pragma: no cover
 
     def delete(self, object_key: str) -> None:
         safe_key = validate_object_key(object_key)
@@ -642,9 +737,16 @@ class S3ObjectStorageAdapter:
 class LocalFilesystemStorageAdapter:
     """Contained local directory object store for dev/tests (never exposed publicly)."""
 
-    def __init__(self, base_dir: str | Path, healthy: bool = True) -> None:
+    def __init__(
+        self,
+        base_dir: str | Path,
+        healthy: bool = True,
+        *,
+        max_object_bytes: int = 50 * 1024 * 1024,
+    ) -> None:
         self.base_dir = Path(base_dir).resolve()
         self.healthy = healthy
+        self.max_object_bytes = max_object_bytes
         self._metadata: dict[str, tuple[str, dict[str, str]]] = {}
         self.base_dir.mkdir(parents=True, exist_ok=True)
 
@@ -702,14 +804,42 @@ class LocalFilesystemStorageAdapter:
         self._metadata[safe_key] = (content_type.strip(), clean_meta)
         return safe_key
 
-    def get_bytes(self, object_key: str, *, expected_sha256: str | None = None) -> bytes:
+    def get_bytes(
+        self,
+        object_key: str,
+        *,
+        expected_sha256: str | None = None,
+        max_bytes: int | None = None,
+    ) -> bytes:
         target = self._resolve_safe_path(object_key)
-        data = target.read_bytes()
+        effective_max = (
+            self.max_object_bytes if max_bytes is None else min(max_bytes, self.max_object_bytes)
+        )
+        if (
+            isinstance(effective_max, bool)
+            or not isinstance(effective_max, int)
+            or effective_max < 1
+        ):
+            raise ValueError("max_bytes must be a positive integer")
+        if target.stat().st_size > effective_max:
+            raise ValueError(f"Object exceeds maximum allowed size ({effective_max} bytes)")
+        chunks: list[bytes] = []
+        digest = hashlib.sha256()
+        total = 0
+        with target.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                total += len(chunk)
+                if total > effective_max:
+                    raise ValueError(
+                        f"Streamed object exceeds maximum allowed size ({effective_max} bytes)"
+                    )
+                digest.update(chunk)
+                chunks.append(chunk)
         if expected_sha256 is not None:
-            actual = hashlib.sha256(data).hexdigest().lower()
-            if actual != expected_sha256.strip().lower():
+            actual = digest.hexdigest().lower()
+            if not hmac.compare_digest(actual, expected_sha256.strip().lower()):
                 raise ValueError("Downloaded object SHA-256 mismatch")
-        return data
+        return b"".join(chunks)
 
     def delete(self, object_key: str) -> None:
         safe_key = validate_object_key(object_key)
