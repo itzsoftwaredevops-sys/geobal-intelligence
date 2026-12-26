@@ -5,7 +5,11 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from ml.inference.engine import (
+    validate_cropvision_service_token,
+    validate_cropvision_service_url,
+)
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_INSECURE_SECRET = "dev-only-insecure-placeholder-replace-before-staging-or-prod"  # noqa: S105
@@ -66,9 +70,17 @@ class Settings(BaseSettings):
     jwt_audience: str = "geobal-clients"
     cookie_secure: bool | None = None
 
-    # CropVision inference worker (Phase 5) — empty defaults to honest NOT_TRAINED backend
+    # CropVision inference worker (Phase 5 / 24A.2.2) — empty defaults to NOT_TRAINED backend
     cropvision_service_url: str = ""
+    cropvision_service_token: SecretStr = Field(default=SecretStr(""))
     cropvision_timeout_seconds: float = 5.0
+
+    @field_validator("cropvision_timeout_seconds")
+    @classmethod
+    def _validate_cropvision_timeout(cls, value: float) -> float:
+        if value < 0.2 or value > 60.0:
+            raise ValueError("CROPVISION_TIMEOUT_SECONDS must be between 0.2 and 60.0")
+        return value
 
     # AgroClimate weather provider abstraction (Phase 7)
     weather_provider_primary: str = "open_meteo"
@@ -230,6 +242,14 @@ class Settings(BaseSettings):
         origins = self.cors_origins_list
         if "*" in origins:
             raise ValueError("CORS_ORIGINS must not contain wildcard '*' when credentials are used")
+
+        if self.cropvision_service_url != "":
+            allow_loopback_http = self.geobal_env == "development"
+            validate_cropvision_service_url(
+                self.cropvision_service_url,
+                allow_loopback_http=allow_loopback_http,
+            )
+            validate_cropvision_service_token(self.cropvision_service_token.get_secret_value())
 
         if self.is_production_like:
             if self.secret_key == DEFAULT_INSECURE_SECRET or len(self.secret_key) < 32:

@@ -175,7 +175,10 @@ def create_app(
         active_inference = inference_backend
     elif cfg.cropvision_service_url:
         active_inference = HttpInferenceClient(
-            cfg.cropvision_service_url, timeout_seconds=cfg.cropvision_timeout_seconds
+            cfg.cropvision_service_url,
+            timeout_seconds=cfg.cropvision_timeout_seconds,
+            service_token=cfg.cropvision_service_token.get_secret_value(),
+            allow_loopback_http=(cfg.geobal_env == "development"),
         )
     else:
         active_inference = NotTrainedInferenceBackend()

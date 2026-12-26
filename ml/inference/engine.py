@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -19,6 +22,11 @@ from ml.inference.quality import (
 
 logger = logging.getLogger("geobal.inference")
 
+CROPVISION_AUTH_HEADER = "X-CropVision-Service-Token"
+CROPVISION_MIN_TOKEN_LEN = 24
+CROPVISION_MAX_TOKEN_LEN = 512
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
 _MULTIPART_IMAGE_METADATA: dict[str, tuple[str, str]] = {
     "JPEG": ("image.jpg", "image/jpeg"),
     "PNG": ("image.png", "image/png"),
@@ -27,6 +35,89 @@ _MULTIPART_IMAGE_METADATA: dict[str, tuple[str, str]] = {
 _REJECTED_QUALITY_ISSUES = frozenset(
     {"UNSUPPORTED_IMAGE_FORMAT", "IMAGE_TOO_LARGE", "UNREADABLE_IMAGE"}
 )
+
+
+def validate_cropvision_service_token(token: str) -> bytes:
+    """Validate an opaque CropVision service credential without echoing its value."""
+    if not isinstance(token, str):
+        raise ValueError("CROPVISION_SERVICE_TOKEN must be a string.")
+    if len(token) < CROPVISION_MIN_TOKEN_LEN or len(token) > CROPVISION_MAX_TOKEN_LEN:
+        raise ValueError(
+            "CROPVISION_SERVICE_TOKEN length must be between "
+            f"{CROPVISION_MIN_TOKEN_LEN} and {CROPVISION_MAX_TOKEN_LEN} characters."
+        )
+    for ch in token:
+        code = ord(ch)
+        if code < 0x21 or code > 0x7E or ch == ",":
+            raise ValueError(
+                "CROPVISION_SERVICE_TOKEN must contain only printable ASCII characters "
+                "without whitespace, control characters, or commas."
+            )
+    return token.encode("ascii")
+
+
+def validate_cropvision_service_url(raw_url: str, *, allow_loopback_http: bool = False) -> str:
+    """Validate CropVision base URL strictly; forbid userinfo, query, fragment, and unsafe HTTP."""
+    if not isinstance(raw_url, str) or not raw_url:
+        raise ValueError("CROPVISION_SERVICE_URL must be a non-empty URL.")
+    for ch in raw_url:
+        code = ord(ch)
+        if code <= 0x20 or code == 0x7F:
+            raise ValueError(
+                "CROPVISION_SERVICE_URL must not contain whitespace or control characters."
+            )
+    if "\\" in raw_url or "%" in raw_url or ";" in raw_url:
+        raise ValueError("CROPVISION_SERVICE_URL contains disallowed or ambiguous characters.")
+    if "@" in raw_url:
+        raise ValueError("CROPVISION_SERVICE_URL must not contain embedded credentials.")
+    if "?" in raw_url or "#" in raw_url:
+        raise ValueError("CROPVISION_SERVICE_URL must not contain query strings or fragments.")
+    if not (raw_url.startswith("https://") or raw_url.startswith("http://")):
+        raise ValueError("CROPVISION_SERVICE_URL must use lowercase https:// or http:// scheme.")
+
+    try:
+        parsed = urlsplit(raw_url)
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("CROPVISION_SERVICE_URL is malformed or has an invalid port.") from exc
+
+    if parsed.scheme not in {"https", "http"}:
+        raise ValueError("CROPVISION_SERVICE_URL scheme must be https or http.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("CROPVISION_SERVICE_URL must not contain embedded credentials.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("CROPVISION_SERVICE_URL must not contain query strings or fragments.")
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError("CROPVISION_SERVICE_URL must include a valid hostname.")
+    if port is not None and not (1 <= port <= 65535):
+        raise ValueError("CROPVISION_SERVICE_URL port must be between 1 and 65535.")
+
+    path = parsed.path
+    if "//" in path or "/./" in path or path.endswith("/.") or ".." in path.split("/"):
+        raise ValueError("CROPVISION_SERVICE_URL path contains disallowed traversal segments.")
+
+    if parsed.scheme == "http" and (
+        not allow_loopback_http or hostname.lower() not in _LOOPBACK_HOSTS
+    ):
+        raise ValueError(
+            "CROPVISION_SERVICE_URL must use https:// outside isolated loopback development."
+        )
+
+    return raw_url.rstrip("/")
+
+
+def compare_service_tokens(
+    supplied_bytes: bytes,
+    active_bytes: bytes,
+    previous_bytes: bytes | None = None,
+) -> bool:
+    """Constant-time comparison against active and optional previous service credentials."""
+    active_match = hmac.compare_digest(supplied_bytes, active_bytes)
+    previous_match = False
+    if previous_bytes is not None:
+        previous_match = hmac.compare_digest(supplied_bytes, previous_bytes)
+    return active_match or previous_match
 
 
 @dataclass(frozen=True)
@@ -144,9 +235,43 @@ class OnnxRuntimeInferenceBackend:
 class HttpInferenceClient:
     """HTTP adapter calling the standalone services/cropvision inference worker."""
 
-    def __init__(self, base_url: str, timeout_seconds: float = 5.0) -> None:
-        self.base_url = base_url.rstrip("/")
+    def __init__(
+        self,
+        base_url: str,
+        timeout_seconds: float = 5.0,
+        *,
+        service_token: str = "",
+        allow_loopback_http: bool = False,
+    ) -> None:
         self.timeout_seconds = timeout_seconds
+        self.base_url = ""
+        self._service_token = ""
+        self._config_valid = False
+        self._config_error: str | None = None
+
+        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            self._config_error = "invalid_timeout"
+            return
+
+        try:
+            validated_url = validate_cropvision_service_url(
+                base_url, allow_loopback_http=allow_loopback_http
+            )
+            validate_cropvision_service_token(service_token)
+        except ValueError:
+            self._config_error = "invalid_client_configuration"
+            return
+
+        self.base_url = validated_url
+        self._service_token = service_token
+        self._config_valid = True
+
+    def __repr__(self) -> str:
+        return (
+            f"HttpInferenceClient(config_valid={self._config_valid}, "
+            f"timeout_seconds={self.timeout_seconds}, "
+            f"service_token='***')"
+        )
 
     def predict(
         self, image_bytes: bytes | None, *, crop_code: str | None = None
@@ -173,10 +298,35 @@ class HttpInferenceClient:
                 )
             filename, content_type = _MULTIPART_IMAGE_METADATA[detected_format]
             files = {"file": (filename, image_bytes, content_type)}
+
+        if not self._config_valid or not self._service_token:
+            elapsed = round((time.perf_counter() - start) * 1000, 2)
+            logger.warning(
+                "cropvision_config_invalid",
+                extra={"extra_fields": {"reason": self._config_error or "missing_credential"}},
+            )
+            return InferenceOutput(
+                status="MODEL_UNAVAILABLE",
+                model_version="none",
+                uncertainty_flags=["INFERENCE_CONFIG_INVALID"],
+                latency_ms=elapsed,
+                quality=quality,
+                message="CropVision service client configuration is invalid.",
+            )
+
         try:
-            with httpx.Client(timeout=self.timeout_seconds) as client:
+            with httpx.Client(
+                timeout=self.timeout_seconds,
+                follow_redirects=False,
+                trust_env=False,
+            ) as client:
                 data = {"crop_code": crop_code} if crop_code else {}
-                response = client.post(f"{self.base_url}/v1/infer", data=data, files=files)
+                response = client.post(
+                    f"{self.base_url}/v1/infer",
+                    data=data,
+                    files=files,
+                    headers={CROPVISION_AUTH_HEADER: self._service_token},
+                )
             elapsed = round((time.perf_counter() - start) * 1000, 2)
             if response.status_code != 200:
                 return InferenceOutput(

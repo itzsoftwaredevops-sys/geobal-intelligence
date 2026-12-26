@@ -189,7 +189,13 @@ def test_inference_backends_and_cropvision_microservice(tmp_path: Path) -> None:
     )
     assert onnx_bad.status == "MODEL_UNAVAILABLE"
 
-    http_down = HttpInferenceClient("http://127.0.0.1:1", timeout_seconds=0.3).predict(img_bytes)
+    synth_cred = "cv-synth-smoke-" + ("m" * 24)
+    http_down = HttpInferenceClient(
+        "http://127.0.0.1:1",
+        timeout_seconds=0.3,
+        service_token=synth_cred,
+        allow_loopback_http=True,
+    ).predict(img_bytes)
     assert http_down.status == "MODEL_UNAVAILABLE"
 
     # Standalone CropVision microservice contract (isolated load avoids colliding with API app)
@@ -202,15 +208,20 @@ def test_inference_backends_and_cropvision_microservice(tmp_path: Path) -> None:
     spec.loader.exec_module(cv_module)
     create_cropvision_app = cv_module.create_cropvision_app
 
-    cv_app = create_cropvision_app(backend=NotTrainedInferenceBackend())
+    cv_app = create_cropvision_app(
+        backend=NotTrainedInferenceBackend(),
+        service_token=synth_cred,
+    )
     with TestClient(cv_app) as client:
         ready = client.get("/health/ready")
         assert ready.status_code == 200
         assert ready.json()["model_loaded"] is False
         assert ready.json()["default_status"] == "NOT_TRAINED"
+        assert ready.json()["auth_configured"] is True
 
         res = client.post(
             "/v1/infer",
+            headers={"X-CropVision-Service-Token": synth_cred},
             data={"crop_code": "rice"},
             files={"file": ("leaf.jpg", img_bytes, "image/jpeg")},
         )
@@ -303,15 +314,25 @@ def test_http_inference_client_sanitizes_transport_errors_and_logs(
     monkeypatch.setattr(httpx.Client, "post", _boom)
     caplog.set_level(logging.DEBUG, logger="geobal.inference")
 
-    out = HttpInferenceClient("https://cv.example.test", timeout_seconds=1.5).predict(
-        _make_textured_jpeg(), crop_code="maize"
-    )
+    synth_cred = "cv-synth-err-" + ("r" * 24)
+    out = HttpInferenceClient(
+        "https://cv.example.test",
+        timeout_seconds=1.5,
+        service_token=synth_cred,
+    ).predict(_make_textured_jpeg(), crop_code="maize")
     assert out.status == "MODEL_UNAVAILABLE"
     assert out.model_version == "none"
     assert out.message == "CropVision service unreachable."
     assert "INFERENCE_SERVICE_UNREACHABLE" in out.uncertainty_flags
 
-    markers = ("internal-cv.corp.local", "8443", "supersecret_tok_99", "leakme123", "https://")
+    markers = (
+        "internal-cv.corp.local",
+        "8443",
+        "supersecret_tok_99",
+        "leakme123",
+        "https://",
+        synth_cred,
+    )
     for marker in markers:
         assert marker not in out.message
         assert marker not in caplog.text
@@ -330,8 +351,16 @@ def test_http_inference_client_multipart_mime_bytes_rejection_and_compat(
     captured: list[dict[str, object]] = []
 
     class _FakeClient:
-        def __init__(self, *, timeout: float) -> None:
+        def __init__(
+            self,
+            *,
+            timeout: float,
+            follow_redirects: bool = True,
+            trust_env: bool = True,
+        ) -> None:
             self.timeout = timeout
+            self.follow_redirects = follow_redirects
+            self.trust_env = trust_env
 
         def __enter__(self) -> _FakeClient:
             return self
@@ -345,8 +374,19 @@ def test_http_inference_client_multipart_mime_bytes_rejection_and_compat(
             *,
             data: dict[str, str],
             files: dict[str, tuple[str, bytes, str]] | None,
+            headers: dict[str, str] | None = None,
         ) -> httpx.Response:
-            captured.append({"url": url, "timeout": self.timeout, "data": data, "files": files})
+            captured.append(
+                {
+                    "url": url,
+                    "timeout": self.timeout,
+                    "follow_redirects": self.follow_redirects,
+                    "trust_env": self.trust_env,
+                    "data": data,
+                    "files": files,
+                    "headers": headers or {},
+                }
+            )
             return httpx.Response(
                 200,
                 json={
@@ -357,8 +397,13 @@ def test_http_inference_client_multipart_mime_bytes_rejection_and_compat(
                 },
             )
 
+    synth_cred = "cv-synth-mime-" + ("n" * 24)
     monkeypatch.setattr(httpx, "Client", _FakeClient)
-    client = HttpInferenceClient("https://cv.example.test/", timeout_seconds=4.25)
+    client = HttpInferenceClient(
+        "https://cv.example.test/",
+        timeout_seconds=4.25,
+        service_token=synth_cred,
+    )
 
     def _make_textured_bytes(fmt: str) -> bytes:
         img = Image.new("RGB", (200, 200), color=(55, 115, 55))
@@ -382,6 +427,9 @@ def test_http_inference_client_multipart_mime_bytes_rejection_and_compat(
         call = captured[-1]
         assert call["url"] == "https://cv.example.test/v1/infer"
         assert call["timeout"] == 4.25
+        assert call["follow_redirects"] is False
+        assert call["trust_env"] is False
+        assert call["headers"] == {"X-CropVision-Service-Token": synth_cred}
         assert call["data"] == {"crop_code": "maize"}
         files = call["files"]
         assert isinstance(files, dict)
@@ -412,3 +460,538 @@ def test_http_inference_client_multipart_mime_bytes_rejection_and_compat(
     assert rej_big.quality is not None
     assert rej_big.quality.issues == ["IMAGE_TOO_LARGE"]
     assert len(captured) == sent_before
+
+
+# ---------------------------------------------------------------------------
+# Phase 24A.2.2: CropVision Service Authentication & Trust Boundary Tests
+# ---------------------------------------------------------------------------
+
+
+def _synth_cv_cred(label: str) -> str:
+    """Explicitly synthetic opaque credential (>= 24 printable ASCII chars)."""
+    return f"cv-synth-{label}-" + ("z" * 24)
+
+
+def _make_asgi_scope(
+    *,
+    method: str = "POST",
+    path: str = "/v1/infer",
+    raw_path: bytes | None = None,
+    headers: list[tuple[bytes, bytes]] | None = None,
+    query_string: bytes = b"",
+) -> dict[str, object]:
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "https",
+        "path": path,
+        "raw_path": path.encode("ascii") if raw_path is None else raw_path,
+        "query_string": query_string,
+        "root_path": "",
+        "headers": headers or [],
+        "server": ("cropvision.internal.test", 443),
+    }
+
+
+def _invoke_asgi_sync(
+    app: object,
+    scope: dict[str, object],
+    *,
+    body_bytes: bytes = b"",
+    fail_on_receive: bool = True,
+) -> tuple[int, dict[str, str], bytes, int]:
+    """Invoke ASGI app directly via asyncio.run without allocating huge bodies."""
+    import asyncio
+    from collections.abc import Awaitable, Callable
+    from typing import Any, cast
+
+    asgi_app = cast(Callable[[Any, Any, Any], Awaitable[None]], app)
+    receive_calls = 0
+    status_code = 0
+    resp_headers: dict[str, str] = {}
+    body_parts: list[bytes] = []
+
+    async def _receive() -> dict[str, object]:
+        nonlocal receive_calls
+        receive_calls += 1
+        if fail_on_receive:
+            raise AssertionError("ASGI receive() must not be called on unauthorized request")
+        return {"type": "http.request", "body": body_bytes, "more_body": False}
+
+    async def _send(message: dict[str, object]) -> None:
+        nonlocal status_code
+        if message["type"] == "http.response.start":
+            status_code = int(str(message["status"]))
+            raw_headers = cast(list[tuple[bytes, bytes]], message.get("headers", []))
+            for k, v in raw_headers:
+                resp_headers[k.decode("latin-1").lower()] = v.decode("latin-1")
+        elif message["type"] == "http.response.body":
+            chunk = message.get("body", b"")
+            assert isinstance(chunk, (bytes, bytearray))
+            body_parts.append(bytes(chunk))
+
+    asyncio.run(asgi_app(scope, _receive, _send))
+    return status_code, resp_headers, b"".join(body_parts), receive_calls
+
+
+def test_cv_auth_t01_to_t13_header_and_channel_enforcement() -> None:
+    """CV-AUTH-T01..T13: canonical header only; reject missing/bad/dup/alt channels."""
+    from services.cropvision.app.main import create_cropvision_app
+
+    hdr = "X-CropVision-Service-Token"
+    active = _synth_cv_cred("active01")
+    cv_app = create_cropvision_app(backend=NotTrainedInferenceBackend(), service_token=active)
+    img = _make_textured_jpeg()
+
+    with TestClient(cv_app) as client:
+        # T01: missing header
+        r01 = client.post("/v1/infer", files={"file": ("leaf.jpg", img, "image/jpeg")})
+        assert r01.status_code == 401
+        assert r01.headers["cache-control"] == "no-store"
+
+        # T02: empty credential
+        assert client.post("/v1/infer", headers={hdr: ""}).status_code == 401
+
+        # T03: incorrect credential
+        wrong = _synth_cv_cred("wrong01")
+        assert client.post("/v1/infer", headers={hdr: wrong}).status_code == 401
+
+        # T04: valid active credential accepted
+        r04 = client.post(
+            "/v1/infer",
+            headers={hdr: active},
+            data={"crop_code": "maize"},
+            files={"file": ("leaf.jpg", img, "image/jpeg")},
+        )
+        assert r04.status_code == 200
+        assert r04.json()["status"] == "NOT_TRAINED"
+
+        # T05: malformed (comma / too short / padded)
+        for bad in ("short", f" {active}", f"{active} ", f"{active},other"):
+            assert client.post("/v1/infer", headers={hdr: bad}).status_code == 401
+
+        # T06: whitespace-only
+        assert client.post("/v1/infer", headers={hdr: " " * 30}).status_code == 401
+
+        # T10: query-string credential rejected
+        assert client.post(f"/v1/infer?token={active}&crop_code=maize").status_code == 401
+
+        # T11: cookie credential rejected
+        assert client.post("/v1/infer", headers={"Cookie": f"{hdr}={active}"}).status_code == 401
+
+        # T12: multipart field credential rejected
+        assert client.post("/v1/infer", data={"service_token": active}).status_code == 401
+
+        # T13: unrelated Authorization Bearer or X-Metrics-Token rejected
+        assert (
+            client.post("/v1/infer", headers={"Authorization": f"Bearer {active}"}).status_code
+            == 401
+        )
+        assert client.post("/v1/infer", headers={"X-Metrics-Token": active}).status_code == 401
+
+    # T07: non-ASCII / unsupported encoding rejected safely via direct ASGI
+    status_t07, _, _, rc_t07 = _invoke_asgi_sync(
+        cv_app,
+        _make_asgi_scope(headers=[(b"x-cropvision-service-token", b"\xff\xfe" + b"a" * 28)]),
+    )
+    assert status_t07 == 401 and rc_t07 == 0
+
+    # T08 & T09: duplicate and ambiguous credential headers rejected
+    status_t08, _, _, rc_t08 = _invoke_asgi_sync(
+        cv_app,
+        _make_asgi_scope(
+            headers=[
+                (b"x-cropvision-service-token", active.encode("ascii")),
+                (b"x-cropvision-service-token", active.encode("ascii")),
+            ]
+        ),
+    )
+    assert status_t08 == 401 and rc_t08 == 0
+
+    status_t09, _, _, rc_t09 = _invoke_asgi_sync(
+        cv_app,
+        _make_asgi_scope(
+            headers=[
+                (b"x-cropvision-service-token", active.encode("ascii")),
+                (b"x-cropvision-service-token", _synth_cv_cred("ambig").encode("ascii")),
+            ]
+        ),
+    )
+    assert status_t09 == 401 and rc_t09 == 0
+
+
+def test_cv_auth_t14_to_t22_config_fail_closed_compare_routes_and_lifespan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CV-AUTH-T14..T22."""
+    import hmac
+
+    from services.cropvision.app.main import create_cropvision_app
+
+    hdr = "X-CropVision-Service-Token"
+    # T14: missing config fails closed (503)
+    monkeypatch.delenv("CROPVISION_SERVICE_TOKEN", raising=False)
+    monkeypatch.delenv("CROPVISION_SERVICE_PREVIOUS_TOKEN", raising=False)
+    app_missing = create_cropvision_app(backend=NotTrainedInferenceBackend())
+    with TestClient(app_missing) as c_miss:
+        assert c_miss.post("/v1/infer").status_code == 503
+
+    # T15: explicit blank config fails closed even if env var is set
+    active = _synth_cv_cred("envset")
+    monkeypatch.setenv("CROPVISION_SERVICE_TOKEN", active)
+    app_blank = create_cropvision_app(backend=NotTrainedInferenceBackend(), service_token="")
+    with TestClient(app_blank) as c_blank:
+        assert c_blank.post("/v1/infer", headers={hdr: active}).status_code == 503
+
+    # T16: invalid config (too short / whitespace / ctrl) fails closed (503)
+    for bad_cfg in ("too-short", " " * 32, f"bad\n{active}"):
+        app_bad = create_cropvision_app(backend=NotTrainedInferenceBackend(), service_token=bad_cfg)
+        with TestClient(app_bad) as c_bad:
+            assert c_bad.post("/v1/infer").status_code == 503
+
+    # T17: verify hmac.compare_digest primitive is invoked for comparison
+    compare_calls = 0
+    real_compare = hmac.compare_digest
+
+    def _spy_compare(a: bytes | str, b: bytes | str) -> bool:
+        nonlocal compare_calls
+        compare_calls += 1
+        return real_compare(a, b)
+
+    monkeypatch.setattr(hmac, "compare_digest", _spy_compare)
+    cv_app = create_cropvision_app(backend=NotTrainedInferenceBackend(), service_token=active)
+    with TestClient(cv_app) as client:
+        assert client.post("/v1/infer", headers={hdr: active}).status_code == 200
+        assert compare_calls >= 1
+
+        # T18, T19, T20: route aliases, trailing slashes, docs, alternate methods require auth
+        for method, path in (
+            ("POST", "/v1/infer/"),
+            ("GET", "/v1/infer"),
+            ("PUT", "/v1/infer"),
+            ("GET", "/docs"),
+            ("GET", "/redoc"),
+            ("GET", "/openapi.json"),
+            ("POST", "/health/live"),
+            ("POST", "/health/ready"),
+        ):
+            resp = client.request(method, path, follow_redirects=False)
+            assert resp.status_code == 401, (method, path)
+
+        # T22: repeated invalid attempts do not alter auth state or grant access
+        wrong = _synth_cv_cred("repeatwrong")
+        for _ in range(5):
+            assert client.post("/v1/infer", headers={hdr: wrong}).status_code == 401
+        assert client.post("/v1/infer", headers={hdr: wrong}).status_code == 401
+
+    # T19 raw_path traversal check on allowlisted health path
+    st_trav, _, _, rc_trav = _invoke_asgi_sync(
+        cv_app,
+        _make_asgi_scope(method="GET", path="/health/live", raw_path=b"/health/../health/live"),
+    )
+    assert st_trav == 401 and rc_trav == 0
+
+    # T21: lifespan startup/shutdown works seamlessly
+    assert cv_app.state.auth_config.configured is True
+
+
+def test_cv_body_t01_to_t10_pre_body_asgi_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CV-BODY-T01..T10: unauthorized requests never call receive(), decoder, or backend."""
+    from unittest.mock import MagicMock
+
+    import ml.inference.quality as q_mod
+    from services.cropvision.app.main import create_cropvision_app
+
+    hdr = "X-CropVision-Service-Token"
+    active = _synth_cv_cred("prebody")
+    backend_spy = MagicMock(wraps=NotTrainedInferenceBackend())
+    decoder_spy = MagicMock(side_effect=AssertionError("Image decoder must not execute"))
+    monkeypatch.setattr(q_mod, "assess_image_quality", decoder_spy)
+
+    cv_app = create_cropvision_app(backend=backend_spy, service_token=active)
+    multipart_headers = [
+        (b"content-type", b"multipart/form-data; boundary=----synthboundary"),
+        (b"content-length", b"999999999"),
+    ]
+
+    # T01 & T05 & T06: missing credential + malformed multipart + huge Content-Length
+    st1, _, _, rc1 = _invoke_asgi_sync(cv_app, _make_asgi_scope(headers=multipart_headers))
+    assert st1 == 401 and rc1 == 0
+
+    # T02: invalid credential
+    bad_bytes = _synth_cv_cred("bad").encode("ascii")
+    st2, _, _, rc2 = _invoke_asgi_sync(
+        cv_app,
+        _make_asgi_scope(headers=[*multipart_headers, (b"x-cropvision-service-token", bad_bytes)]),
+    )
+    assert st2 == 401 and rc2 == 0
+
+    # T03: duplicate credential header
+    st3, _, _, rc3 = _invoke_asgi_sync(
+        cv_app,
+        _make_asgi_scope(
+            headers=[
+                *multipart_headers,
+                (b"x-cropvision-service-token", active.encode("ascii")),
+                (b"x-cropvision-service-token", active.encode("ascii")),
+            ]
+        ),
+    )
+    assert st3 == 401 and rc3 == 0
+
+    # T04: invalid auth configuration
+    unconf_app = create_cropvision_app(backend=backend_spy, service_token="")
+    st4, _, _, rc4 = _invoke_asgi_sync(unconf_app, _make_asgi_scope(headers=multipart_headers))
+    assert st4 == 503 and rc4 == 0
+
+    # T07 & T08: zero decoder and backend calls across all unauthorized attempts
+    decoder_spy.assert_not_called()
+    backend_spy.predict.assert_not_called()
+
+    # T09 & T10: valid credential delegates to normal parsing and existing validation
+    monkeypatch.undo()
+    real_cv_app = create_cropvision_app(backend=NotTrainedInferenceBackend(), service_token=active)
+    with TestClient(real_cv_app) as client:
+        ok_resp = client.post(
+            "/v1/infer",
+            headers={hdr: active},
+            data={"crop_code": "maize"},
+            files={"file": ("leaf.jpg", _make_textured_jpeg(), "image/jpeg")},
+        )
+        assert ok_resp.status_code == 200
+        assert ok_resp.json()["status"] == "NOT_TRAINED"
+
+        bad_img_resp = client.post(
+            "/v1/infer",
+            headers={hdr: active},
+            files={"file": ("bad.jpg", b"\xff\xd8\xfftruncated", "image/jpeg")},
+        )
+        assert bad_img_resp.status_code == 200
+        assert bad_img_resp.json()["quality_status"] == "POOR_QUALITY_RECAPTURE"
+        assert "UNREADABLE_IMAGE" in bad_img_resp.json()["quality_issues"]
+
+
+def test_cv_client_redirects_errors_isolation_and_no_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CV-CLIENT-T01..T22 (complementing MIME/bytes/rejection tests above)."""
+    import httpx
+    from app.core.config import Settings
+    from app.main import create_app
+
+    cred = _synth_cv_cred("client01")
+    img = _make_textured_jpeg()
+
+    # T04, T05, T06: invalid client config blocks outbound HTTP entirely
+    def _must_not_send(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("httpx.Client must not be constructed on invalid config")
+
+    monkeypatch.setattr(httpx, "Client", _must_not_send)
+    short_val = "s" * 5
+    for bad_client in (
+        HttpInferenceClient("https://cv.example.test", service_token=""),
+        HttpInferenceClient("https://cv.example.test", service_token=short_val),
+        HttpInferenceClient("http://cv.internal.local", service_token=cred),
+    ):
+        out_bad = bad_client.predict(img, crop_code="maize")
+        assert out_bad.status == "MODEL_UNAVAILABLE"
+        assert "INFERENCE_CONFIG_INVALID" in out_bad.uncertainty_flags
+
+    # T07: remote disabled preserves NotTrainedInferenceBackend
+    monkeypatch.undo()
+    disabled_app = create_app(
+        settings=Settings(
+            geobal_env="development",
+            database_url="sqlite:///:memory:",
+            redis_url="memory://test",
+            storage_backend="local",
+            cropvision_service_url="",
+        )
+    )
+    assert isinstance(disabled_app.state.inference_backend, NotTrainedInferenceBackend)
+
+    # T14, T15, T16..T19: redirects (301/302/307/308) and 401/503 never forward/leak credential
+    seen_urls: list[str] = []
+    real_client_cls = httpx.Client
+
+    for code in (301, 302, 307, 308, 401, 503):
+        seen_urls.clear()
+
+        def _handler(request: httpx.Request, _code: int = code) -> httpx.Response:
+            seen_urls.append(str(request.url))
+            assert request.headers["X-CropVision-Service-Token"] == cred
+            assert cred not in str(request.url)
+            assert cred.encode("ascii") not in request.content
+            headers = {"Location": "https://evil.example.test/steal"} if _code < 400 else {}
+            return httpx.Response(_code, headers=headers, json={"detail": f"err-{cred}"})
+
+        transport = httpx.MockTransport(_handler)
+
+        def _make_client(
+            *_args: object, _t: httpx.MockTransport = transport, **kwargs: object
+        ) -> httpx.Client:
+            assert kwargs.get("follow_redirects") is False
+            assert kwargs.get("trust_env") is False
+            return real_client_cls(transport=_t, follow_redirects=False, trust_env=False)
+
+        monkeypatch.setattr(httpx, "Client", _make_client)
+        out = HttpInferenceClient("https://cv.example.test", service_token=cred).predict(
+            img, crop_code="maize"
+        )
+        assert len(seen_urls) == 1
+        assert seen_urls[0] == "https://cv.example.test/v1/infer"
+        assert out.status == "MODEL_UNAVAILABLE"
+        assert "INFERENCE_HTTP_ERROR" in out.uncertainty_flags
+        assert cred not in out.message
+
+    # T20: credential is not set as a global header on unrelated HTTP clients
+    monkeypatch.undo()
+    unrelated_seen: list[str] = []
+    with httpx.Client(
+        transport=httpx.MockTransport(
+            lambda req: (
+                unrelated_seen.append(str(req.headers)),
+                httpx.Response(200, text="ok"),
+            )[1]
+        )
+    ) as other_client:
+        other_client.get("https://other.example.test/ping")
+    assert "x-cropvision-service-token" not in unrelated_seen[0].lower()
+
+    # T22: no fallback to unauthenticated remote inference on 401
+    attempts = 0
+
+    def _always_401(req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        assert "X-CropVision-Service-Token" in req.headers
+        return httpx.Response(401, json={"detail": "Unauthorized."})
+
+    def _make_401_client(*_args: object, **_kwargs: object) -> httpx.Client:
+        return real_client_cls(
+            transport=httpx.MockTransport(_always_401), follow_redirects=False, trust_env=False
+        )
+
+    monkeypatch.setattr(httpx, "Client", _make_401_client)
+    out_401 = HttpInferenceClient("https://cv.example.test", service_token=cred).predict(img)
+    assert attempts == 1
+    assert out_401.status == "MODEL_UNAVAILABLE"
+
+
+def test_cv_rot_t01_to_t13_controlled_credential_rotation(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """CV-ROT-T01..T13: initial A -> overlap B+A -> final B -> invalid/dup fail closed."""
+    import logging
+
+    from services.cropvision.app.main import create_cropvision_app
+
+    hdr = "X-CropVision-Service-Token"
+    tok_a = _synth_cv_cred("rotA")
+    tok_b = _synth_cv_cred("rotB")
+    tok_unknown = _synth_cv_cred("rotU")
+    caplog.set_level(logging.DEBUG, logger="geobal.cropvision")
+
+    # Initial state: active=A, previous=absent
+    app_init = create_cropvision_app(service_token=tok_a)
+    with TestClient(app_init) as c1:
+        assert c1.post("/v1/infer", headers={hdr: tok_a}).status_code == 200
+        assert c1.post("/v1/infer", headers={hdr: tok_b}).status_code == 401
+
+    # Overlap state: active=B, previous=A
+    app_overlap = create_cropvision_app(service_token=tok_b, previous_service_token=tok_a)
+    with TestClient(app_overlap) as c2:
+        assert c2.post("/v1/infer", headers={hdr: tok_b}).status_code == 200
+        assert c2.post("/v1/infer", headers={hdr: tok_a}).status_code == 200
+        assert c2.post("/v1/infer", headers={hdr: tok_unknown}).status_code == 401
+
+    # Final state (restart-based reload): active=B, previous=absent
+    app_final = create_cropvision_app(service_token=tok_b)
+    with TestClient(app_final) as c3:
+        assert c3.post("/v1/infer", headers={hdr: tok_a}).status_code == 401
+        assert c3.post("/v1/infer", headers={hdr: tok_b}).status_code == 200
+
+    # T08: previous without valid active fails closed
+    app_prev_only = create_cropvision_app(service_token="", previous_service_token=tok_a)
+    with TestClient(app_prev_only) as c4:
+        assert c4.post("/v1/infer", headers={hdr: tok_a}).status_code == 503
+
+    # T09: invalid previous credential fails closed
+    bad_prev_val = "b" * 8
+    app_bad_prev = create_cropvision_app(
+        service_token=tok_b, previous_service_token=bad_prev_val
+    )
+    with TestClient(app_bad_prev) as c5:
+        assert c5.post("/v1/infer", headers={hdr: tok_b}).status_code == 503
+
+    # T10: duplicate active == previous fails closed
+    app_dup = create_cropvision_app(service_token=tok_a, previous_service_token=tok_a)
+    with TestClient(app_dup) as c6:
+        assert c6.post("/v1/infer", headers={hdr: tok_a}).status_code == 503
+
+    # T11: zero credential disclosure in logs during rotation
+    for secret in (tok_a, tok_b, tok_unknown):
+        assert secret not in caplog.text
+
+
+def test_cv_health_and_secret_disclosure_matrices(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """CV-HEALTH-T01..T07 & CV-SECRET-T01..T12."""
+    import logging
+
+    from services.cropvision.app.main import create_cropvision_app
+
+    hdr = "X-CropVision-Service-Token"
+    active = _synth_cv_cred("CANARY_ACT_11")
+    previous = _synth_cv_cred("CANARY_PRV_22")
+    invalid = _synth_cv_cred("CANARY_INV_33")
+    caplog.set_level(logging.DEBUG, logger="geobal.cropvision")
+
+    # Unconfigured service: live=200, ready=503 (never falsely healthy)
+    app_unconf = create_cropvision_app(service_token="")
+    with TestClient(app_unconf) as c_un:
+        live = c_un.get("/health/live")
+        ready = c_un.get("/health/ready")
+        assert live.status_code == 200
+        assert ready.status_code == 503
+        assert ready.json()["auth_configured"] is False
+        assert ready.json()["model_loaded"] is False
+        assert ready.json()["default_status"] == "NOT_TRAINED"
+
+    # Configured service: live=200, ready=200 with NOT_TRAINED preserved, zero leaks
+    app_conf = create_cropvision_app(service_token=active, previous_service_token=previous)
+    assert active not in repr(app_conf.state.auth_config)
+    assert previous not in repr(app_conf.state.auth_config)
+    with TestClient(app_conf) as c_ok:
+        live_ok = c_ok.get("/health/live")
+        ready_ok = c_ok.get("/health/ready")
+        assert live_ok.status_code == 200
+        assert ready_ok.status_code == 200
+        assert ready_ok.json()["auth_configured"] is True
+        assert ready_ok.json()["model_loaded"] is False
+        assert ready_ok.json()["default_status"] == "NOT_TRAINED"
+
+        err_resp = c_ok.post("/v1/infer", headers={hdr: invalid})
+        assert err_resp.status_code == 401
+
+        ok_resp = c_ok.post(
+            "/v1/infer",
+            headers={hdr: active},
+            data={"crop_code": "maize"},
+            files={"file": ("leaf.jpg", _make_textured_jpeg(), "image/jpeg")},
+        )
+        assert ok_resp.status_code == 200
+
+        # Non-GET health/readiness cannot invoke protected inference
+        assert c_ok.post("/health/live").status_code == 401
+        assert c_ok.post("/health/ready").status_code == 401
+
+        for canary in (active, previous, invalid):
+            assert canary not in live_ok.text
+            assert canary not in ready_ok.text
+            assert canary not in err_resp.text
+            assert canary not in ok_resp.text
+            assert canary not in caplog.text

@@ -147,11 +147,13 @@ def test_reject_decompression_bomb_warning_and_error_and_format_mismatch() -> No
 
 
 def test_cropvision_rejects_oversized_upload_with_413() -> None:
-    cv_app = create_cropvision_app()
+    synth_auth = "cv-synth-413-" + "a" * 24
+    cv_app = create_cropvision_app(service_token=synth_auth)
     oversized = b"\xff\xd8\xff" + b"0" * (10 * 1024 * 1024 + 16)
     with TestClient(cv_app) as client:
         res = client.post(
             "/v1/infer",
+            headers={"X-CropVision-Service-Token": synth_auth},
             files={"file": ("huge.jpg", oversized, "image/jpeg")},
         )
     assert res.status_code == 413
