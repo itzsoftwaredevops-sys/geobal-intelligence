@@ -145,6 +145,88 @@ class Settings(BaseSettings):
     jwt_audience: str = "geobal-clients"
     cookie_secure: bool | None = None
 
+    # Inference admission quotas (Phase 24 — NO unvalidated production numerical defaults)
+    inference_rate_limit_user_max: int | None = None
+    inference_rate_limit_user_window_seconds: int | None = None
+    inference_rate_limit_tenant_max: int | None = None
+    inference_rate_limit_tenant_window_seconds: int | None = None
+    inference_admission_backend: Literal["redis", "memory"] | None = None
+
+    @field_validator(
+        "inference_rate_limit_user_max",
+        "inference_rate_limit_user_window_seconds",
+        "inference_rate_limit_tenant_max",
+        "inference_rate_limit_tenant_window_seconds",
+        mode="before",
+    )
+    @classmethod
+    def _parse_optional_strict_int(cls, value: object) -> int | None:
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            raise ValueError("Inference quota settings must be positive integers, not booleans.")
+        if isinstance(value, float):
+            raise ValueError("Inference quota settings must be exact positive integers.")
+        if isinstance(value, str):
+            stripped = value.strip()
+            if stripped == "":
+                return None
+            if not stripped.isascii() or not stripped.isdigit():
+                raise ValueError("Inference quota settings must be base-10 positive integers.")
+            return int(stripped, 10)
+        if isinstance(value, int):
+            return value
+        raise ValueError("Inference quota settings must be exact positive integers.")
+
+    @field_validator("inference_rate_limit_user_max", "inference_rate_limit_tenant_max")
+    @classmethod
+    def _validate_inference_quota_max(cls, value: int | None) -> int | None:
+        if value is None:
+            return None
+        # Technical representation safety bounds only — NOT validated production capacity defaults.
+        if value < 1 or value > 1_000_000:
+            raise ValueError(
+                "INFERENCE_RATE_LIMIT_*_MAX must be between 1 and 1000000."
+            )
+        return value
+
+    @field_validator(
+        "inference_rate_limit_user_window_seconds",
+        "inference_rate_limit_tenant_window_seconds",
+    )
+    @classmethod
+    def _validate_inference_quota_window(cls, value: int | None) -> int | None:
+        if value is None:
+            return None
+        # Technical representation safety bounds only — NOT validated production capacity defaults.
+        if value < 1 or value > 86_400:
+            raise ValueError(
+                "INFERENCE_RATE_LIMIT_*_WINDOW_SECONDS must be between 1 and 86400."
+            )
+        return value
+
+    @property
+    def inference_quotas_configured(self) -> bool:
+        return all(
+            value is not None
+            for value in (
+                self.inference_rate_limit_user_max,
+                self.inference_rate_limit_user_window_seconds,
+                self.inference_rate_limit_tenant_max,
+                self.inference_rate_limit_tenant_window_seconds,
+            )
+        )
+
+    @property
+    def effective_inference_admission_backend(self) -> Literal["redis", "memory"]:
+        if self.inference_admission_backend is not None:
+            return self.inference_admission_backend
+        if self.geobal_env in {"demo", "staging", "production"} or self.redis_url.startswith(
+            ("redis://", "rediss://", "unix://")
+        ):
+            return "redis"
+        return "memory"
+
     # CropVision inference worker (Phase 5 / 24A.2.2) — empty defaults to NOT_TRAINED backend
     cropvision_service_url: str = ""
     cropvision_service_token: SecretStr = Field(default=SecretStr(""))
@@ -342,6 +424,50 @@ class Settings(BaseSettings):
                     raise ValueError(
                         "S3_VERIFY_TLS cannot be disabled in staging/production"
                     )
+
+        # Inference quota configuration invariants (OD-RP-02 / OD-RP-02.1)
+        quota_values = (
+            self.inference_rate_limit_user_max,
+            self.inference_rate_limit_user_window_seconds,
+            self.inference_rate_limit_tenant_max,
+            self.inference_rate_limit_tenant_window_seconds,
+        )
+        if any(v is not None for v in quota_values) and not all(
+            v is not None for v in quota_values
+        ):
+            raise ValueError(
+                "INFERENCE_RATE_LIMIT_* configuration is partial; set all four quota settings "
+                "or omit all."
+            )
+        if (
+            self.inference_rate_limit_user_max is not None
+            and self.inference_rate_limit_user_window_seconds is not None
+            and self.inference_rate_limit_tenant_max is not None
+            and self.inference_rate_limit_tenant_window_seconds is not None
+            and self.inference_rate_limit_user_window_seconds
+            >= self.inference_rate_limit_tenant_window_seconds
+            and self.inference_rate_limit_user_max > self.inference_rate_limit_tenant_max
+        ):
+            raise ValueError(
+                "INFERENCE_RATE_LIMIT_USER_MAX cannot exceed INFERENCE_RATE_LIMIT_TENANT_MAX "
+                "when the user window is greater than or equal to the tenant window."
+            )
+
+        if self.geobal_env in {"demo", "staging", "production"}:
+            if self.inference_admission_backend == "memory":
+                raise ValueError(
+                    "Memory-backed inference admission is prohibited outside development."
+                )
+            if not self.inference_quotas_configured:
+                raise ValueError(
+                    "INFERENCE_RATE_LIMIT_* settings must be explicitly configured in "
+                    "demo, staging, and production."
+                )
+            if not self.redis_url.startswith(("redis://", "rediss://", "unix://")):
+                raise ValueError(
+                    "REDIS_URL must use redis://, rediss://, or unix:// in "
+                    "demo, staging, and production."
+                )
 
         return self
 

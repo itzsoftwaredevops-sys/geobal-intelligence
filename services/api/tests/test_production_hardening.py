@@ -75,7 +75,11 @@ def test_security_headers_prometheus_metrics_and_telemetry_status(
         database_url=temp_db_url,
         storage_backend="local",
         local_storage_dir=str(tmp_path / "storage"),
-        redis_url="memory://prod-test",
+        redis_url="redis://localhost:6379/0",
+        inference_rate_limit_user_max=10,
+        inference_rate_limit_user_window_seconds=60,
+        inference_rate_limit_tenant_max=50,
+        inference_rate_limit_tenant_window_seconds=60,
         metrics_enabled=True,
         metrics_token="secret-scrape-token-123",  # noqa: S106
         sentry_dsn="",

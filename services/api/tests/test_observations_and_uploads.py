@@ -85,6 +85,11 @@ def test_observations_idempotency_secure_upload_exif_strip_and_not_trained(
         storage_backend="local",
         local_storage_dir=str(tmp_path / "media"),
         redis_url="memory://test",
+        inference_admission_backend="memory",
+        inference_rate_limit_user_max=10,
+        inference_rate_limit_user_window_seconds=60,
+        inference_rate_limit_tenant_max=20,
+        inference_rate_limit_tenant_window_seconds=60,
         max_upload_bytes=16384,
     )
     app = create_app(

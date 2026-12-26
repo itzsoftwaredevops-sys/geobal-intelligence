@@ -32,7 +32,7 @@ from app.api.schemas_agriculture import (
 from app.core.logging import request_id_ctx
 from app.core.rbac import AuthContext, get_auth_context, get_db_session, require_farm_access
 from app.core.schemas import CropVisionStatus, PaginatedResponse, PaginationMeta
-from app.core.security import enforce_rate_limit
+from app.core.security import enforce_inference_rate_limits, enforce_rate_limit
 from app.db.models import (
     Crop,
     CropCycle,
@@ -420,6 +420,16 @@ def analyze_observation(
             detail="The requested observation could not be found in your scope.",
         )
     require_farm_access(db, auth, obs.farm_id, "observations:write", write=True)
+
+    # Mandatory atomic user + tenant quota admission strictly AFTER auth/RBAC/ownership
+    # and strictly BEFORE image storage retrieval, decoding, or inference execution.
+    enforce_inference_rate_limits(
+        request.app.state.cache,
+        request.app.state.settings,
+        user_id=auth.user.id,
+        organization_id=obs.organization_id,
+        metrics=request.app.state.metrics,
+    )
 
     first_image = db.scalar(
         sa.select(CropImage)

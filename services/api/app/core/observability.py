@@ -10,6 +10,40 @@ from dataclasses import dataclass
 from app.core.config import Settings
 
 _LATENCY_BUCKETS: tuple[float, ...] = (0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
+_ALLOWED_INFERENCE_OUTCOMES: frozenset[str] = frozenset(
+    {"ADMITTED", "QUOTA_EXCEEDED", "ADMISSION_UNAVAILABLE"}
+)
+_ALLOWED_INFERENCE_REASONS: frozenset[str] = frozenset(
+    {
+        "ADMITTED",
+        "USER_EXHAUSTED",
+        "TENANT_EXHAUSTED",
+        "BOTH_EXHAUSTED",
+        "config_missing",
+        "unsupported_adapter",
+        "fallback_prohibited",
+        "invalid_quota_keys",
+        "invalid_quota_limit",
+        "invalid_quota_window",
+        "invalid_key_count",
+        "duplicate_keys",
+        "invalid_arg_count",
+        "invalid_args",
+        "invalid_key_type",
+        "invalid_counter",
+        "counter_out_of_range",
+        "missing_ttl",
+        "invalid_ttl",
+        "invalid_script_response",
+        "redis_timeout",
+        "redis_auth_failed",
+        "redis_connection_failed",
+        "redis_command_failed",
+        "cache_unhealthy",
+        "memory_quota_capacity_exceeded",
+        "other",
+    }
+)
 _UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
@@ -28,6 +62,7 @@ class MetricsRegistry:
         self._requests: dict[tuple[str, str, int], int] = {}
         self._errors: dict[tuple[str, str], int] = {}
         self._rate_limit_blocks: int = 0
+        self._inference_admissions: dict[tuple[str, str], int] = {}
         self._duration_sum: dict[str, float] = {}
         self._duration_count: dict[str, int] = {}
         self._duration_buckets: dict[tuple[str, float], int] = {}
@@ -59,6 +94,15 @@ class MetricsRegistry:
             self._dependency_health_failures[component] = (
                 self._dependency_health_failures.get(component, 0) + 1
             )
+
+    def record_inference_admission(self, outcome: str, reason: str) -> None:
+        safe_outcome = (
+            outcome if outcome in _ALLOWED_INFERENCE_OUTCOMES else "ADMISSION_UNAVAILABLE"
+        )
+        safe_reason = reason if reason in _ALLOWED_INFERENCE_REASONS else "other"
+        key = (safe_outcome, safe_reason)
+        with self._lock:
+            self._inference_admissions[key] = self._inference_admissions.get(key, 0) + 1
 
     def record_idempotency_conflict(self, route: str, reason: str) -> None:
         key = (normalize_metric_path(route), reason)
@@ -177,6 +221,17 @@ class MetricsRegistry:
                     "# HELP geobal_rate_limit_blocks_total Total HTTP 429 rate-limit blocks.",
                     "# TYPE geobal_rate_limit_blocks_total counter",
                     f"geobal_rate_limit_blocks_total {self._rate_limit_blocks}",
+                    "# HELP geobal_inference_admission_total Inference admission decisions.",
+                    "# TYPE geobal_inference_admission_total counter",
+                ]
+            )
+            for (outcome, reason), count in sorted(self._inference_admissions.items()):
+                lines.append(
+                    f'geobal_inference_admission_total{{outcome="{outcome}",'
+                    f'reason="{reason}"}} {count}'
+                )
+            lines.extend(
+                [
                     "# HELP geobal_http_request_duration_seconds Request latency histogram.",
                     "# TYPE geobal_http_request_duration_seconds histogram",
                 ]

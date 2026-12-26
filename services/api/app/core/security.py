@@ -5,10 +5,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 import jwt
@@ -18,8 +19,11 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException, status
 
-from app.adapters.cache import CacheBackend
+from app.adapters.cache import AdmissionUnavailableError, CacheBackend
 from app.core.config import Settings
+from app.core.observability import MetricsRegistry
+
+_security_logger = logging.getLogger("geobal.security")
 
 _HASHER = PasswordHasher(type=Type.ID)
 _DUMMY_HASH = _HASHER.hash("geobal-dummy-password-for-timing-parity-123")
@@ -145,6 +149,49 @@ def decode_access_token(token: str, settings: Settings) -> dict[str, Any]:
         ) from exc
 
 
+class CodedHTTPException(HTTPException):
+    """HTTPException carrying an explicit stable public error code."""
+
+    def __init__(
+        self,
+        status_code: int,
+        detail: str,
+        *,
+        error_code: str,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(status_code=status_code, detail=detail, headers=headers)
+        self.error_code = error_code
+
+
+def _safe_record_inference_metric(
+    metrics: MetricsRegistry | None, outcome: str, reason: str
+) -> None:
+    if metrics is None:
+        return
+    try:
+        metrics.record_inference_admission(outcome, reason)
+    except Exception:  # noqa: BLE001
+        # Observability errors must never alter admission decisions.
+        _security_logger.debug("inference_admission_metric_failed")
+
+
+def _raise_admission_unavailable(
+    metrics: MetricsRegistry | None, reason: str
+) -> NoReturn:
+    _safe_record_inference_metric(metrics, "ADMISSION_UNAVAILABLE", reason)
+    _security_logger.warning(
+        "inference_admission_unavailable",
+        extra={"extra_fields": {"outcome": "ADMISSION_UNAVAILABLE", "reason": reason}},
+    )
+    raise CodedHTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Inference admission is temporarily unavailable.",
+        error_code="ADMISSION_UNAVAILABLE",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def enforce_rate_limit(
     cache: CacheBackend,
     bucket_key: str,
@@ -160,3 +207,89 @@ def enforce_rate_limit(
             detail="Too many requests. Please wait before trying again.",
             headers={"Retry-After": str(window_seconds)},
         )
+
+
+def enforce_inference_rate_limits(
+    cache: CacheBackend,
+    settings: Settings,
+    *,
+    user_id: UUID,
+    organization_id: UUID,
+    metrics: MetricsRegistry | None = None,
+) -> None:
+    """Atomically enforce tenant-scoped user and tenant aggregate inference quotas (OD-RP-01/05).
+
+    Must be called strictly AFTER authentication, RBAC, and tenant/ownership checks, and strictly
+    BEFORE image storage retrieval, decoding, or inference execution.
+    """
+    if not isinstance(user_id, UUID) or not isinstance(organization_id, UUID):
+        _raise_admission_unavailable(metrics, "invalid_quota_keys")
+
+    if not settings.inference_quotas_configured:
+        _raise_admission_unavailable(metrics, "config_missing")
+
+    user_limit = settings.inference_rate_limit_user_max
+    user_window = settings.inference_rate_limit_user_window_seconds
+    tenant_limit = settings.inference_rate_limit_tenant_max
+    tenant_window = settings.inference_rate_limit_tenant_window_seconds
+    if (
+        user_limit is None
+        or user_window is None
+        or tenant_limit is None
+        or tenant_window is None
+    ):
+        _raise_admission_unavailable(metrics, "config_missing")
+
+    if cache is None:
+        _raise_admission_unavailable(metrics, "unsupported_adapter")
+
+    is_redis = bool(getattr(cache, "is_distributed_redis", False))
+    if settings.geobal_env in {"demo", "staging", "production"} and not is_redis:
+        _raise_admission_unavailable(metrics, "unsupported_adapter")
+    if (
+        settings.geobal_env == "development"
+        and settings.effective_inference_admission_backend == "redis"
+        and not is_redis
+    ):
+        _raise_admission_unavailable(metrics, "fallback_prohibited")
+
+    # Tenant hash-tag keeps user and tenant keys co-located in the same Redis Cluster slot.
+    user_key = f"rl:v1:infer:{{{organization_id}}}:user:{user_id}"
+    tenant_key = f"rl:v1:infer:{{{organization_id}}}:tenant"
+
+    try:
+        result = cache.admit_inference_quota(
+            user_key=user_key,
+            tenant_key=tenant_key,
+            user_limit=user_limit,
+            user_window_seconds=user_window,
+            tenant_limit=tenant_limit,
+            tenant_window_seconds=tenant_window,
+        )
+    except AdmissionUnavailableError as exc:
+        _raise_admission_unavailable(metrics, exc.reason)
+
+    if not result.allowed:
+        if result.retry_after_seconds is None or result.retry_after_seconds < 1:
+            _raise_admission_unavailable(metrics, "invalid_ttl")
+        _safe_record_inference_metric(metrics, "QUOTA_EXCEEDED", result.reason)
+        _security_logger.info(
+            "inference_quota_exceeded",
+            extra={
+                "extra_fields": {
+                    "outcome": "QUOTA_EXCEEDED",
+                    "reason": result.reason,
+                }
+            },
+        )
+        raise CodedHTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Inference rate limit exceeded. Please wait before trying again.",
+            error_code="RATE_LIMITED",
+            headers={
+                "Retry-After": str(result.retry_after_seconds),
+                "Cache-Control": "no-store",
+            },
+        )
+
+    _safe_record_inference_metric(metrics, "ADMITTED", "ADMITTED")

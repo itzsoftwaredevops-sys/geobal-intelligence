@@ -118,7 +118,10 @@ def create_app(
     cache_backend: CacheBackend
     if cache is not None:
         cache_backend = cache
-    elif cfg.is_production_like or cfg.redis_url.startswith("redis"):
+    elif (
+        cfg.geobal_env in {"demo", "staging", "production"}
+        or cfg.effective_inference_admission_backend == "redis"
+    ):
         cache_backend = RedisCacheAdapter(
             cfg.redis_url, socket_timeout_seconds=cfg.redis_socket_timeout_seconds
         )
@@ -318,11 +321,19 @@ def create_app(
             403: "FORBIDDEN",
             404: "RESOURCE_NOT_FOUND",
             409: "CONFLICT",
+            413: "PAYLOAD_TOO_LARGE",
             429: "RATE_LIMITED",
+            503: "SERVICE_UNAVAILABLE",
         }
+        explicit_code = getattr(exc, "error_code", None)
+        resolved_code = (
+            explicit_code
+            if isinstance(explicit_code, str) and explicit_code
+            else code_map.get(exc.status_code, f"HTTP_{exc.status_code}")
+        )
         return _build_error_response(
             status_code=exc.status_code,
-            code=code_map.get(exc.status_code, f"HTTP_{exc.status_code}"),
+            code=resolved_code,
             message=str(exc.detail),
             headers=dict(exc.headers) if exc.headers else None,
         )

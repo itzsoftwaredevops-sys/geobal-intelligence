@@ -46,6 +46,15 @@ def test_cors_rejects_wildcard() -> None:
         Settings(geobal_env="development", cors_origins="*")
 
 
+_SYNTH_PROD_QUOTAS: dict[str, object] = {
+    "redis_url": "redis://localhost:6379/0",
+    "inference_rate_limit_user_max": 10,
+    "inference_rate_limit_user_window_seconds": 60,
+    "inference_rate_limit_tenant_max": 50,
+    "inference_rate_limit_tenant_window_seconds": 60,
+}
+
+
 def test_production_accepts_strong_secret_and_s3_creds() -> None:
     cfg = Settings(
         geobal_env="production",
@@ -54,6 +63,7 @@ def test_production_accepts_strong_secret_and_s3_creds() -> None:
         s3_endpoint_url="https://s3.example.test",
         s3_access_key_id="AKIA_TEST",
         s3_secret_access_key="SECRET_TEST",  # noqa: S106
+        **_SYNTH_PROD_QUOTAS,  # type: ignore[arg-type]
     )
     assert cfg.is_production_like is True
 
@@ -69,6 +79,7 @@ def test_cv_config_t01_t02_t13_t15_valid_https_dev_loopback_and_disabled() -> No
         storage_backend="local",
         cropvision_service_url="https://cropvision.internal.example.test/api/",
         cropvision_service_token=SecretStr(cred),
+        **_SYNTH_PROD_QUOTAS,  # type: ignore[arg-type]
     )
     assert prod_cfg.cropvision_service_url == "https://cropvision.internal.example.test/api/"
 
@@ -93,6 +104,7 @@ def test_cv_config_t01_t02_t13_t15_valid_https_dev_loopback_and_disabled() -> No
         storage_backend="local",
         cropvision_service_url="",
         cropvision_service_token=SecretStr(""),
+        **_SYNTH_PROD_QUOTAS,  # type: ignore[arg-type]
     )
     assert disabled.cropvision_service_url == ""
 
@@ -242,7 +254,9 @@ def test_api_config_imports_without_monorepo_root() -> None:
         "synth = 'cv-synth-standalone-' + ('q' * 24)\n"
         "s_https = cfg_mod.Settings(geobal_env='production', secret_key='p' * 48, "
         "storage_backend='local', cropvision_service_url='https://cv.example.test/api/', "
-        "cropvision_service_token=SecretStr(synth))\n"
+        "cropvision_service_token=SecretStr(synth), redis_url='redis://localhost:6379/0', "
+        "inference_rate_limit_user_max=10, inference_rate_limit_user_window_seconds=60, "
+        "inference_rate_limit_tenant_max=50, inference_rate_limit_tenant_window_seconds=60)\n"
         "assert synth not in repr(s_https) and synth not in str(s_https)\n"
         "s_loop = cfg_mod.Settings(geobal_env='development', storage_backend='local', "
         "cropvision_service_url='http://127.0.0.1:8010', "
@@ -462,6 +476,8 @@ def test_cropvision_config_pair_and_env_matrix(
         "cropvision_service_url": url,
         "cropvision_service_token": SecretStr(token_map[token_kind]),
     }
+    if env_name in {"demo", "staging", "production"}:
+        kwargs.update(_SYNTH_PROD_QUOTAS)
     if env_name in {"staging", "production"}:
         kwargs["secret_key"] = "p" * 48
     if expected_ok:
@@ -470,3 +486,174 @@ def test_cropvision_config_pair_and_env_matrix(
     else:
         with pytest.raises(ValidationError):
             Settings(**kwargs)  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# Phase 24: Inference Quota Configuration Contract (G01–G12 / OD-RP-02 / OD-RP-02.1)
+# ---------------------------------------------------------------------------
+
+
+def test_inference_quota_config_g01_to_g11() -> None:
+    # G01: Valid explicit development configuration
+    dev_mem = Settings(
+        geobal_env="development",
+        storage_backend="local",
+        redis_url="memory://dev",
+        inference_admission_backend="memory",
+        inference_rate_limit_user_max=5,
+        inference_rate_limit_user_window_seconds=60,
+        inference_rate_limit_tenant_max=10,
+        inference_rate_limit_tenant_window_seconds=60,
+    )
+    assert dev_mem.inference_quotas_configured is True
+    assert dev_mem.effective_inference_admission_backend == "memory"
+
+    # G02: Unconfigured development initializes cleanly without unvalidated defaults
+    dev_unconf = Settings(
+        geobal_env="development",
+        storage_backend="local",
+        redis_url="memory://dev",
+    )
+    assert dev_unconf.inference_quotas_configured is False
+    assert dev_unconf.inference_rate_limit_user_max is None
+    assert dev_unconf.inference_rate_limit_tenant_max is None
+
+    # G05: Development Redis admission accepted
+    dev_redis = Settings(
+        geobal_env="development",
+        storage_backend="local",
+        redis_url="redis://localhost:6379/0",
+        inference_admission_backend="redis",
+        inference_rate_limit_user_max=5,
+        inference_rate_limit_user_window_seconds=60,
+        inference_rate_limit_tenant_max=10,
+        inference_rate_limit_tenant_window_seconds=60,
+    )
+    assert dev_redis.effective_inference_admission_backend == "redis"
+
+    # G06, G07, G08: demo, staging, production require explicit quota configuration
+    for env_name in ("demo", "staging", "production"):
+        kw: dict[str, object] = {
+            "geobal_env": env_name,
+            "storage_backend": "local",
+            "redis_url": "redis://localhost:6379/0",
+        }
+        if env_name in {"staging", "production"}:
+            kw["secret_key"] = "p" * 48
+        with pytest.raises(ValidationError, match="INFERENCE_RATE_LIMIT"):
+            Settings(**kw)  # type: ignore[arg-type]
+
+    # G11: memory adapter and non-Redis URLs rejected outside development
+    for env_name in ("demo", "staging", "production"):
+        kw_mem: dict[str, object] = {
+            "geobal_env": env_name,
+            "storage_backend": "local",
+            "inference_admission_backend": "memory",
+            **_SYNTH_PROD_QUOTAS,
+        }
+        if env_name in {"staging", "production"}:
+            kw_mem["secret_key"] = "p" * 48
+        with pytest.raises(ValidationError, match="prohibited outside development"):
+            Settings(**kw_mem)  # type: ignore[arg-type]
+
+        kw_url: dict[str, object] = {
+            "geobal_env": env_name,
+            "storage_backend": "local",
+            **_SYNTH_PROD_QUOTAS,
+            "redis_url": "memory://forbidden",
+        }
+        if env_name in {"staging", "production"}:
+            kw_url["secret_key"] = "p" * 48
+        with pytest.raises(ValidationError, match="REDIS_URL"):
+            Settings(**kw_url)  # type: ignore[arg-type]
+
+    # G09: partial configuration rejected
+    with pytest.raises(ValidationError, match="partial"):
+        Settings(
+            geobal_env="development",
+            storage_backend="local",
+            inference_rate_limit_user_max=5,
+            inference_rate_limit_user_window_seconds=60,
+        )
+
+    # Cross-field consistency: user_max > tenant_max when user_window >= tenant_window
+    with pytest.raises(ValidationError, match="cannot exceed"):
+        Settings(
+            geobal_env="development",
+            storage_backend="local",
+            inference_rate_limit_user_max=20,
+            inference_rate_limit_user_window_seconds=60,
+            inference_rate_limit_tenant_max=10,
+            inference_rate_limit_tenant_window_seconds=60,
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_val",
+    [0, -1, True, False, 1.5, "10.5", "-5", "true", "1e2", 1_000_001],
+)
+def test_inference_quota_config_g10_rejects_invalid_numbers(bad_val: object) -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            geobal_env="development",
+            storage_backend="local",
+            inference_rate_limit_user_max=bad_val,  # type: ignore[arg-type]
+            inference_rate_limit_user_window_seconds=60,
+            inference_rate_limit_tenant_max=10,
+            inference_rate_limit_tenant_window_seconds=60,
+        )
+
+
+def test_inference_quota_config_empty_string_treated_as_unset() -> None:
+    cfg = Settings(
+        geobal_env="development",
+        storage_backend="local",
+        inference_rate_limit_user_max="",  # type: ignore[arg-type]
+        inference_rate_limit_user_window_seconds="",  # type: ignore[arg-type]
+        inference_rate_limit_tenant_max="",  # type: ignore[arg-type]
+        inference_rate_limit_tenant_window_seconds="",  # type: ignore[arg-type]
+    )
+    assert cfg.inference_quotas_configured is False
+
+
+def test_inference_quota_config_g12_standalone_and_alembic() -> None:
+    """G12 & RP-G09: standalone config import rejects partial/prod-missing quotas, no ml import."""
+    script = (
+        "import sys\n"
+        "from importlib.abc import MetaPathFinder\n"
+        "attempts = []\n"
+        "class _BlockMl(MetaPathFinder):\n"
+        "    def find_spec(self, fullname, path, target=None):\n"
+        "        if fullname == 'ml' or fullname.startswith('ml.'):\n"
+        "            attempts.append(fullname)\n"
+        "            raise ImportError(fullname)\n"
+        "        return None\n"
+        "sys.meta_path.insert(0, _BlockMl())\n"
+        "import app.core.config as cfg_mod\n"
+        "from pydantic import ValidationError\n"
+        "assert cfg_mod.Settings(geobal_env='development').inference_quotas_configured is False\n"
+        "try:\n"
+        "    cfg_mod.Settings(geobal_env='production', secret_key='x'*48, "
+        "redis_url='redis://localhost:6379/0')\n"
+        "except ValidationError:\n"
+        "    pass\n"
+        "else:\n"
+        "    raise AssertionError('production missing quotas must fail closed')\n"
+        "from alembic.config import Config as AlembicConfig\n"
+        "from alembic.script import ScriptDirectory\n"
+        "sd = ScriptDirectory.from_config(AlembicConfig('alembic.ini'))\n"
+        "print('QUOTA_STANDALONE_OK heads=' + ','.join(sd.get_heads()) + "
+        "' bases=' + ','.join(sd.get_bases()))\n"
+        "assert attempts == []\n"
+    )
+    proc = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", script],
+        cwd=str(API_DIR),
+        env=_sanitized_subprocess_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+    assert "QUOTA_STANDALONE_OK" in proc.stdout
