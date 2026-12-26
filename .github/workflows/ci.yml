@@ -168,6 +168,12 @@ jobs:
         env:
           GEOBAL_REQUIRE_LIVE_REDIS: "1"
         run: pytest -v -s tests/test_live_inference_rate_limiting.py
+      - name: Run live Redis 7 durable job reconciliation suite (DRJ-01 to DRJ-10)
+        env:
+          GEOBAL_REQUIRE_LIVE_REDIS: "1"
+        run: pytest -v -s tests/test_live_redis_durability.py
+      - name: Verify isolated Redis 7 AOF persistence across controlled restart
+        run: python ../../scripts/verify_redis_aof_persistence_ci.py
 
   supply-chain-security:
     name: Supply-Chain Security (pip-audit, Hadolint, Trivy, SBOM)
@@ -356,6 +362,8 @@ jobs:
           docker build -f infrastructure/docker/cropvision.Dockerfile -t geobal-cropvision:ci .
       - name: Verify isolated CropVision runtime (CV-R03 to CV-R10 & IRP-01 to IRP-12)
         run: python scripts/verify_cropvision_isolated_runtime.py --image geobal-cropvision:ci
+      - name: Verify container hardening, compose contract & Nginx proxy safeguards
+        run: python scripts/verify_infra_and_proxy_ci.py
       - name: Trivy scan API image (required gate, CRITICAL/HIGH fixable)
         uses: aquasecurity/trivy-action@v0.36.0
         with:

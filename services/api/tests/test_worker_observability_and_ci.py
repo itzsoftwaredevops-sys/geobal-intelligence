@@ -939,3 +939,30 @@ def test_ci_phase24f_live_redis_and_isolated_cropvision_gates() -> None:
     assert "Trivy scan API image (required gate, CRITICAL/HIGH fixable)" in sc_block
     assert "Trivy scan Worker image (required gate, CRITICAL/HIGH fixable)" in sc_block
     assert "Trivy scan CropVision image (required gate, CRITICAL/HIGH fixable)" in sc_block
+
+
+def test_ci_phase25_live_durability_aof_and_infra_proxy_gates() -> None:
+    """Verify mandatory Phase 25 live CI steps exist without continue-on-error masking."""
+    ci_text = CI_YML.read_text(encoding="utf-8")
+
+    # Mandatory Redis durability & AOF persistence steps inside redis-worker-reliability
+    redis_block = ci_text[
+        ci_text.index("  redis-worker-reliability:") : ci_text.index("  supply-chain-security:")
+    ]
+    assert "continue-on-error" not in redis_block
+    assert "Run live Redis 7 durable job reconciliation suite (DRJ-01 to DRJ-10)" in redis_block
+    assert "pytest -v -s tests/test_live_redis_durability.py" in redis_block
+    assert "Verify isolated Redis 7 AOF persistence across controlled restart" in redis_block
+    assert "python ../../scripts/verify_redis_aof_persistence_ci.py" in redis_block
+
+    # Mandatory container hardening & Nginx proxy step inside supply-chain-security
+    sc_block = ci_text[ci_text.index("  supply-chain-security:") :]
+    infra_header = (
+        "      - name: Verify container hardening, compose contract & Nginx proxy safeguards"
+    )
+    assert infra_header in sc_block
+    infra_start = sc_block.index(infra_header)
+    next_step = sc_block.index("\n      - name:", infra_start + len(infra_header))
+    infra_block = sc_block[infra_start:next_step]
+    assert "continue-on-error" not in infra_block
+    assert "python scripts/verify_infra_and_proxy_ci.py" in infra_block
