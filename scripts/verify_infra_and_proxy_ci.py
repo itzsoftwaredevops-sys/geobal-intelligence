@@ -75,17 +75,19 @@ def main() -> int:
                 "python",
                 "-c",
                 (
-                    "import os, pathlib; "
-                    "assert os.getuid() == 10001, os.getuid(); "
-                    "assert pathlib.Path('/tmp').is_dir(); "
-                    "p = pathlib.Path('/tmp/probe.txt'); p.write_text('ok'); p.unlink(); "
+                    "import os, pathlib\n"
+                    "assert os.getuid() == 10001, os.getuid()\n"
+                    "assert pathlib.Path('/tmp').is_dir()\n"
+                    "p = pathlib.Path('/tmp/probe.txt')\n"
+                    "p.write_text('ok')\n"
+                    "p.unlink()\n"
                     "try:\n"
                     "    pathlib.Path('/app/ro_probe').write_text('no')\n"
                     "except OSError:\n"
                     "    pass\n"
                     "else:\n"
                     "    raise AssertionError('rootfs must be read-only')\n"
-                    "print('CONTAINER_HARDENING_OK')"
+                    "print('CONTAINER_HARDENING_OK')\n"
                 ),
             ]
         )

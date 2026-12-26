@@ -193,6 +193,7 @@ def verify_historical_0001_fixture(fixture_path: Path = HISTORICAL_0001_FIXTURE)
 @contextmanager
 def historical_metadata_scope() -> Iterator[None]:
     """Hide post-Phase-20 tables from Base.metadata while running verbatim 06d2184 fixture."""
+    from app.db import models  # noqa: F401  (ensure models register before stashing)
     from app.db.base import Base
 
     stashed: list[sa.Table] = []

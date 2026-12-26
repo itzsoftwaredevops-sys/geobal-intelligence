@@ -58,7 +58,8 @@ def test_live_redis_durable_job_loss_and_reconciliation(tmp_path: object) -> Non
                 commit=True,
             )
             assert created is True
-            assert dispatch_durable_job(db, q, job.id) is True
+            job_id = job.id
+            assert dispatch_durable_job(db, q, job_id) is True
             assert q.queue_depth() == 1
 
             # Simulate volatile Redis queue loss (isolated namespace keys only — NO FLUSHALL)
@@ -80,7 +81,7 @@ def test_live_redis_durable_job_loss_and_reconciliation(tmp_path: object) -> Non
         with SessionLocal() as db:
             from app.db.models import DurableJob
 
-            status_val = db.scalar(sa.select(DurableJob.status).where(DurableJob.id == job.id))
+            status_val = db.scalar(sa.select(DurableJob.status).where(DurableJob.id == job_id))
             assert status_val == "SUCCEEDED"
         print("LIVE_REDIS_DURABLE_RECONCILIATION_VERIFIED=true")
     finally:
