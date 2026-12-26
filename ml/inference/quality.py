@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from PIL import Image, UnidentifiedImageError
 
 Image.MAX_IMAGE_PIXELS = 25_000_000
+MAX_DIM_PX = 8192
 
 MIN_RECOMMENDED_DIM_PX = 160
 MIN_BRIGHTNESS = 35.0
@@ -18,13 +19,15 @@ MIN_LAPLACIAN_VARIANCE = 45.0
 _ALLOWED_FORMATS = frozenset({"JPEG", "PNG", "WEBP"})
 
 
-def _is_allowed_magic_bytes(raw: bytes) -> bool:
-    """Strictly allow JPEG, PNG, and WebP magic bytes before invoking Pillow."""
+def detect_allowed_image_format(raw: bytes) -> str | None:
+    """Inspect magic bytes strictly allowing JPEG, PNG, and WebP only."""
     if len(raw) >= 3 and raw[:3] == b"\xff\xd8\xff":
-        return True
+        return "JPEG"
     if len(raw) >= 8 and raw[:8] == b"\x89PNG\r\n\x1a\n":
-        return True
-    return len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"
+        return "PNG"
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "WEBP"
+    return None
 
 
 @dataclass(frozen=True)
@@ -63,7 +66,8 @@ def _laplacian_variance(gray_img: Image.Image) -> float:
 
 def assess_image_quality(image_bytes: bytes) -> ImageQualityResult:
     """Score uploaded crop image clarity without ML weights; guides recapture on poor inputs."""
-    if not _is_allowed_magic_bytes(image_bytes):
+    detected_format = detect_allowed_image_format(image_bytes)
+    if detected_format is None:
         return ImageQualityResult(
             quality_score=0.0,
             quality_status="POOR_QUALITY_RECAPTURE",
@@ -76,7 +80,8 @@ def assess_image_quality(image_bytes: bytes) -> ImageQualityResult:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(image_bytes)) as img:
-                if (img.format or "").upper() not in _ALLOWED_FORMATS:
+                decoded_format = (img.format or "").upper()
+                if decoded_format not in _ALLOWED_FORMATS or decoded_format != detected_format:
                     return ImageQualityResult(
                         quality_score=0.0,
                         quality_status="POOR_QUALITY_RECAPTURE",
@@ -85,7 +90,7 @@ def assess_image_quality(image_bytes: bytes) -> ImageQualityResult:
                         issues=["UNSUPPORTED_IMAGE_FORMAT"],
                     )
                 width, height = img.size
-                if width * height > 25_000_000:
+                if width > MAX_DIM_PX or height > MAX_DIM_PX or width * height > 25_000_000:
                     return ImageQualityResult(
                         quality_score=0.0,
                         quality_status="POOR_QUALITY_RECAPTURE",

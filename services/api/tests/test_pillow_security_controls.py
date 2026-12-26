@@ -248,3 +248,147 @@ def test_security_audit_detects_prohibited_imagemath_pattern(tmp_path: Path) -> 
 
     _scanned, findings = security_audit.scan_repository(tmp_path)
     assert any("PY_PIL_IMAGEMATH" in f for f in findings)
+
+
+def test_quality_max_dimension_boundaries_and_pixel_limit() -> None:
+    """TEST-IMG-01A/01B/02/03/07: MAX_DIM_PX=8192 and 25MP caps before convert()."""
+    valid_png = _make_img_bytes("PNG")
+    tiny_gray = Image.new("L", (64, 64), color=120)
+
+    def _mock_meta(fmt: str | None, size: tuple[int, int]) -> MagicMock:
+        mock = MagicMock()
+        mock.format = fmt
+        mock.size = size
+        mock.convert.return_value = tiny_gray
+        mock.__enter__.return_value = mock
+        mock.__exit__.return_value = False
+        return mock
+
+    # TEST-IMG-01A: width exactly 8192, total pixels <= 25M
+    meta_w_ok = _mock_meta("PNG", (8192, 3000))
+    with patch("ml.inference.quality.Image.open", return_value=meta_w_ok):
+        res_w_ok = assess_image_quality(valid_png)
+    assert "IMAGE_TOO_LARGE" not in res_w_ok.issues
+    meta_w_ok.convert.assert_called_once_with("L")
+
+    # TEST-IMG-01B: height exactly 8192, total pixels <= 25M
+    meta_h_ok = _mock_meta("PNG", (3000, 8192))
+    with patch("ml.inference.quality.Image.open", return_value=meta_h_ok):
+        res_h_ok = assess_image_quality(valid_png)
+    assert "IMAGE_TOO_LARGE" not in res_h_ok.issues
+    meta_h_ok.convert.assert_called_once_with("L")
+
+    # TEST-IMG-02: width > 8192 rejected before convert()
+    meta_w_bad = _mock_meta("PNG", (8193, 64))
+    with patch("ml.inference.quality.Image.open", return_value=meta_w_bad):
+        res_w_bad = assess_image_quality(valid_png)
+    assert res_w_bad.quality_status == "POOR_QUALITY_RECAPTURE"
+    assert res_w_bad.issues == ["IMAGE_TOO_LARGE"]
+    meta_w_bad.convert.assert_not_called()
+
+    # TEST-IMG-03: height > 8192 rejected before convert()
+    meta_h_bad = _mock_meta("PNG", (64, 8193))
+    with patch("ml.inference.quality.Image.open", return_value=meta_h_bad):
+        res_h_bad = assess_image_quality(valid_png)
+    assert res_h_bad.quality_status == "POOR_QUALITY_RECAPTURE"
+    assert res_h_bad.issues == ["IMAGE_TOO_LARGE"]
+    meta_h_bad.convert.assert_not_called()
+
+    # TEST-IMG-07: both dims <= 8192, total pixels > 25M rejected before convert()
+    meta_px_bad = _mock_meta("PNG", (5001, 5000))
+    with patch("ml.inference.quality.Image.open", return_value=meta_px_bad):
+        res_px_bad = assess_image_quality(valid_png)
+    assert res_px_bad.quality_status == "POOR_QUALITY_RECAPTURE"
+    assert res_px_bad.issues == ["IMAGE_TOO_LARGE"]
+    meta_px_bad.convert.assert_not_called()
+
+
+def test_quality_magic_byte_and_decoded_format_consistency_and_empty_input() -> None:
+    """TEST-IMG-04A/04B/05A/05B/05C: format equality and pre-Pillow rejection."""
+    valid_png = _make_img_bytes("PNG")
+
+    def _mock_meta(fmt: str | None) -> MagicMock:
+        mock = MagicMock()
+        mock.format = fmt
+        mock.size = (200, 200)
+        mock.__enter__.return_value = mock
+        mock.__exit__.return_value = False
+        return mock
+
+    # TEST-IMG-04A: allowed magic bytes (PNG) mismatch allowed decoded format (JPEG)
+    mismatch = _mock_meta("JPEG")
+    with patch("ml.inference.quality.Image.open", return_value=mismatch):
+        res_mm = assess_image_quality(valid_png)
+    assert res_mm.quality_status == "POOR_QUALITY_RECAPTURE"
+    assert res_mm.issues == ["UNSUPPORTED_IMAGE_FORMAT"]
+    mismatch.convert.assert_not_called()
+
+    # TEST-IMG-04B: allowed magic bytes with missing or unsupported decoded format
+    for bad_fmt in (None, "TIFF"):
+        bad_meta = _mock_meta(bad_fmt)
+        with patch("ml.inference.quality.Image.open", return_value=bad_meta):
+            res_bad = assess_image_quality(valid_png)
+        assert res_bad.quality_status == "POOR_QUALITY_RECAPTURE"
+        assert res_bad.issues == ["UNSUPPORTED_IMAGE_FORMAT"]
+        bad_meta.convert.assert_not_called()
+
+    # TEST-IMG-05A & 05B: empty input and unsupported magic never call Image.open
+    with patch("ml.inference.quality.Image.open") as open_spy:
+        for payload in (
+            b"",
+            b"II*\x00\x08\x00\x00\x00",
+            b"GIF89a\x01\x00\x01\x00",
+            b"<svg></svg>",
+            b"RIFF\x20\x00\x00\x00WAVEfmt ",
+        ):
+            res_pre = assess_image_quality(payload)
+            assert res_pre.quality_status == "POOR_QUALITY_RECAPTURE"
+            assert res_pre.issues == ["UNSUPPORTED_IMAGE_FORMAT"]
+        open_spy.assert_not_called()
+
+    # TEST-IMG-05C: truncated allowed headers rejected safely without unhandled exception
+    for truncated in (
+        b"\xff\xd8\xff\xe0\x00\x10JFIF\x00cut",
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRcut",
+        b"RIFF\x18\x00\x00\x00WEBPcut",
+    ):
+        res_trunc = assess_image_quality(truncated)
+        assert res_trunc.quality_status == "POOR_QUALITY_RECAPTURE"
+        assert res_trunc.issues == ["UNREADABLE_IMAGE"]
+
+
+def test_quality_valid_formats_low_res_and_animated_compatibility() -> None:
+    """TEST-IMG-08/09/11: valid JPEG/PNG/WebP, LOW_RESOLUTION, and animated compat."""
+    from PIL import ImageDraw
+
+    def _textured(size: tuple[int, int], rgb: tuple[int, int, int]) -> Image.Image:
+        img = Image.new("RGB", size, color=rgb)
+        draw = ImageDraw.Draw(img)
+        for step in range(0, size[0], 10):
+            draw.line([(step, 0), (step, size[1])], fill=(210, 230, 185), width=2)
+        return img
+
+    # TEST-IMG-08: valid synthetic textured JPEG, PNG, and WebP pass with expected shape
+    for fmt in ("JPEG", "PNG", "WEBP"):
+        buf = io.BytesIO()
+        _textured((200, 200), (50, 110, 50)).save(buf, format=fmt)
+        res = assess_image_quality(buf.getvalue())
+        assert res.quality_status == "PASSED"
+        assert res.issues == []
+        assert 0.65 <= res.quality_score <= 1.0
+
+    # TEST-IMG-09: small valid PNG preserves LOW_RESOLUTION semantics
+    small = assess_image_quality(_make_img_bytes("PNG", size=(64, 64)))
+    assert small.quality_status == "POOR_QUALITY_RECAPTURE"
+    assert "LOW_RESOLUTION" in small.issues
+
+    # TEST-IMG-11: animated PNG (APNG) and animated WebP keep existing frame-0 behavior
+    for fmt in ("PNG", "WEBP"):
+        anim_buf = io.BytesIO()
+        f1 = _textured((200, 200), (45, 115, 55))
+        f2 = _textured((200, 200), (70, 130, 60))
+        f1.save(anim_buf, format=fmt, save_all=True, append_images=[f2], duration=100, loop=0)
+        res_anim = assess_image_quality(anim_buf.getvalue())
+        assert "UNSUPPORTED_IMAGE_FORMAT" not in res_anim.issues
+        assert "IMAGE_TOO_LARGE" not in res_anim.issues
+        assert res_anim.quality_status == "PASSED"

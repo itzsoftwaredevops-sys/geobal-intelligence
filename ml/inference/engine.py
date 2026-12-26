@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,7 +11,22 @@ from typing import Protocol
 
 import httpx
 
-from ml.inference.quality import ImageQualityResult, assess_image_quality
+from ml.inference.quality import (
+    ImageQualityResult,
+    assess_image_quality,
+    detect_allowed_image_format,
+)
+
+logger = logging.getLogger("geobal.inference")
+
+_MULTIPART_IMAGE_METADATA: dict[str, tuple[str, str]] = {
+    "JPEG": ("image.jpg", "image/jpeg"),
+    "PNG": ("image.png", "image/png"),
+    "WEBP": ("image.webp", "image/webp"),
+}
+_REJECTED_QUALITY_ISSUES = frozenset(
+    {"UNSUPPORTED_IMAGE_FORMAT", "IMAGE_TOO_LARGE", "UNREADABLE_IMAGE"}
+)
 
 
 @dataclass(frozen=True)
@@ -136,14 +152,29 @@ class HttpInferenceClient:
         self, image_bytes: bytes | None, *, crop_code: str | None = None
     ) -> InferenceOutput:
         start = time.perf_counter()
-        quality = assess_image_quality(image_bytes) if image_bytes else None
+        quality: ImageQualityResult | None = None
+        files: dict[str, tuple[str, bytes, str]] | None = None
+        if image_bytes is not None:
+            quality = assess_image_quality(image_bytes)
+            detected_format = detect_allowed_image_format(image_bytes)
+            if (
+                detected_format is None
+                or detected_format not in _MULTIPART_IMAGE_METADATA
+                or bool(set(quality.issues) & _REJECTED_QUALITY_ISSUES)
+            ):
+                elapsed = round((time.perf_counter() - start) * 1000, 2)
+                return InferenceOutput(
+                    status="MODEL_UNAVAILABLE",
+                    model_version="none",
+                    uncertainty_flags=["IMAGE_VALIDATION_REJECTED", *quality.issues],
+                    latency_ms=elapsed,
+                    quality=quality,
+                    message="Image failed validation checks and was not sent for inference.",
+                )
+            filename, content_type = _MULTIPART_IMAGE_METADATA[detected_format]
+            files = {"file": (filename, image_bytes, content_type)}
         try:
             with httpx.Client(timeout=self.timeout_seconds) as client:
-                files = (
-                    {"file": ("image.jpg", image_bytes, "image/jpeg")}
-                    if image_bytes is not None
-                    else None
-                )
                 data = {"crop_code": crop_code} if crop_code else {}
                 response = client.post(f"{self.base_url}/v1/infer", data=data, files=files)
             elapsed = round((time.perf_counter() - start) * 1000, 2)
@@ -170,11 +201,15 @@ class HttpInferenceClient:
             )
         except httpx.HTTPError as exc:
             elapsed = round((time.perf_counter() - start) * 1000, 2)
+            logger.warning(
+                "cropvision_transport_error",
+                extra={"extra_fields": {"error_type": type(exc).__name__}},
+            )
             return InferenceOutput(
                 status="MODEL_UNAVAILABLE",
                 model_version="none",
                 uncertainty_flags=["INFERENCE_SERVICE_UNREACHABLE"],
                 latency_ms=elapsed,
                 quality=quality,
-                message=f"CropVision service unreachable: {exc}",
+                message="CropVision service unreachable.",
             )

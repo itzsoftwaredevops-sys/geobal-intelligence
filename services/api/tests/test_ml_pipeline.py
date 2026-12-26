@@ -281,3 +281,134 @@ def test_b8_cross_group_exact_duplicate_sha256_leakage_rejected() -> None:
     ]
     with pytest.raises(ValueError, match="Duplicate content hash leakage"):
         build_grouped_splits(leaking, "FARM_GROUPED", seed=11)
+
+
+def test_http_inference_client_sanitizes_transport_errors_and_logs(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TEST-IMG-06A/06B: transport exceptions and logs never leak URL, host, or creds."""
+    import logging
+
+    import httpx
+
+    transport_exc_msg = (
+        "Connection refused to "
+        "https://user:supersecret_tok_99@internal-cv.corp.local:8443/v1/infer?api_key=leakme123"
+    )
+
+    def _boom(*_args: object, **_kwargs: object) -> object:
+        raise httpx.ConnectError(transport_exc_msg)
+
+    monkeypatch.setattr(httpx.Client, "post", _boom)
+    caplog.set_level(logging.DEBUG, logger="geobal.inference")
+
+    out = HttpInferenceClient("https://cv.example.test", timeout_seconds=1.5).predict(
+        _make_textured_jpeg(), crop_code="maize"
+    )
+    assert out.status == "MODEL_UNAVAILABLE"
+    assert out.model_version == "none"
+    assert out.message == "CropVision service unreachable."
+    assert "INFERENCE_SERVICE_UNREACHABLE" in out.uncertainty_flags
+
+    markers = ("internal-cv.corp.local", "8443", "supersecret_tok_99", "leakme123", "https://")
+    for marker in markers:
+        assert marker not in out.message
+        assert marker not in caplog.text
+        for rec in caplog.records:
+            assert marker not in rec.getMessage()
+
+
+def test_http_inference_client_multipart_mime_bytes_rejection_and_compat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TEST-MIME-01..05 & TEST-COMPAT-01/03: accurate MIME, exact bytes, no send on reject."""
+    from unittest.mock import MagicMock, patch
+
+    import httpx
+
+    captured: list[dict[str, object]] = []
+
+    class _FakeClient:
+        def __init__(self, *, timeout: float) -> None:
+            self.timeout = timeout
+
+        def __enter__(self) -> _FakeClient:
+            return self
+
+        def __exit__(self, *_exc: object) -> bool:
+            return False
+
+        def post(
+            self,
+            url: str,
+            *,
+            data: dict[str, str],
+            files: dict[str, tuple[str, bytes, str]] | None,
+        ) -> httpx.Response:
+            captured.append({"url": url, "timeout": self.timeout, "data": data, "files": files})
+            return httpx.Response(
+                200,
+                json={
+                    "status": "NOT_TRAINED",
+                    "model_version": "none",
+                    "uncertainty_flags": ["MODEL_NOT_TRAINED"],
+                    "message": "No model promoted.",
+                },
+            )
+
+    monkeypatch.setattr(httpx, "Client", _FakeClient)
+    client = HttpInferenceClient("https://cv.example.test/", timeout_seconds=4.25)
+
+    def _make_textured_bytes(fmt: str) -> bytes:
+        img = Image.new("RGB", (200, 200), color=(55, 115, 55))
+        draw = ImageDraw.Draw(img)
+        for x in range(0, 200, 10):
+            draw.line([(x, 0), (x, 200)], fill=(210, 230, 185), width=2)
+        buf = io.BytesIO()
+        img.save(buf, format=fmt)
+        return buf.getvalue()
+
+    expected_meta = (
+        ("JPEG", "image.jpg", "image/jpeg"),
+        ("PNG", "image.png", "image/png"),
+        ("WEBP", "image.webp", "image/webp"),
+    )
+    for fmt, exp_name, exp_mime in expected_meta:
+        raw = _make_textured_bytes(fmt)
+        out = client.predict(raw, crop_code="maize")
+        assert out.status == "NOT_TRAINED"
+        assert out.model_version == "none"
+        call = captured[-1]
+        assert call["url"] == "https://cv.example.test/v1/infer"
+        assert call["timeout"] == 4.25
+        assert call["data"] == {"crop_code": "maize"}
+        files = call["files"]
+        assert isinstance(files, dict)
+        sent_name, sent_bytes, sent_mime = files["file"]
+        assert sent_name == exp_name
+        assert sent_mime == exp_mime
+        assert sent_bytes == raw
+
+    # TEST-MIME-05: rejected inputs never invoke outbound HTTP client
+    sent_before = len(captured)
+    tiff_buf = io.BytesIO()
+    Image.new("I", (64, 64), color=0).save(tiff_buf, format="TIFF")
+    for bad in (b"", tiff_buf.getvalue(), b"\xff\xd8\xff\xe0truncated"):
+        rejected = client.predict(bad, crop_code="maize")
+        assert rejected.status == "MODEL_UNAVAILABLE"
+        assert rejected.quality is not None
+        assert rejected.quality.quality_status == "POOR_QUALITY_RECAPTURE"
+        assert "IMAGE_VALIDATION_REJECTED" in rejected.uncertainty_flags
+
+    oversized_meta = MagicMock()
+    oversized_meta.format = "PNG"
+    oversized_meta.size = (9000, 64)
+    oversized_meta.__enter__.return_value = oversized_meta
+    oversized_meta.__exit__.return_value = False
+    with patch("ml.inference.quality.Image.open", return_value=oversized_meta):
+        rej_big = client.predict(_make_textured_bytes("PNG"), crop_code="maize")
+    assert rej_big.status == "MODEL_UNAVAILABLE"
+    assert rej_big.quality is not None
+    assert rej_big.quality.issues == ["IMAGE_TOO_LARGE"]
+    assert len(captured) == sent_before
