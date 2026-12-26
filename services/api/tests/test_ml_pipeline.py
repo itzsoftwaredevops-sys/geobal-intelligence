@@ -211,6 +211,8 @@ def test_inference_backends_and_cropvision_microservice(tmp_path: Path) -> None:
     cv_app = create_cropvision_app(
         backend=NotTrainedInferenceBackend(),
         service_token=synth_cred,
+        max_in_flight=2,
+        max_request_body_bytes=10 * 1024 * 1024 + 65536,
     )
     with TestClient(cv_app) as client:
         ready = client.get("/health/ready")
@@ -542,7 +544,12 @@ def test_cv_auth_t01_to_t13_header_and_channel_enforcement() -> None:
 
     hdr = "X-CropVision-Service-Token"
     active = _synth_cv_cred("active01")
-    cv_app = create_cropvision_app(backend=NotTrainedInferenceBackend(), service_token=active)
+    cv_app = create_cropvision_app(
+        backend=NotTrainedInferenceBackend(),
+        service_token=active,
+        max_in_flight=2,
+        max_request_body_bytes=10 * 1024 * 1024 + 65536,
+    )
     img = _make_textured_jpeg()
 
     with TestClient(cv_app) as client:
@@ -661,7 +668,12 @@ def test_cv_auth_t14_to_t22_config_fail_closed_compare_routes_and_lifespan(
         return real_compare(a, b)
 
     monkeypatch.setattr(hmac, "compare_digest", _spy_compare)
-    cv_app = create_cropvision_app(backend=NotTrainedInferenceBackend(), service_token=active)
+    cv_app = create_cropvision_app(
+        backend=NotTrainedInferenceBackend(),
+        service_token=active,
+        max_in_flight=2,
+        max_request_body_bytes=10 * 1024 * 1024 + 65536,
+    )
     with TestClient(cv_app) as client:
         assert client.post("/v1/infer", headers={hdr: active}).status_code == 200
         assert compare_calls >= 1
@@ -752,7 +764,12 @@ def test_cv_body_t01_to_t10_pre_body_asgi_boundary(monkeypatch: pytest.MonkeyPat
 
     # T09 & T10: valid credential delegates to normal parsing and existing validation
     monkeypatch.undo()
-    real_cv_app = create_cropvision_app(backend=NotTrainedInferenceBackend(), service_token=active)
+    real_cv_app = create_cropvision_app(
+        backend=NotTrainedInferenceBackend(),
+        service_token=active,
+        max_in_flight=2,
+        max_request_body_bytes=10 * 1024 * 1024 + 65536,
+    )
     with TestClient(real_cv_app) as client:
         ok_resp = client.post(
             "/v1/infer",
@@ -895,20 +912,33 @@ def test_cv_rot_t01_to_t13_controlled_credential_rotation(
     caplog.set_level(logging.DEBUG, logger="geobal.cropvision")
 
     # Initial state: active=A, previous=absent
-    app_init = create_cropvision_app(service_token=tok_a)
+    app_init = create_cropvision_app(
+        service_token=tok_a,
+        max_in_flight=2,
+        max_request_body_bytes=10 * 1024 * 1024 + 65536,
+    )
     with TestClient(app_init) as c1:
         assert c1.post("/v1/infer", headers={hdr: tok_a}).status_code == 200
         assert c1.post("/v1/infer", headers={hdr: tok_b}).status_code == 401
 
     # Overlap state: active=B, previous=A
-    app_overlap = create_cropvision_app(service_token=tok_b, previous_service_token=tok_a)
+    app_overlap = create_cropvision_app(
+        service_token=tok_b,
+        previous_service_token=tok_a,
+        max_in_flight=2,
+        max_request_body_bytes=10 * 1024 * 1024 + 65536,
+    )
     with TestClient(app_overlap) as c2:
         assert c2.post("/v1/infer", headers={hdr: tok_b}).status_code == 200
         assert c2.post("/v1/infer", headers={hdr: tok_a}).status_code == 200
         assert c2.post("/v1/infer", headers={hdr: tok_unknown}).status_code == 401
 
     # Final state (restart-based reload): active=B, previous=absent
-    app_final = create_cropvision_app(service_token=tok_b)
+    app_final = create_cropvision_app(
+        service_token=tok_b,
+        max_in_flight=2,
+        max_request_body_bytes=10 * 1024 * 1024 + 65536,
+    )
     with TestClient(app_final) as c3:
         assert c3.post("/v1/infer", headers={hdr: tok_a}).status_code == 401
         assert c3.post("/v1/infer", headers={hdr: tok_b}).status_code == 200
@@ -962,7 +992,12 @@ def test_cv_health_and_secret_disclosure_matrices(
         assert ready.json()["default_status"] == "NOT_TRAINED"
 
     # Configured service: live=200, ready=200 with NOT_TRAINED preserved, zero leaks
-    app_conf = create_cropvision_app(service_token=active, previous_service_token=previous)
+    app_conf = create_cropvision_app(
+        service_token=active,
+        previous_service_token=previous,
+        max_in_flight=2,
+        max_request_body_bytes=10 * 1024 * 1024 + 65536,
+    )
     assert active not in repr(app_conf.state.auth_config)
     assert previous not in repr(app_conf.state.auth_config)
     with TestClient(app_conf) as c_ok:

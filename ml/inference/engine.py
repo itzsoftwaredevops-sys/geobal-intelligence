@@ -329,10 +329,15 @@ class HttpInferenceClient:
                 )
             elapsed = round((time.perf_counter() - start) * 1000, 2)
             if response.status_code != 200:
+                flags = (
+                    ["INFERENCE_OVERLOADED", "INFERENCE_HTTP_ERROR"]
+                    if response.status_code in {429, 503}
+                    else ["INFERENCE_HTTP_ERROR"]
+                )
                 return InferenceOutput(
                     status="MODEL_UNAVAILABLE",
                     model_version="none",
-                    uncertainty_flags=["INFERENCE_HTTP_ERROR"],
+                    uncertainty_flags=flags,
                     latency_ms=elapsed,
                     quality=quality,
                     message=f"CropVision service returned HTTP {response.status_code}.",

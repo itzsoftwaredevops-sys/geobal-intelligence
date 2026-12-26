@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import hmac
 import logging
+import math
 import os
+import threading
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile, status
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import JSONResponse
 from ml.inference.engine import (
     CROPVISION_AUTH_HEADER,
     InferenceBackend,
+    InferenceOutput,
     NotTrainedInferenceBackend,
     compare_service_tokens,
     validate_cropvision_service_token,
@@ -23,7 +30,406 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 logger = logging.getLogger("geobal.cropvision")
 
 _AUTH_HEADER_BYTES = CROPVISION_AUTH_HEADER.lower().encode("ascii")
+_CONTENT_LENGTH_BYTES = b"content-length"
 _PUBLIC_GET_PATHS = frozenset({"/health/live", "/health/ready"})
+
+# Technical representation safety bounds — NOT validated production capacity defaults.
+_MAX_IN_FLIGHT_TECHNICAL_BOUND = 64
+_MIN_UPLOAD_BYTES = 1024
+_MAX_UPLOAD_BYTES_TECHNICAL_BOUND = 50 * 1024 * 1024
+_DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+_MAX_MULTIPART_OVERHEAD_BOUND = 1024 * 1024
+_MAX_EXECUTION_TIMEOUT_SECONDS = 120.0
+_MAX_SHUTDOWN_DRAIN_SECONDS = 60.0
+_PERMIT_STATE_KEY = "geobal_inference_permit"
+
+
+class _BodyTooLargeError(Exception):
+    """Internal signal raised when streamed request bytes exceed the configured cap."""
+
+
+class _CropVisionResourceConfig:
+    """Immutable resource-protection config with NO unvalidated production capacity defaults."""
+
+    __slots__ = (
+        "max_in_flight",
+        "max_upload_bytes",
+        "max_request_body_bytes",
+        "execution_timeout_seconds",
+        "shutdown_drain_seconds",
+        "configured",
+        "config_error",
+    )
+
+    def __init__(
+        self,
+        *,
+        max_in_flight: int | None,
+        max_upload_bytes: int,
+        max_request_body_bytes: int | None,
+        execution_timeout_seconds: float | None,
+        shutdown_drain_seconds: float,
+        configured: bool,
+        config_error: str | None = None,
+    ) -> None:
+        self.max_in_flight = max_in_flight
+        self.max_upload_bytes = max_upload_bytes
+        self.max_request_body_bytes = max_request_body_bytes
+        self.execution_timeout_seconds = execution_timeout_seconds
+        self.shutdown_drain_seconds = shutdown_drain_seconds
+        self.configured = configured
+        self.config_error = config_error
+
+    def __repr__(self) -> str:
+        return (
+            f"_CropVisionResourceConfig(configured={self.configured}, "
+            f"config_error={self.config_error!r})"
+        )
+
+
+def _parse_strict_int(raw: object) -> int | None:
+    if raw is None or isinstance(raw, (bool, float)):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped or not stripped.isascii() or not stripped.isdigit():
+            return None
+        return int(stripped, 10)
+    return None
+
+
+def _parse_strict_float(raw: object) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        val = float(raw)
+        return val if math.isfinite(val) else None
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return None
+        try:
+            val = float(stripped)
+        except ValueError:
+            return None
+        return val if math.isfinite(val) else None
+    return None
+
+
+def _resolve_resource_config(
+    *,
+    max_in_flight: int | None,
+    max_upload_bytes: int | None,
+    max_request_body_bytes: int | None,
+    execution_timeout_seconds: float | None,
+    shutdown_drain_seconds: float | None,
+) -> _CropVisionResourceConfig:
+    raw_upload: object = (
+        os.environ.get("CROPVISION_MAX_UPLOAD_BYTES")
+        if max_upload_bytes is None
+        else max_upload_bytes
+    )
+    if raw_upload is None or raw_upload == "":
+        upload_limit = _DEFAULT_MAX_UPLOAD_BYTES
+    else:
+        parsed_upload = _parse_strict_int(raw_upload)
+        if (
+            parsed_upload is None
+            or parsed_upload < _MIN_UPLOAD_BYTES
+            or parsed_upload > _MAX_UPLOAD_BYTES_TECHNICAL_BOUND
+        ):
+            return _CropVisionResourceConfig(
+                max_in_flight=None,
+                max_upload_bytes=_DEFAULT_MAX_UPLOAD_BYTES,
+                max_request_body_bytes=None,
+                execution_timeout_seconds=None,
+                shutdown_drain_seconds=0.0,
+                configured=False,
+                config_error="max_upload_bytes_invalid",
+            )
+        upload_limit = parsed_upload
+
+    raw_in_flight: object = (
+        os.environ.get("CROPVISION_MAX_IN_FLIGHT") if max_in_flight is None else max_in_flight
+    )
+    if raw_in_flight is None or raw_in_flight == "":
+        return _CropVisionResourceConfig(
+            max_in_flight=None,
+            max_upload_bytes=upload_limit,
+            max_request_body_bytes=None,
+            execution_timeout_seconds=None,
+            shutdown_drain_seconds=0.0,
+            configured=False,
+            config_error="max_in_flight_missing",
+        )
+    parsed_in_flight = _parse_strict_int(raw_in_flight)
+    if (
+        parsed_in_flight is None
+        or parsed_in_flight < 1
+        or parsed_in_flight > _MAX_IN_FLIGHT_TECHNICAL_BOUND
+    ):
+        return _CropVisionResourceConfig(
+            max_in_flight=None,
+            max_upload_bytes=upload_limit,
+            max_request_body_bytes=None,
+            execution_timeout_seconds=None,
+            shutdown_drain_seconds=0.0,
+            configured=False,
+            config_error="max_in_flight_invalid",
+        )
+
+    raw_body_limit: object = (
+        os.environ.get("CROPVISION_MAX_REQUEST_BODY_BYTES")
+        if max_request_body_bytes is None
+        else max_request_body_bytes
+    )
+    if raw_body_limit is None or raw_body_limit == "":
+        return _CropVisionResourceConfig(
+            max_in_flight=parsed_in_flight,
+            max_upload_bytes=upload_limit,
+            max_request_body_bytes=None,
+            execution_timeout_seconds=None,
+            shutdown_drain_seconds=0.0,
+            configured=False,
+            config_error="max_request_body_bytes_missing",
+        )
+    parsed_body_limit = _parse_strict_int(raw_body_limit)
+    if (
+        parsed_body_limit is None
+        or parsed_body_limit < upload_limit
+        or parsed_body_limit > upload_limit + _MAX_MULTIPART_OVERHEAD_BOUND
+    ):
+        return _CropVisionResourceConfig(
+            max_in_flight=parsed_in_flight,
+            max_upload_bytes=upload_limit,
+            max_request_body_bytes=None,
+            execution_timeout_seconds=None,
+            shutdown_drain_seconds=0.0,
+            configured=False,
+            config_error="max_request_body_bytes_invalid",
+        )
+
+    raw_exec_timeout: object = (
+        os.environ.get("CROPVISION_EXECUTION_TIMEOUT_SECONDS")
+        if execution_timeout_seconds is None
+        else execution_timeout_seconds
+    )
+    parsed_exec_timeout: float | None = None
+    if raw_exec_timeout is not None and raw_exec_timeout != "":
+        val = _parse_strict_float(raw_exec_timeout)
+        if val is None or val <= 0.0 or val > _MAX_EXECUTION_TIMEOUT_SECONDS:
+            return _CropVisionResourceConfig(
+                max_in_flight=parsed_in_flight,
+                max_upload_bytes=upload_limit,
+                max_request_body_bytes=parsed_body_limit,
+                execution_timeout_seconds=None,
+                shutdown_drain_seconds=0.0,
+                configured=False,
+                config_error="execution_timeout_invalid",
+            )
+        parsed_exec_timeout = val
+
+    raw_drain: object = (
+        os.environ.get("CROPVISION_SHUTDOWN_DRAIN_SECONDS")
+        if shutdown_drain_seconds is None
+        else shutdown_drain_seconds
+    )
+    parsed_drain = 0.0
+    if raw_drain is not None and raw_drain != "":
+        dval = _parse_strict_float(raw_drain)
+        if dval is None or dval < 0.0 or dval > _MAX_SHUTDOWN_DRAIN_SECONDS:
+            return _CropVisionResourceConfig(
+                max_in_flight=parsed_in_flight,
+                max_upload_bytes=upload_limit,
+                max_request_body_bytes=parsed_body_limit,
+                execution_timeout_seconds=parsed_exec_timeout,
+                shutdown_drain_seconds=0.0,
+                configured=False,
+                config_error="shutdown_drain_invalid",
+            )
+        parsed_drain = dval
+
+    return _CropVisionResourceConfig(
+        max_in_flight=parsed_in_flight,
+        max_upload_bytes=upload_limit,
+        max_request_body_bytes=parsed_body_limit,
+        execution_timeout_seconds=parsed_exec_timeout,
+        shutdown_drain_seconds=parsed_drain,
+        configured=True,
+        config_error=None,
+    )
+
+
+class _InferencePermit:
+    """Idempotent single-release permit token owned by middleware until transferred to worker."""
+
+    __slots__ = ("_lock", "_released", "_transferred", "_on_release")
+
+    def __init__(self, on_release: Callable[[], None]) -> None:
+        self._lock = threading.Lock()
+        self._released = False
+        self._transferred = False
+        self._on_release = on_release
+
+    @property
+    def transferred_to_worker(self) -> bool:
+        with self._lock:
+            return self._transferred
+
+    @property
+    def released(self) -> bool:
+        with self._lock:
+            return self._released
+
+    def transfer_to_worker(self) -> None:
+        with self._lock:
+            self._transferred = True
+
+    def release(self) -> None:
+        with self._lock:
+            if self._released:
+                return
+            self._released = True
+        self._on_release()
+
+
+class _CropVisionAdmissionController:
+    """Immediate bounded concurrency gate with dedicated thread-pool offloading (no wait queue)."""
+
+    def __init__(self, resource_config: _CropVisionResourceConfig) -> None:
+        self.resource_config = resource_config
+        self._lock = threading.Lock()
+        self._active = 0
+        self._shutting_down = False
+        self._active_futures: set[concurrent.futures.Future[Any]] = set()
+        self._counters: dict[str, int] = {
+            "admitted": 0,
+            "rejected_capacity": 0,
+            "rejected_shutdown": 0,
+            "rejected_unconfigured": 0,
+            "rejected_body_too_large": 0,
+            "rejected_invalid_content_length": 0,
+            "completed": 0,
+            "failed": 0,
+            "timed_out": 0,
+            "cancelled": 0,
+            "late_completions": 0,
+        }
+        self._executor: concurrent.futures.ThreadPoolExecutor | None = (
+            concurrent.futures.ThreadPoolExecutor(
+                max_workers=resource_config.max_in_flight,
+                thread_name_prefix="cropvision-infer",
+            )
+            if resource_config.configured and resource_config.max_in_flight is not None
+            else None
+        )
+
+    @property
+    def active(self) -> int:
+        with self._lock:
+            return self._active
+
+    @property
+    def shutting_down(self) -> bool:
+        with self._lock:
+            return self._shutting_down
+
+    def snapshot_counters(self) -> dict[str, int]:
+        with self._lock:
+            return {**self._counters, "active": self._active}
+
+    def record(self, counter_name: str) -> None:
+        with self._lock:
+            if counter_name in self._counters:
+                self._counters[counter_name] += 1
+
+    def _release_slot(self) -> None:
+        with self._lock:
+            if self._active > 0:
+                self._active -= 1
+
+    def try_acquire(self) -> tuple[_InferencePermit | None, str]:
+        if not self.resource_config.configured or self.resource_config.max_in_flight is None:
+            self.record("rejected_unconfigured")
+            return None, "unconfigured"
+        with self._lock:
+            if self._shutting_down:
+                self._counters["rejected_shutdown"] += 1
+                return None, "shutting_down"
+            if self._active >= self.resource_config.max_in_flight:
+                self._counters["rejected_capacity"] += 1
+                return None, "at_capacity"
+            self._active += 1
+            self._counters["admitted"] += 1
+        return _InferencePermit(self._release_slot), "admitted"
+
+    def submit_work(
+        self,
+        permit: _InferencePermit,
+        fn: Callable[..., InferenceOutput],
+        *args: Any,
+        **kwargs: Any,
+    ) -> concurrent.futures.Future[InferenceOutput]:
+        if self._executor is None:
+            permit.release()
+            raise RuntimeError("Inference executor is not configured.")
+        permit.transfer_to_worker()
+
+        def _worker_runner() -> InferenceOutput:
+            try:
+                out = fn(*args, **kwargs)
+                self.record("completed")
+                return out
+            except Exception:
+                self.record("failed")
+                raise
+            finally:
+                # Mandatory invariant: permit stays occupied until actual worker exits.
+                permit.release()
+
+        try:
+            future: concurrent.futures.Future[InferenceOutput] = self._executor.submit(
+                _worker_runner
+            )
+        except Exception:
+            permit.release()
+            raise
+
+        with self._lock:
+            self._active_futures.add(future)
+
+        def _untrack(done_fut: concurrent.futures.Future[Any]) -> None:
+            with self._lock:
+                self._active_futures.discard(done_fut)
+
+        future.add_done_callback(_untrack)
+        return future
+
+    def begin_shutdown(self) -> None:
+        with self._lock:
+            self._shutting_down = True
+
+    async def drain(self) -> None:
+        self.begin_shutdown()
+        with self._lock:
+            pending = list(self._active_futures)
+        if pending and self.resource_config.shutdown_drain_seconds > 0:
+            wrapped = [asyncio.shield(asyncio.wrap_future(f)) for f in pending]
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(*wrapped, return_exceptions=True),
+                    timeout=self.resource_config.shutdown_drain_seconds,
+                )
+            except TimeoutError:
+                logger.warning(
+                    "cropvision_shutdown_drain_timeout",
+                    extra={"extra_fields": {"active_remaining": self.active}},
+                )
+        if self._executor is not None:
+            # Never prematurely release active permits; workers release them on exit.
+            self._executor.shutdown(wait=False, cancel_futures=True)
 
 
 class _CropVisionAuthConfig:
@@ -214,6 +620,162 @@ class _CropVisionAuthMiddleware:
         await self.app(scope, receive, send)
 
 
+class _CropVisionAdmissionMiddleware:
+    """Pure ASGI post-auth, pre-body bounded admission & streaming request-body guard."""
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        admission: _CropVisionAdmissionController,
+    ) -> None:
+        self.app = app
+        self.admission = admission
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        method = scope.get("method", "")
+        path = scope.get("path", "")
+        root_path = scope.get("root_path", "")
+        raw_path = scope.get("raw_path")
+
+        if (
+            method == "GET"
+            and root_path == ""
+            and path in _PUBLIC_GET_PATHS
+            and (raw_path is None or raw_path == path.encode("ascii"))
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        cfg = self.admission.resource_config
+        if not cfg.configured or cfg.max_request_body_bytes is None:
+            self.admission.record("rejected_unconfigured")
+            await _send_json_error(
+                send,
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Inference resource protection is not configured.",
+            )
+            return
+
+        if self.admission.shutting_down:
+            self.admission.record("rejected_shutdown")
+            await _send_json_error(
+                send,
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Inference service is shutting down.",
+            )
+            return
+
+        # Strict Content-Length validation strictly BEFORE permit acquisition & body read.
+        cl_headers = [
+            value
+            for name, value in scope.get("headers", ())
+            if name.lower() == _CONTENT_LENGTH_BYTES
+        ]
+        if len(cl_headers) > 1:
+            self.admission.record("rejected_invalid_content_length")
+            await _send_json_error(
+                send,
+                status.HTTP_400_BAD_REQUEST,
+                "Invalid Content-Length header.",
+            )
+            return
+        if len(cl_headers) == 1:
+            try:
+                raw_cl = cl_headers[0].decode("ascii").strip()
+            except UnicodeDecodeError:
+                self.admission.record("rejected_invalid_content_length")
+                await _send_json_error(
+                    send,
+                    status.HTTP_400_BAD_REQUEST,
+                    "Invalid Content-Length header.",
+                )
+                return
+            if not raw_cl or not raw_cl.isascii() or not raw_cl.isdigit():
+                self.admission.record("rejected_invalid_content_length")
+                await _send_json_error(
+                    send,
+                    status.HTTP_400_BAD_REQUEST,
+                    "Invalid Content-Length header.",
+                )
+                return
+            if int(raw_cl, 10) > cfg.max_request_body_bytes:
+                self.admission.record("rejected_body_too_large")
+                await _send_json_error(
+                    send,
+                    status.HTTP_413_CONTENT_TOO_LARGE,
+                    f"Request body exceeds maximum allowed size ({cfg.max_request_body_bytes} "
+                    "bytes).",
+                )
+                return
+
+        permit, acquire_reason = self.admission.try_acquire()
+        if permit is None:
+            detail = (
+                "Inference service is shutting down."
+                if acquire_reason == "shutting_down"
+                else "Inference service is at capacity."
+            )
+            await _send_json_error(send, status.HTTP_503_SERVICE_UNAVAILABLE, detail)
+            return
+
+        state = scope.setdefault("state", {})
+        state[_PERMIT_STATE_KEY] = permit
+
+        bytes_received = 0
+        body_limit = cfg.max_request_body_bytes
+        response_started = False
+        body_too_large = False
+        suppress_body = False
+
+        async def _bounded_receive() -> Message:
+            nonlocal bytes_received, body_too_large
+            message = await receive()
+            if message.get("type") == "http.request":
+                chunk = message.get("body", b"")
+                bytes_received += len(chunk)
+                if bytes_received > body_limit:
+                    body_too_large = True
+                    self.admission.record("rejected_body_too_large")
+                    raise _BodyTooLargeError
+            return message
+
+        async def _tracking_send(message: Message) -> None:
+            nonlocal response_started, suppress_body
+            if body_too_large and not response_started:
+                # Starlette's multipart parser converts arbitrary body-stream exceptions into 400;
+                # preserve authoritative 413 semantics when our streaming byte limit tripped.
+                response_started = True
+                suppress_body = True
+                await _send_json_error(
+                    send,
+                    status.HTTP_413_CONTENT_TOO_LARGE,
+                    f"Request body exceeds maximum allowed size ({body_limit} bytes).",
+                )
+                return
+            if suppress_body:
+                return
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, _bounded_receive, _tracking_send)
+        except _BodyTooLargeError:
+            if not response_started:
+                await _send_json_error(
+                    send,
+                    status.HTTP_413_CONTENT_TOO_LARGE,
+                    f"Request body exceeds maximum allowed size ({body_limit} bytes).",
+                )
+        finally:
+            if not permit.transferred_to_worker:
+                permit.release()
+
+
 class CropVisionInferResponse(BaseModel):
     status: str
     model_version: str
@@ -233,17 +795,52 @@ def create_cropvision_app(
     *,
     service_token: str | None = None,
     previous_service_token: str | None = None,
+    max_in_flight: int | None = None,
+    max_upload_bytes: int | None = None,
+    max_request_body_bytes: int | None = None,
+    execution_timeout_seconds: float | None = None,
+    shutdown_drain_seconds: float | None = None,
 ) -> FastAPI:
     active_backend: InferenceBackend = backend or NotTrainedInferenceBackend()
     auth_config = _resolve_auth_config(service_token, previous_service_token)
+    resource_config = _resolve_resource_config(
+        max_in_flight=max_in_flight,
+        max_upload_bytes=max_upload_bytes,
+        max_request_body_bytes=max_request_body_bytes,
+        execution_timeout_seconds=execution_timeout_seconds,
+        shutdown_drain_seconds=shutdown_drain_seconds,
+    )
+    admission = _CropVisionAdmissionController(resource_config)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        logger.info(
+            "GEOBAL CropVision starting",
+            extra={
+                "extra_fields": {
+                    "auth_configured": auth_config.configured,
+                    "admission_configured": resource_config.configured,
+                }
+            },
+        )
+        yield
+        await admission.drain()
+        logger.info("GEOBAL CropVision stopped")
 
     app = FastAPI(
         title="GEOBAL CropVision Inference Service",
         version="0.4.0a1",
         redirect_slashes=False,
+        lifespan=lifespan,
     )
     app.state.inference_backend = active_backend
     app.state.auth_config = auth_config
+    app.state.resource_config = resource_config
+    app.state.admission = admission
+
+    # Starlette runs middleware in LIFO registration order: auth MUST execute outermost
+    # (before admission and before any request-body read).
+    app.add_middleware(_CropVisionAdmissionMiddleware, admission=admission)
     app.add_middleware(_CropVisionAuthMiddleware, auth_config=auth_config)
 
     @app.get("/health/live")
@@ -258,13 +855,19 @@ def create_cropvision_app(
     def health_ready() -> JSONResponse:
         is_not_trained = isinstance(app.state.inference_backend, NotTrainedInferenceBackend)
         timestamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
-        if not app.state.auth_config.configured:
+        ready_ok = (
+            app.state.auth_config.configured
+            and app.state.resource_config.configured
+            and not app.state.admission.shutting_down
+        )
+        if not ready_ok:
             return JSONResponse(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 content={
                     "status": "unhealthy",
                     "service": "geobal-cropvision",
-                    "auth_configured": False,
+                    "auth_configured": bool(app.state.auth_config.configured),
+                    "admission_configured": bool(app.state.resource_config.configured),
                     "model_loaded": False,
                     "default_status": "NOT_TRAINED",
                     "timestamp": timestamp,
@@ -277,6 +880,7 @@ def create_cropvision_app(
                 "status": "healthy",
                 "service": "geobal-cropvision",
                 "auth_configured": True,
+                "admission_configured": True,
                 "model_loaded": not is_not_trained,
                 "default_status": "NOT_TRAINED" if is_not_trained else "READY",
                 "timestamp": timestamp,
@@ -285,17 +889,57 @@ def create_cropvision_app(
 
     @app.post("/v1/infer", response_model=CropVisionInferResponse)
     async def infer(
+        request: Request,
         crop_code: Annotated[str | None, Form()] = None,
         file: Annotated[UploadFile | None, File()] = None,
     ) -> CropVisionInferResponse:
-        max_upload_bytes = 10 * 1024 * 1024
-        raw = await file.read(max_upload_bytes + 1) if file is not None else None
-        if raw is not None and len(raw) > max_upload_bytes:
+        cfg = app.state.resource_config
+        max_upload_bytes_cfg = cfg.max_upload_bytes
+        raw = await file.read(max_upload_bytes_cfg + 1) if file is not None else None
+        if raw is not None and len(raw) > max_upload_bytes_cfg:
             raise HTTPException(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail=f"Image exceeds maximum allowed size ({max_upload_bytes} bytes).",
+                detail=f"Image exceeds maximum allowed size ({max_upload_bytes_cfg} bytes).",
             )
-        out = app.state.inference_backend.predict(raw, crop_code=crop_code)
+
+        permit: _InferencePermit | None = getattr(request.state, _PERMIT_STATE_KEY, None)
+        if permit is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Inference admission unavailable.",
+            )
+
+        def _on_late_done(_done_fut: concurrent.futures.Future[Any]) -> None:
+            app.state.admission.record("late_completions")
+
+        fut = app.state.admission.submit_work(
+            permit,
+            app.state.inference_backend.predict,
+            raw,
+            crop_code=crop_code,
+        )
+        wrapped_fut = asyncio.wrap_future(fut)
+        try:
+            if cfg.execution_timeout_seconds is not None:
+                out = await asyncio.wait_for(
+                    asyncio.shield(wrapped_fut),
+                    timeout=cfg.execution_timeout_seconds,
+                )
+            else:
+                out = await asyncio.shield(wrapped_fut)
+        except TimeoutError as exc:
+            app.state.admission.record("timed_out")
+            fut.add_done_callback(_on_late_done)
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="Inference execution timed out.",
+                headers={"Cache-Control": "no-store"},
+            ) from exc
+        except asyncio.CancelledError:
+            app.state.admission.record("cancelled")
+            fut.add_done_callback(_on_late_done)
+            raise
+
         return CropVisionInferResponse(
             status=out.status,
             model_version=out.model_version,

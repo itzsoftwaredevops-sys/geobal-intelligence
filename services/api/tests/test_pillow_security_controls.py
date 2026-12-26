@@ -148,7 +148,11 @@ def test_reject_decompression_bomb_warning_and_error_and_format_mismatch() -> No
 
 def test_cropvision_rejects_oversized_upload_with_413() -> None:
     synth_auth = "cv-synth-413-" + "a" * 24
-    cv_app = create_cropvision_app(service_token=synth_auth)
+    cv_app = create_cropvision_app(
+        service_token=synth_auth,
+        max_in_flight=2,
+        max_request_body_bytes=10 * 1024 * 1024 + 65536,
+    )
     oversized = b"\xff\xd8\xff" + b"0" * (10 * 1024 * 1024 + 16)
     with TestClient(cv_app) as client:
         res = client.post(
