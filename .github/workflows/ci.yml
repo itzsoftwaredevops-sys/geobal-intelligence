@@ -234,10 +234,87 @@ jobs:
       - name: Python dependency audit (advisory, unwaived — all 4 lockfiles)
         continue-on-error: true
         run: |
-          python -m pip_audit -r services/api/requirements.lock --require-hashes --disable-pip --format columns
-          python -m pip_audit -r services/cropvision/requirements.lock --require-hashes --disable-pip --format columns
-          python -m pip_audit -r infrastructure/docker/requirements-geo.lock --require-hashes --disable-pip --format columns
-          python -m pip_audit -r ml/requirements-train.lock --require-hashes --disable-pip --format columns
+          expected_count=4
+          visited_count=0
+          attempted_count=0
+          zero_count=0
+          nonzero_count=0
+          incomplete_count=0
+
+          for lockfile in \
+            services/api/requirements.lock \
+            services/cropvision/requirements.lock \
+            infrastructure/docker/requirements-geo.lock \
+            ml/requirements-train.lock
+          do
+            visited_count=$((visited_count + 1))
+
+            printf 'AUDIT_BEGIN lockfile=%s\n' "$lockfile"
+
+            if [[ ! -e "$lockfile" ]]; then
+              incomplete_count=$((incomplete_count + 1))
+
+              printf 'AUDIT_RESULT lockfile=%s status=MISSING_LOCKFILE audit_exit_code=NOT_RUN\n' \
+                "$lockfile"
+
+              continue
+            fi
+
+            if [[ ! -f "$lockfile" ]]; then
+              incomplete_count=$((incomplete_count + 1))
+
+              printf 'AUDIT_RESULT lockfile=%s status=INVALID_LOCKFILE_TYPE audit_exit_code=NOT_RUN\n' \
+                "$lockfile"
+
+              continue
+            fi
+
+            if [[ ! -r "$lockfile" ]]; then
+              incomplete_count=$((incomplete_count + 1))
+
+              printf 'AUDIT_RESULT lockfile=%s status=UNREADABLE_LOCKFILE audit_exit_code=NOT_RUN\n' \
+                "$lockfile"
+
+              continue
+            fi
+
+            attempted_count=$((attempted_count + 1))
+
+            if python -m pip_audit -r "$lockfile" --require-hashes --disable-pip --format columns; then
+              audit_rc=0
+              zero_count=$((zero_count + 1))
+
+              printf 'AUDIT_RESULT lockfile=%s status=AUDIT_EXIT_ZERO audit_exit_code=%s\n' \
+                "$lockfile" "$audit_rc"
+            else
+              audit_rc=$?
+              nonzero_count=$((nonzero_count + 1))
+
+              printf 'AUDIT_RESULT lockfile=%s status=AUDIT_EXIT_NONZERO audit_exit_code=%s\n' \
+                "$lockfile" "$audit_rc"
+            fi
+          done
+
+          aggregate_rc=0
+
+          if [[ "$visited_count" -ne "$expected_count" ]] ||
+             [[ "$attempted_count" -ne "$expected_count" ]] ||
+             [[ "$zero_count" -ne "$expected_count" ]] ||
+             [[ "$nonzero_count" -ne 0 ]] ||
+             [[ "$incomplete_count" -ne 0 ]]; then
+            aggregate_rc=1
+          fi
+
+          printf 'AUDIT_SUMMARY expected=%s visited=%s attempted=%s zero_exit=%s nonzero_exit=%s incomplete=%s aggregate_exit_code=%s\n' \
+            "$expected_count" \
+            "$visited_count" \
+            "$attempted_count" \
+            "$zero_count" \
+            "$nonzero_count" \
+            "$incomplete_count" \
+            "$aggregate_rc"
+
+          exit "$aggregate_rc"
       # Required gate: fails on any fixable/new Python vulnerability across all 4 lockfiles.
       # Ignores ONLY GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (unfixed in pillow==13.0.0; PIL.ImageMath blocked,
       # uploads restricted to JPEG/PNG/WEBP in both API and CropVision). Zero ignores on requirements-geo.lock.
