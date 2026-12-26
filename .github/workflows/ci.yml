@@ -164,6 +164,10 @@ jobs:
       - run: python -m pip install pytest
       - name: Run live Redis worker reliability suite (C1-C18)
         run: pytest -v tests/test_redis_worker_reliability.py
+      - name: Run live Redis 7 inference quota verification (LR-01 to LR-32)
+        env:
+          GEOBAL_REQUIRE_LIVE_REDIS: "1"
+        run: pytest -v -s tests/test_live_inference_rate_limiting.py
 
   supply-chain-security:
     name: Supply-Chain Security (pip-audit, Hadolint, Trivy, SBOM)
@@ -350,6 +354,8 @@ jobs:
           docker build -f infrastructure/docker/api.Dockerfile -t geobal-api:ci .
           docker build -f infrastructure/docker/worker.Dockerfile -t geobal-worker:ci .
           docker build -f infrastructure/docker/cropvision.Dockerfile -t geobal-cropvision:ci .
+      - name: Verify isolated CropVision runtime (CV-R03 to CV-R10 & IRP-01 to IRP-12)
+        run: python scripts/verify_cropvision_isolated_runtime.py --image geobal-cropvision:ci
       - name: Trivy scan API image (required gate, CRITICAL/HIGH fixable)
         uses: aquasecurity/trivy-action@v0.36.0
         with:

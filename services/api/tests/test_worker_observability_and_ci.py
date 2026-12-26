@@ -886,3 +886,55 @@ def test_sc01_t18_bash_errexit_does_not_short_circuit(tmp_path: Path) -> None:
         incomplete=0,
         aggregate_exit_code=1,
     )
+
+
+def test_ci_phase24f_live_redis_and_isolated_cropvision_gates() -> None:
+    """Section 40: verify mandatory Phase 24F live CI steps preserve all security invariants."""
+    ci_text = CI_YML.read_text(encoding="utf-8")
+
+    # Exactly 6 jobs preserved under top-level jobs:
+    job_ids = re.findall(r"^  ([a-z0-9-]+):$", ci_text, flags=re.MULTILINE)
+    assert job_ids == [
+        "frontend",
+        "backend-static-and-unit",
+        "postgres-migrations",
+        "backup-restore-drill",
+        "redis-worker-reliability",
+        "supply-chain-security",
+    ]
+    assert "pull_request_target" not in ci_text
+    assert ci_text.count("runs-on: ubuntu-latest") == 6
+    assert ci_text.count("runs-on:") == 6
+    assert "secrets." not in ci_text
+    assert "permissions:\n  contents: read" in ci_text
+
+    # Mandatory live Redis 7 inference quota step (no continue-on-error, fail-closed env flag)
+    assert "Run live Redis 7 inference quota verification (LR-01 to LR-32)" in ci_text
+    assert 'GEOBAL_REQUIRE_LIVE_REDIS: "1"' in ci_text
+    assert "pytest -v -s tests/test_live_inference_rate_limiting.py" in ci_text
+    redis_block = ci_text[
+        ci_text.index("  redis-worker-reliability:") : ci_text.index("  supply-chain-security:")
+    ]
+    assert "continue-on-error" not in redis_block
+    assert "tests/test_redis_worker_reliability.py" in redis_block
+
+    # Mandatory isolated CropVision runtime step (no continue-on-error, reuses geobal-cropvision:ci)
+    sc_block = ci_text[ci_text.index("  supply-chain-security:") :]
+    cv_step_header = (
+        "      - name: Verify isolated CropVision runtime (CV-R03 to CV-R10 & IRP-01 to IRP-12)"
+    )
+    assert cv_step_header in sc_block
+    cv_start = sc_block.index(cv_step_header)
+    next_step = sc_block.index("\n      - name:", cv_start + len(cv_step_header))
+    cv_step_block = sc_block[cv_start:next_step]
+    assert "continue-on-error" not in cv_step_block
+    assert (
+        "python scripts/verify_cropvision_isolated_runtime.py --image geobal-cropvision:ci"
+        in cv_step_block
+    )
+
+    # Supply-chain controls & Trivy gates remain intact
+    assert "geobal-supply-chain-sboms" in sc_block
+    assert "Trivy scan API image (required gate, CRITICAL/HIGH fixable)" in sc_block
+    assert "Trivy scan Worker image (required gate, CRITICAL/HIGH fixable)" in sc_block
+    assert "Trivy scan CropVision image (required gate, CRITICAL/HIGH fixable)" in sc_block
