@@ -276,7 +276,7 @@ def test_existing_0001_populated_upgrade_to_0002_and_downgrade_reupgrade(tmp_pat
     engine.dispose()
 
     # 5. Re-upgrade 0001 -> 0002 cleanly
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "20261223_0002")
     engine = create_db_engine(url)
     tables_reup = set(sa.inspect(engine).get_table_names()) - {"alembic_version"}
     assert tables_reup == tables_0002
@@ -290,6 +290,28 @@ def test_existing_0001_populated_upgrade_to_0002_and_downgrade_reupgrade(tmp_pat
         assert (
             conn.execute(sa.text("SELECT COUNT(*) FROM idempotency_records")).scalar_one() == 0
         )
+    engine.dispose()
+
+    # 6. Phase 25D: Upgrade 0002 -> 0003 (head), downgrade 0003 -> 0002, re-upgrade 0003
+    command.upgrade(cfg, "head")
+    engine = create_db_engine(url)
+    tables_0003 = set(sa.inspect(engine).get_table_names()) - {"alembic_version"}
+    assert len(tables_0003) == 43
+    assert "durable_jobs" in tables_0003
+    with engine.connect() as conn:
+        assert conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == (
+            "20261226_0003"
+        )
+    engine.dispose()
+
+    command.downgrade(cfg, "20261223_0002")
+    engine = create_db_engine(url)
+    assert set(sa.inspect(engine).get_table_names()) - {"alembic_version"} == tables_0002
+    engine.dispose()
+
+    command.upgrade(cfg, "head")
+    engine = create_db_engine(url)
+    assert set(sa.inspect(engine).get_table_names()) - {"alembic_version"} == tables_0003
     engine.dispose()
 
 

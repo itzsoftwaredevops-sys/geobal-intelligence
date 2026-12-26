@@ -1,4 +1,4 @@
-"""Export all ORM models so Base.metadata discovers every table (40 tables total)."""
+"""Export all ORM models so Base.metadata discovers every table (43 tables total)."""
 
 from app.db.models.agriculture import (
     Crop,
@@ -50,6 +50,7 @@ from app.db.models.operations import (
     AccountDeletionRequest,
     AuditLog,
     DataAccessGrant,
+    DurableJob,
     IdempotencyRecord,
     Notification,
     Report,
@@ -98,4 +99,5 @@ __all__ = [
     "DataAccessGrant",
     "AccountDeletionRequest",
     "IdempotencyRecord",
+    "DurableJob",
 ]

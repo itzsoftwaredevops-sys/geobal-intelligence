@@ -32,6 +32,7 @@ from verify_pg_migration_lifecycle import (  # noqa: E402
     build_historical_alembic_dir,
     capture_snapshot,
     compare_snapshots,
+    historical_metadata_scope,
     partition_tables,
     validate_disposable_pg_url,
     verify_historical_0001_fixture,
@@ -131,7 +132,12 @@ def test_backup_and_drill_scripts_include_schema_version_and_safety_guards() -> 
     assert 'bash "${BACKUP_SCRIPT}"' in drill
     assert 'bash "${RESTORE_SCRIPT}"' in drill
     assert '"encrypted": true' in drill
-    assert '"schema_version": "20261223_0002"' in drill
+    assert '"manifest_version": "2.0"' in drill
+    assert '"schema_version": "20261226_0003"' in drill
+    assert "DR_HMAC_VERIFIED=true" in drill
+    assert "DR_WRONG_KEY_REJECTED=true" in drill
+    assert "DR_MANIFEST_TAMPER_REJECTED=true" in drill
+    assert "DR_UNSAFE_TARGET_REJECTED=true" in drill
     assert '"off_host_uploaded": false' in drill
     assert "string_agg(id::text" in drill
     # Ensure zero direct executable-bit-dependent script invocations remain
@@ -224,7 +230,8 @@ def test_historical_06d2184_fixture_upgrade_downgrade_reupgrade_sqlite(tmp_path:
     current_cfg = _make_alembic_cfg(db_url)
 
     # 1. Initialize using verbatim 06d2184 historical 0001
-    command.upgrade(hist_cfg, "20261222_0001")
+    with historical_metadata_scope():
+        command.upgrade(hist_cfg, "20261222_0001")
     engine = create_db_engine(db_url)
     now = datetime.now(UTC).isoformat()
     uid, oid, rid = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())

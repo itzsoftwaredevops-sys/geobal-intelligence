@@ -18,6 +18,8 @@ import shutil
 import sys
 import tempfile
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -101,7 +103,9 @@ EXPECTED_0001_APP_TABLES: frozenset[str] = frozenset(
 )
 
 PHASE_20_TABLES: frozenset[str] = frozenset({"account_deletion_requests", "idempotency_records"})
+PHASE_25_TABLES: frozenset[str] = frozenset({"durable_jobs"})
 EXPECTED_0002_APP_TABLES: frozenset[str] = EXPECTED_0001_APP_TABLES | PHASE_20_TABLES
+EXPECTED_0003_APP_TABLES: frozenset[str] = EXPECTED_0002_APP_TABLES | PHASE_25_TABLES
 
 _HISTORICAL_DATA_TABLES: tuple[str, ...] = (
     "users",
@@ -184,6 +188,24 @@ def verify_historical_0001_fixture(fixture_path: Path = HISTORICAL_0001_FIXTURE)
     if b"_PHASE20_TABLES" not in raw:
         raise ValueError("Historical 0001 fixture does not match commit 06d2184 contents")
     return digest
+
+
+@contextmanager
+def historical_metadata_scope() -> Iterator[None]:
+    """Hide post-Phase-20 tables from Base.metadata while running verbatim 06d2184 fixture."""
+    from app.db.base import Base
+
+    stashed: list[sa.Table] = []
+    for name in sorted(PHASE_25_TABLES):
+        tbl = Base.metadata.tables.get(name)
+        if tbl is not None:
+            stashed.append(tbl)
+            Base.metadata.remove(tbl)
+    try:
+        yield
+    finally:
+        for tbl in stashed:
+            Base.metadata._add_table(tbl.name, tbl.schema, tbl)
 
 
 def build_historical_alembic_dir(target_root: Path) -> Path:
@@ -464,7 +486,8 @@ def run_live_verification(admin_url: str) -> dict[str, Any]:
         with tempfile.TemporaryDirectory(prefix="geobal_p21_hist_") as tmp:
             hist_alembic_dir = build_historical_alembic_dir(Path(tmp))
             hist_only_cfg = _make_alembic_cfg(hist_url, script_location=hist_alembic_dir)
-            command.upgrade(hist_only_cfg, "20261222_0001")
+            with historical_metadata_scope():
+                command.upgrade(hist_only_cfg, "20261222_0001")
 
         current_hist_cfg = _make_alembic_cfg(hist_url)
         hist_engine = sa.create_engine(hist_url)
@@ -526,6 +549,34 @@ def run_live_verification(admin_url: str) -> dict[str, Any]:
                 assert_expected_app_tables(
                     snap_0002_reup["tables"], EXPECTED_0002_APP_TABLES, context="reupgrade_0002"
                 )
+
+            # Phase 25D: 0002 -> 0003 -> 0002 -> 0003
+            command.upgrade(current_hist_cfg, "20261226_0003")
+            with hist_engine.connect() as conn:
+                snap_0003_up = capture_snapshot(conn)
+                _verify_fk_relationships(conn, ids)
+                drifts_0003 = compare_snapshots(snap_0001, snap_0003_up)
+                assert not drifts_0003, f"Upgrade 0003 drifts: {drifts_0003}"
+                assert snap_0003_up["alembic_version"] == "20261226_0003"
+                assert_expected_app_tables(
+                    snap_0003_up["tables"], EXPECTED_0003_APP_TABLES, context="upgrade_0003"
+                )
+
+            command.downgrade(current_hist_cfg, "20261223_0002")
+            with hist_engine.connect() as conn:
+                snap_0002_down = capture_snapshot(conn)
+                assert snap_0002_down["alembic_version"] == "20261223_0002"
+                assert_expected_app_tables(
+                    snap_0002_down["tables"], EXPECTED_0002_APP_TABLES, context="downgrade_0002"
+                )
+
+            command.upgrade(current_hist_cfg, "20261226_0003")
+            with hist_engine.connect() as conn:
+                snap_0003_reup = capture_snapshot(conn)
+                assert snap_0003_reup["alembic_version"] == "20261226_0003"
+                assert_expected_app_tables(
+                    snap_0003_reup["tables"], EXPECTED_0003_APP_TABLES, context="reupgrade_0003"
+                )
         finally:
             hist_engine.dispose()
 
@@ -537,9 +588,9 @@ def run_live_verification(admin_url: str) -> dict[str, Any]:
         try:
             with fresh_engine.connect() as conn:
                 snap_fresh = capture_snapshot(conn)
-            assert snap_fresh["alembic_version"] == "20261223_0002"
+            assert snap_fresh["alembic_version"] == "20261226_0003"
             assert_expected_app_tables(
-                snap_fresh["tables"], EXPECTED_0002_APP_TABLES, context="fresh_install"
+                snap_fresh["tables"], EXPECTED_0003_APP_TABLES, context="fresh_install"
             )
             assert len(snap_fresh["gist_indexes"]) == 8
             assert snap_fresh["extensions"] == ["pgcrypto", "postgis"]
@@ -553,13 +604,16 @@ def run_live_verification(admin_url: str) -> dict[str, Any]:
             "historical_0001_app_tables": len(snap_0001["tables"]),
             "historical_0001_extension_tables": snap_0001["extension_tables"],
             "historical_0002_app_tables": len(snap_0002_up["tables"]),
+            "historical_0003_app_tables": len(snap_0003_up["tables"]),
             "downgraded_app_tables": len(snap_0001_down["tables"]),
             "reupgraded_app_tables": len(snap_0002_reup["tables"]),
+            "reupgraded_0003_app_tables": len(snap_0003_reup["tables"]),
             "fresh_install_app_tables": len(snap_fresh["tables"]),
             "fresh_install_extension_tables": snap_fresh["extension_tables"],
             "gist_indexes": len(snap_fresh["gist_indexes"]),
             "extensions": snap_fresh["extensions"],
             "phase20_tables_dropped_on_downgrade": sorted(PHASE_20_TABLES),
+            "phase25_tables_dropped_on_downgrade": sorted(PHASE_25_TABLES),
         }
     finally:
         with admin_engine.connect() as conn:

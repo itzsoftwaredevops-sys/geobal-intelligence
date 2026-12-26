@@ -95,15 +95,39 @@ class WorkerRunner:
         registry: TaskRegistry,
         *,
         metrics: MetricsRegistry | None = None,
+        db_engine: Engine | None = None,
+        worker_id: str | None = None,
         visibility_timeout_seconds: int = 300,
         recovery_interval_seconds: float = 30.0,
     ) -> None:
         self.queue = queue
         self.registry = registry
         self.metrics = metrics
+        self.db_engine = db_engine
+        self.worker_id = worker_id or f"worker-{id(self)}"
         self.visibility_timeout_seconds = visibility_timeout_seconds
         self.recovery_interval_seconds = recovery_interval_seconds
         self._stop_event = threading.Event()
+
+    def reconcile_pending_durable_jobs(self, *, requeue_queued: bool = False) -> int:
+        if self.db_engine is None:
+            return 0
+        from app.services.job_reconciliation import reconcile_durable_jobs
+
+        session_factory = make_session_factory(self.db_engine)
+        with session_factory() as db:
+            summary = reconcile_durable_jobs(
+                db,
+                self.queue,
+                requeue_queued=requeue_queued,
+                metrics=self.metrics,
+            )
+            return (
+                summary.dispatched_pending
+                + summary.dispatched_retries
+                + summary.recovered_stale
+                + summary.requeued_missing
+            )
 
     def request_shutdown(self, _signum: int | None = None, _frame: FrameType | None = None) -> None:
         """Stop claiming new jobs after the current job finishes cleanly."""
@@ -189,15 +213,65 @@ class WorkerRunner:
                 return True
 
             attempt_job = job.model_copy(update={"attempts": job.attempts + 1})
+            durable_job_id_raw = attempt_job.payload.get("_durable_job_id")
+            durable_claim_version: int | None = None
+            durable_uuid: UUID | None = None
+            if durable_job_id_raw and self.db_engine is not None:
+                from app.services.job_reconciliation import claim_durable_job
+
+                durable_uuid = UUID(str(durable_job_id_raw))
+                with make_session_factory(self.db_engine)() as dbs:
+                    claim = claim_durable_job(
+                        dbs,
+                        durable_uuid,
+                        worker_id=self.worker_id,
+                        lease_seconds=self.visibility_timeout_seconds,
+                    )
+                if not claim.claimed:
+                    self.queue.ack(attempt_job.id, raw_entry)
+                    self._record_metric(attempt_job.task_name, "duplicate_skipped")
+                    return True
+                durable_claim_version = claim.version
+
             handler_succeeded = False
             try:
                 handler(attempt_job.payload)
                 handler_succeeded = True
+                if durable_uuid is not None and durable_claim_version is not None and (
+                    self.db_engine is not None
+                ):
+                    from app.services.job_reconciliation import complete_durable_job
+
+                    with make_session_factory(self.db_engine)() as dbs:
+                        complete_durable_job(
+                            dbs,
+                            durable_uuid,
+                            expected_version=durable_claim_version,
+                            worker_id=self.worker_id,
+                            metrics=self.metrics,
+                        )
             except Exception as exc:
                 duration_s = time.perf_counter() - started
                 error_code = type(exc).__name__
                 raw_err = redact_presigned_urls(str(exc)) if str(exc) else error_code
                 safe_error = raw_err[:200]
+                if durable_uuid is not None and durable_claim_version is not None and (
+                    self.db_engine is not None
+                ):
+                    from app.services.job_reconciliation import fail_durable_job
+
+                    with make_session_factory(self.db_engine)() as dbs:
+                        fail_durable_job(
+                            dbs,
+                            durable_uuid,
+                            expected_version=durable_claim_version,
+                            worker_id=self.worker_id,
+                            error_code=error_code,
+                            error_summary=safe_error,
+                            retryable=True,
+                            backoff_seconds=compute_retry_backoff_seconds(attempt_job.attempts),
+                            metrics=self.metrics,
+                        )
                 if self.metrics is not None:
                     self.metrics.record_worker_job_duration(attempt_job.task_name, duration_s)
                 if attempt_job.attempts < attempt_job.max_attempts:

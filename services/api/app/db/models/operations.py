@@ -166,3 +166,48 @@ class IdempotencyRecord(UUIDPrimaryKeyMixin, Base):
     updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
     )
+
+
+class DurableJob(UUIDPrimaryKeyMixin, Base):
+    """Durable PostgreSQL-backed critical job intent and reconciliation state (Phase 25D)."""
+
+    __tablename__ = "durable_jobs"
+    __table_args__ = (
+        sa.UniqueConstraint("task_name", "idempotency_key", name="uq_durable_jobs_task_idem"),
+        sa.Index("ix_durable_jobs_status_retry", "status", "next_retry_at"),
+    )
+
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), sa.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True
+    )
+    task_name: Mapped[str] = mapped_column(sa.String(120), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(sa.String(128), nullable=False)
+    payload_json: Mapped[dict[str, Any]] = mapped_column(
+        "payload", JSONType(), nullable=False, default=dict
+    )
+    status: Mapped[str] = mapped_column(sa.String(24), nullable=False, default="PENDING")
+    version: Mapped[int] = mapped_column(sa.Integer(), nullable=False, default=1)
+    attempts: Mapped[int] = mapped_column(sa.Integer(), nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(sa.Integer(), nullable=False, default=3)
+    lease_owner: Mapped[str | None] = mapped_column(sa.String(120), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+    next_retry_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+    last_error_code: Mapped[str | None] = mapped_column(sa.String(120), nullable=True)
+    last_error_summary: Mapped[str | None] = mapped_column(sa.String(240), nullable=True)
+    correlation_id: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
+    dispatched_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
