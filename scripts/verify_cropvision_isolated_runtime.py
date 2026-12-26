@@ -213,7 +213,21 @@ def _run_phase_a_in_container(image: str) -> tuple[bool, bool, bool]:
         "    assert st1 == 200 and 'NOT_TRAINED' in body1, (st1, body1)\n"
         "    assert app.state.admission.active == 0\n"
         "asyncio.run(_main())\n"
-        "print(json.dumps({'cv_r03': True, 'cv_r04': True, 'pre_body_and_sat': True}))\n"
+        # ISO-28: Verify real isolated child subprocess execution, timeout kill & reaping in Linux
+        "from app.worker_process import ProcessIsolatedInferenceSupervisor\n"
+        "sup = ProcessIsolatedInferenceSupervisor(max_upload_bytes=16384, "
+        "worker_timeout_seconds=10.0, worker_module='app.worker_process')\n"
+        "out_iso = sup.predict(None, crop_code='maize')\n"
+        "assert out_iso.status == 'NOT_TRAINED'\n"
+        "assert sup.snapshot_counters()['process_reaped'] == 1\n"
+        "sup_hang = ProcessIsolatedInferenceSupervisor(max_upload_bytes=1024, "
+        "worker_timeout_seconds=0.3, worker_command_override=[sys.executable, '-c', "
+        "'import time; time.sleep(30)'])\n"
+        "out_hang = sup_hang.predict(b'x')\n"
+        "assert 'WORKER_EXECUTION_TIMEOUT' in out_hang.uncertainty_flags\n"
+        "assert sup_hang.snapshot_counters()['process_reaped'] == 1\n"
+        "print(json.dumps({'cv_r03': True, 'cv_r04': True, 'pre_body_and_sat': True, "
+        "'iso_28': True}))\n"
     )
     proc = subprocess.run(  # noqa: S603
         [_docker_bin(), "run", "--rm", image, "python", "-c", inline],
@@ -225,6 +239,9 @@ def _run_phase_a_in_container(image: str) -> tuple[bool, bool, bool]:
     if proc.returncode != 0:
         raise RuntimeError(f"Phase A isolated check failed: {proc.stderr or proc.stdout}")
     data: dict[str, Any] = json.loads(proc.stdout.strip().splitlines()[-1])
+    if not data.get("iso_28"):
+        raise RuntimeError("Isolated ISO-28 subprocess isolation check failed")
+    print("CROPVISION_ISOLATED_ISO_28_VERIFIED=true")
     return bool(data["cv_r03"]), bool(data["cv_r04"]), bool(data["pre_body_and_sat"])
 
 

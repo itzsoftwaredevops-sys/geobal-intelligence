@@ -13,7 +13,7 @@ import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import JSONResponse
@@ -27,6 +27,22 @@ from ml.inference.engine import (
 )
 from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+if __package__:
+    from .worker_process import ProcessIsolatedInferenceSupervisor
+else:
+    import importlib.util as _ilu
+    from pathlib import Path as _Path
+
+    _wp_spec = _ilu.spec_from_file_location(
+        "_cv_worker_process", _Path(__file__).with_name("worker_process.py")
+    )
+    assert _wp_spec is not None and _wp_spec.loader is not None
+    _wp_mod = _ilu.module_from_spec(_wp_spec)
+    _wp_spec.loader.exec_module(_wp_mod)
+    ProcessIsolatedInferenceSupervisor = (  # type: ignore[misc]
+        _wp_mod.ProcessIsolatedInferenceSupervisor
+    )
 
 logger = logging.getLogger("geobal.cropvision")
 
@@ -866,8 +882,8 @@ def create_cropvision_app(
     max_request_body_bytes: int | None = None,
     execution_timeout_seconds: float | None = None,
     shutdown_drain_seconds: float | None = None,
+    execution_mode: Literal["process", "thread"] | None = None,
 ) -> FastAPI:
-    active_backend: InferenceBackend = backend or NotTrainedInferenceBackend()
     auth_config = _resolve_auth_config(service_token, previous_service_token)
     resource_config = _resolve_resource_config(
         max_in_flight=max_in_flight,
@@ -876,6 +892,35 @@ def create_cropvision_app(
         execution_timeout_seconds=execution_timeout_seconds,
         shutdown_drain_seconds=shutdown_drain_seconds,
     )
+    raw_mode = (execution_mode or os.environ.get("CROPVISION_EXECUTION_MODE", "")).strip().lower()
+    if raw_mode not in {"", "process", "thread"}:
+        resource_config = _CropVisionResourceConfig(
+            max_in_flight=None,
+            max_upload_bytes=resource_config.max_upload_bytes,
+            max_request_body_bytes=None,
+            execution_timeout_seconds=None,
+            shutdown_drain_seconds=0.0,
+            configured=False,
+            config_error="execution_mode_invalid",
+        )
+    effective_mode: Literal["process", "thread"] = (
+        "process"
+        if (raw_mode == "process" or (raw_mode == "" and backend is None))
+        else "thread"
+    )
+    process_supervisor: ProcessIsolatedInferenceSupervisor | None = None
+    active_backend: InferenceBackend
+    if backend is not None:
+        active_backend = backend
+    elif effective_mode == "process":
+        process_supervisor = ProcessIsolatedInferenceSupervisor(
+            max_upload_bytes=resource_config.max_upload_bytes,
+            worker_timeout_seconds=resource_config.execution_timeout_seconds or 15.0,
+        )
+        active_backend = process_supervisor
+    else:
+        active_backend = NotTrainedInferenceBackend()
+
     admission = _CropVisionAdmissionController(resource_config)
 
     @asynccontextmanager
@@ -886,11 +931,14 @@ def create_cropvision_app(
                 "extra_fields": {
                     "auth_configured": auth_config.configured,
                     "admission_configured": resource_config.configured,
+                    "execution_mode": effective_mode,
                 }
             },
         )
         yield
         await admission.drain()
+        if process_supervisor is not None:
+            process_supervisor.shutdown()
         logger.info("GEOBAL CropVision stopped")
 
     app = FastAPI(
@@ -900,6 +948,8 @@ def create_cropvision_app(
         lifespan=lifespan,
     )
     app.state.inference_backend = active_backend
+    app.state.execution_mode = effective_mode
+    app.state.process_supervisor = process_supervisor
     app.state.auth_config = auth_config
     app.state.resource_config = resource_config
     app.state.admission = admission
@@ -919,7 +969,10 @@ def create_cropvision_app(
 
     @app.get("/health/ready")
     def health_ready() -> JSONResponse:
-        is_not_trained = isinstance(app.state.inference_backend, NotTrainedInferenceBackend)
+        is_not_trained = isinstance(
+            app.state.inference_backend,
+            (NotTrainedInferenceBackend, ProcessIsolatedInferenceSupervisor),
+        )
         timestamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
         ready_ok = (
             app.state.auth_config.configured
