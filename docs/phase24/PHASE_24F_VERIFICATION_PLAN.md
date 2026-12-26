@@ -1,7 +1,7 @@
 # Phase 24F — Verification Plan & CI Integration Architecture
 
-**Baseline HEAD Entering Phase 24F:** `4946f0fd506dc6d5acd64b2d8a3019f12007e01a`  
-**Original Phase 24 Baseline:** `1d59ead9014a7a3dd23aaa52064addd23bc17d5c`  
+**Baseline HEAD Entering Phase 24F:** `4946f0fd506dc6d5acd64b2d8a3019f12007e01a`
+**Original Phase 24 Baseline:** `1d59ead9014a7a3dd23aaa52064addd23bc17d5c`
 **Budget:** `USD 0.00` (existing `ubuntu-latest` public-repository GitHub Actions runners only)
 
 ## 1. Remote Reference Reconciliation (F1)

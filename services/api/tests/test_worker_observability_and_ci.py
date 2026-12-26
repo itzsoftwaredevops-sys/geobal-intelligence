@@ -893,7 +893,8 @@ def test_ci_phase24f_live_redis_and_isolated_cropvision_gates() -> None:
     ci_text = CI_YML.read_text(encoding="utf-8")
 
     # Exactly 6 jobs preserved under top-level jobs:
-    job_ids = re.findall(r"^  ([a-z0-9-]+):$", ci_text, flags=re.MULTILINE)
+    jobs_section = ci_text[ci_text.index("\njobs:\n") + len("\njobs:\n") :]
+    job_ids = re.findall(r"^  ([a-z0-9-]+):$", jobs_section, flags=re.MULTILINE)
     assert job_ids == [
         "frontend",
         "backend-static-and-unit",
