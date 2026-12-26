@@ -142,7 +142,10 @@ test -s "${ENC_FILE}"
 test -s "${ENC_FILE}.sha256"
 test -s "${ENC_FILE}.meta.json"
 grep -q '"encrypted": true' "${ENC_FILE}.meta.json"
-grep -q '"schema_version": "20261223_0002"' "${ENC_FILE}.meta.json"
+grep -q '"manifest_version": "2.0"' "${ENC_FILE}.meta.json"
+grep -q '"encryption_authenticated": false' "${ENC_FILE}.meta.json"
+grep -q '"manifest_mac_algorithm": "hmac-sha256"' "${ENC_FILE}.meta.json"
+grep -q '"schema_version": "20261226_0003"' "${ENC_FILE}.meta.json"
 grep -q '"off_host_uploaded": false' "${ENC_FILE}.meta.json"
 grep -q '"pg_dump_version": "16\.' "${ENC_FILE}.meta.json"
 grep -q '"server_version": "16\.' "${ENC_FILE}.meta.json"
@@ -179,6 +182,43 @@ fi
 DST_EMPTY_CNT="$(psql "${SAFE_DST_URI}" -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public';")"
 if [[ "${DST_EMPTY_CNT}" != "0" ]]; then
   echo "[drill] FAIL: target DB not empty after rejected tampered restore (tables=${DST_EMPTY_CNT})" >&2
+  exit 1
+fi
+
+echo "[drill] Negative test 3: wrong encryption key must fail HMAC verification..."
+WRONG_KEY="${TMP_DIR}/wrong.key"
+printf '%s\n' "wrong-drill-key-material-00000000" > "${WRONG_KEY}"
+chmod 600 "${WRONG_KEY}"
+set +e
+TARGET_DATABASE_URL="${DST_URL}" BACKUP_ENCRYPTION_KEY_FILE="${WRONG_KEY}" bash "${RESTORE_SCRIPT}" "${ENC_FILE}" --confirm-restore >/dev/null 2>&1
+WRONG_KEY_EXIT=$?
+set -e
+if [[ "${WRONG_KEY_EXIT}" -eq 0 ]]; then
+  echo "[drill] FAIL: wrong encryption key was not rejected" >&2
+  exit 1
+fi
+
+echo "[drill] Negative test 4: tampered manifest metadata must fail HMAC verification..."
+BAD_META_DUMP="${TMP_DIR}/badmeta.dump.enc"
+cp "${ENC_FILE}" "${BAD_META_DUMP}"
+awk -v f="${BAD_META_DUMP}" '{print $1 "  " f}' "${ENC_FILE}.sha256" > "${BAD_META_DUMP}.sha256"
+sed 's/"schema_version": "[^"]*"/"schema_version": "99999999_evil"/' "${ENC_FILE}.meta.json" > "${BAD_META_DUMP}.meta.json"
+set +e
+TARGET_DATABASE_URL="${DST_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" bash "${RESTORE_SCRIPT}" "${BAD_META_DUMP}" --confirm-restore >/dev/null 2>&1
+BAD_META_EXIT=$?
+set -e
+if [[ "${BAD_META_EXIT}" -eq 0 ]]; then
+  echo "[drill] FAIL: tampered metadata manifest was not rejected" >&2
+  exit 1
+fi
+
+echo "[drill] Negative test 5: unsafe non-local restore target must be refused (exit 2)..."
+set +e
+TARGET_DATABASE_URL="postgresql://user:pass@prod.example.invalid:5432/geobal" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" ALLOW_NONLOCAL_RESTORE="0" bash "${RESTORE_SCRIPT}" "${ENC_FILE}" --confirm-restore >/dev/null 2>&1
+UNSAFE_EXIT=$?
+set -e
+if [[ "${UNSAFE_EXIT}" -ne 2 ]]; then
+  echo "[drill] FAIL: expected exit 2 for non-local target without override, got ${UNSAFE_EXIT}" >&2
   exit 1
 fi
 
@@ -271,4 +311,9 @@ if grep -qF "${KEY_MATERIAL}" "${ENC_FILE}.meta.json"; then
 fi
 
 echo "[drill] PASS: schema_version=${DST_REV} restore_seconds=${RESTORE_SECONDS} fk_join=${DST_FK_JOIN} gist_indexes=${DST_GIST} src_unchanged=true"
+echo "DR_MANIFEST_VERSION=2.0"
+echo "DR_HMAC_VERIFIED=true"
+echo "DR_WRONG_KEY_REJECTED=true"
+echo "DR_MANIFEST_TAMPER_REJECTED=true"
+echo "DR_UNSAFE_TARGET_REJECTED=true"
 cat "${ENC_FILE}.meta.json"

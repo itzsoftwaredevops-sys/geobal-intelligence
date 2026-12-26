@@ -13,7 +13,9 @@
 # - Verifies pg_dump, pg_restore, psql, and openssl availability before dumping
 # - Enforces client/server PostgreSQL major-version compatibility before dumping
 # - Verifies dump archive readability (pg_restore --list) before finalizing
-# - Emits .sha256 checksum and .meta.json metadata manifest
+# - Emits atomic .sha256 checksum and v2.0 HMAC-SHA256 authenticated .meta.json manifest
+#   (Encrypt-then-MAC over ciphertext and canonical manifest payload; encryption_authenticated=false
+#   records that AES-256-CBC itself is unauthenticated prior to the separate HMAC tag.)
 #
 # Owner/ACL policy (--no-owner --no-acl):
 #   Logical dumps omit original role ownership and GRANT ACLs to ensure portable
@@ -82,11 +84,15 @@ BASE_NAME="geobal_${TIMESTAMP}.dump"
 TMP_DIR="$(mktemp -d)"
 cleanup() {
   rm -rf "${TMP_DIR}"
-  unset PGPASSWORD SAFE_DB_URI DB_PASS
+  if [[ "${BACKUP_FINALIZED:-false}" != "true" ]]; then
+    rm -f "${FINAL_FILE:-}" "${SHA_FILE:-}" "${META_FILE:-}" "${TMP_SHA:-}" "${TMP_META:-}"
+  fi
+  unset PGPASSWORD SAFE_DB_URI DB_PASS MAC_KEY_HEX
 }
 trap cleanup EXIT
 
 TMP_DUMP="${TMP_DIR}/${BASE_NAME}"
+BACKUP_FINALIZED="false"
 mkdir -p "${BACKUP_DIR}"
 chmod 700 "${BACKUP_DIR}"
 
@@ -131,51 +137,72 @@ echo "[backup] Verifying archive table of contents (pg_restore --list)..."
 pg_restore --list "${TMP_DUMP}" >/dev/null
 
 FINAL_FILE="${BACKUP_DIR}/${BASE_NAME}.enc"
+SHA_FILE="${FINAL_FILE}.sha256"
+META_FILE="${FINAL_FILE}.meta.json"
+TMP_SHA="${TMP_DIR}/$(basename "${SHA_FILE}")"
+TMP_META="${TMP_DIR}/$(basename "${META_FILE}")"
 if [[ "${ENCRYPTION_MODE}" == "file" ]]; then
   echo "[backup] Encrypting archive with externally supplied key file..."
   openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
     -in "${TMP_DUMP}" -out "${FINAL_FILE}" \
     -pass "file:${BACKUP_ENCRYPTION_KEY_FILE}"
+  # Domain-separated MAC key derived strictly in memory from external key file.
+  MAC_KEY_HEX="$(printf 'geobal-backup-hmac-v2\n' | cat - "${BACKUP_ENCRYPTION_KEY_FILE}" | openssl dgst -sha256 -r | awk '{print $1}')"
 else
   echo "[backup] Encrypting archive with externally supplied passphrase env var..."
   openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
     -in "${TMP_DUMP}" -out "${FINAL_FILE}" \
     -pass "env:BACKUP_ENCRYPTION_PASSPHRASE"
+  MAC_KEY_HEX="$(printf 'geobal-backup-hmac-v2\n%s' "${BACKUP_ENCRYPTION_PASSPHRASE}" | openssl dgst -sha256 -r | awk '{print $1}')"
 fi
 ENCRYPTED="true"
 
 chmod 600 "${FINAL_FILE}"
 
-SHA_FILE="${FINAL_FILE}.sha256"
 if command -v sha256sum >/dev/null 2>&1; then
-  sha256sum "${FINAL_FILE}" > "${SHA_FILE}"
-  DIGEST="$(awk '{print $1}' "${SHA_FILE}")"
+  sha256sum "${FINAL_FILE}" > "${TMP_SHA}"
+  DIGEST="$(awk '{print $1}' "${TMP_SHA}")"
 else
-  shasum -a 256 "${FINAL_FILE}" > "${SHA_FILE}"
-  DIGEST="$(awk '{print $1}' "${SHA_FILE}")"
+  shasum -a 256 "${FINAL_FILE}" > "${TMP_SHA}"
+  DIGEST="$(awk '{print $1}' "${TMP_SHA}")"
 fi
-chmod 600 "${SHA_FILE}"
+chmod 600 "${TMP_SHA}"
+mv -f "${TMP_SHA}" "${SHA_FILE}"
 
 SIZE_BYTES="$(wc -c < "${FINAL_FILE}" | tr -d ' ')"
-META_FILE="${FINAL_FILE}.meta.json"
-cat > "${META_FILE}" <<EOF
+BACKUP_ID="bkp_${TIMESTAMP}_${DIGEST:0:12}"
+CIPHERTEXT_HMAC="$(openssl dgst -sha256 -mac HMAC -macopt "hexkey:${MAC_KEY_HEX}" -r "${FINAL_FILE}" | awk '{print $1}')"
+ARTIFACT_NAME="$(basename "${FINAL_FILE}")"
+MANIFEST_CANONICAL="${BACKUP_ID}|${ARTIFACT_NAME}|${TIMESTAMP}|${SCHEMA_VERSION}|${PG_DUMP_VERSION}|${SERVER_VERSION}|aes-256-cbc-pbkdf2-sha256|${DIGEST}|${SIZE_BYTES}|${CIPHERTEXT_HMAC}"
+MANIFEST_HMAC="$(printf '%s' "${MANIFEST_CANONICAL}" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:${MAC_KEY_HEX}" -r | awk '{print $1}')"
+unset MAC_KEY_HEX
+
+cat > "${TMP_META}" <<EOF
 {
+  "manifest_version": "2.0",
+  "backup_id": "${BACKUP_ID}",
   "backup_type": "logical_pg_dump_custom",
-  "artifact": "$(basename "${FINAL_FILE}")",
+  "artifact": "${ARTIFACT_NAME}",
   "timestamp_utc": "${TIMESTAMP}",
   "schema_version": "${SCHEMA_VERSION}",
   "pg_dump_version": "${PG_DUMP_VERSION}",
   "server_version": "${SERVER_VERSION}",
   "encrypted": ${ENCRYPTED},
   "encryption_algorithm": "aes-256-cbc-pbkdf2-sha256",
+  "encryption_authenticated": false,
+  "manifest_mac_algorithm": "hmac-sha256",
+  "ciphertext_hmac_sha256": "${CIPHERTEXT_HMAC}",
+  "manifest_hmac_sha256": "${MANIFEST_HMAC}",
   "sha256": "${DIGEST}",
   "size_bytes": ${SIZE_BYTES},
   "off_host_uploaded": false,
   "restore_verified": false
 }
 EOF
-chmod 600 "${META_FILE}"
+chmod 600 "${TMP_META}"
+mv -f "${TMP_META}" "${META_FILE}"
+BACKUP_FINALIZED="true"
 
-echo "[backup] Complete: $(basename "${FINAL_FILE}") (encrypted=${ENCRYPTED}, bytes=${SIZE_BYTES})"
+echo "[backup] Complete: ${ARTIFACT_NAME} (backup_id=${BACKUP_ID}, manifest_version=2.0, encrypted=${ENCRYPTED}, bytes=${SIZE_BYTES})"
 echo "[backup] Checksum manifest: $(basename "${SHA_FILE}")"
 echo "[backup] Metadata manifest: $(basename "${META_FILE}")"

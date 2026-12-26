@@ -44,6 +44,14 @@ if [[ "${CONFIRM_FLAG}" != "--confirm-restore" ]]; then
   exit 2
 fi
 
+# Target host safety guard: refuse non-local restore unless explicitly authorized.
+if [[ ! "${TARGET_DATABASE_URL}" =~ @(localhost|127\.0\.0\.1|postgres)(:[0-9]+)?/ ]]; then
+  if [[ "${ALLOW_NONLOCAL_RESTORE:-0}" != "1" ]]; then
+    echo "[restore] REFUSED: Non-local TARGET_DATABASE_URL requires explicit ALLOW_NONLOCAL_RESTORE=1." >&2
+    exit 2
+  fi
+fi
+
 if ! command -v pg_restore >/dev/null 2>&1; then
   echo "[restore] ERROR: Required utility not found in PATH: pg_restore" >&2
   exit 1
@@ -67,7 +75,7 @@ fi
 TMP_DIR="$(mktemp -d)"
 cleanup() {
   rm -rf "${TMP_DIR}"
-  unset PGPASSWORD SAFE_TARGET_URI DB_PASS
+  unset PGPASSWORD SAFE_TARGET_URI DB_PASS MAC_KEY_HEX
 }
 trap cleanup EXIT
 
@@ -78,23 +86,62 @@ if [[ "${DUMP_FILE}" == *.enc ]]; then
     exit 1
   fi
   RESTORE_INPUT="${TMP_DIR}/decrypted.dump"
+  MAC_KEY_HEX=""
   if [[ -n "${BACKUP_ENCRYPTION_KEY_FILE:-}" ]]; then
     if [[ ! -f "${BACKUP_ENCRYPTION_KEY_FILE}" || ! -s "${BACKUP_ENCRYPTION_KEY_FILE}" ]]; then
       echo "[restore] ERROR: BACKUP_ENCRYPTION_KEY_FILE does not exist or is empty." >&2
       exit 1
     fi
+    MAC_KEY_HEX="$(printf 'geobal-backup-hmac-v2\n' | cat - "${BACKUP_ENCRYPTION_KEY_FILE}" | openssl dgst -sha256 -r | awk '{print $1}')"
+  elif [[ -n "${BACKUP_ENCRYPTION_PASSPHRASE:-}" ]]; then
+    MAC_KEY_HEX="$(printf 'geobal-backup-hmac-v2\n%s' "${BACKUP_ENCRYPTION_PASSPHRASE}" | openssl dgst -sha256 -r | awk '{print $1}')"
+  else
+    echo "[restore] ERROR: Encrypted archive requires BACKUP_ENCRYPTION_KEY_FILE or BACKUP_ENCRYPTION_PASSPHRASE." >&2
+    exit 1
+  fi
+
+  # Verify v2.0 Encrypt-then-MAC HMAC-SHA256 over ciphertext and manifest BEFORE decrypting.
+  META_FILE="${DUMP_FILE}.meta.json"
+  if [[ -f "${META_FILE}" ]]; then
+    PY_BIN="$(command -v python3 || command -v python || echo "")"
+    if [[ -n "${PY_BIN}" ]]; then
+      MANIFEST_VER="$("${PY_BIN}" -c "import json,sys; d=json.load(open(sys.argv[1],'r',encoding='utf-8')); print(d.get('manifest_version','1.0'))" "${META_FILE}" 2>/dev/null || echo "INVALID")"
+      if [[ "${MANIFEST_VER}" == "INVALID" ]]; then
+        echo "[restore] ERROR: Backup metadata manifest is malformed JSON." >&2
+        exit 1
+      fi
+      if [[ "${MANIFEST_VER}" == "2.0" ]]; then
+        ACTUAL_CT_HMAC="$(openssl dgst -sha256 -mac HMAC -macopt "hexkey:${MAC_KEY_HEX}" -r "${DUMP_FILE}" | awk '{print $1}')"
+        CANON_PAYLOAD="$("${PY_BIN}" -c "import json,sys; d=json.load(open(sys.argv[1],'r',encoding='utf-8')); print('|'.join([str(d['backup_id']),str(d['artifact']),str(d['timestamp_utc']),str(d['schema_version']),str(d['pg_dump_version']),str(d['server_version']),str(d['encryption_algorithm']),str(d['sha256']),str(d['size_bytes']),str(d['ciphertext_hmac_sha256'])]))" "${META_FILE}")"
+        EXPECTED_CT_HMAC="$("${PY_BIN}" -c "import json,sys; print(json.load(open(sys.argv[1],'r',encoding='utf-8'))['ciphertext_hmac_sha256'])" "${META_FILE}")"
+        EXPECTED_MF_HMAC="$("${PY_BIN}" -c "import json,sys; print(json.load(open(sys.argv[1],'r',encoding='utf-8'))['manifest_hmac_sha256'])" "${META_FILE}")"
+        ACTUAL_MF_HMAC="$(printf '%s' "${CANON_PAYLOAD}" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:${MAC_KEY_HEX}" -r | awk '{print $1}')"
+        if [[ "${ACTUAL_CT_HMAC}" != "${EXPECTED_CT_HMAC}" ]]; then
+          echo "[restore] ERROR: Ciphertext HMAC-SHA256 verification failed." >&2
+          exit 1
+        fi
+        if [[ "${ACTUAL_MF_HMAC}" != "${EXPECTED_MF_HMAC}" ]]; then
+          echo "[restore] ERROR: Manifest HMAC-SHA256 verification failed." >&2
+          exit 1
+        fi
+        echo "[restore] Manifest v2.0 HMAC-SHA256 verified."
+      else
+        echo "[restore] Legacy manifest v${MANIFEST_VER} detected (no HMAC tag)."
+      fi
+    fi
+  fi
+  unset MAC_KEY_HEX
+
+  if [[ -n "${BACKUP_ENCRYPTION_KEY_FILE:-}" ]]; then
     echo "[restore] Decrypting archive with externally supplied key file..."
     openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
       -in "${DUMP_FILE}" -out "${RESTORE_INPUT}" \
       -pass "file:${BACKUP_ENCRYPTION_KEY_FILE}"
-  elif [[ -n "${BACKUP_ENCRYPTION_PASSPHRASE:-}" ]]; then
+  else
     echo "[restore] Decrypting archive with externally supplied passphrase env var..."
     openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
       -in "${DUMP_FILE}" -out "${RESTORE_INPUT}" \
       -pass "env:BACKUP_ENCRYPTION_PASSPHRASE"
-  else
-    echo "[restore] ERROR: Encrypted archive requires BACKUP_ENCRYPTION_KEY_FILE or BACKUP_ENCRYPTION_PASSPHRASE." >&2
-    exit 1
   fi
   chmod 600 "${RESTORE_INPUT}"
 fi
