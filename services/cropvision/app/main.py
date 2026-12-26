@@ -8,6 +8,7 @@ import hmac
 import logging
 import math
 import os
+import re
 import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -42,6 +43,7 @@ _MAX_MULTIPART_OVERHEAD_BOUND = 1024 * 1024
 _MAX_EXECUTION_TIMEOUT_SECONDS = 120.0
 _MAX_SHUTDOWN_DRAIN_SECONDS = 60.0
 _PERMIT_STATE_KEY = "geobal_inference_permit"
+_CANONICAL_FLOAT_RE = re.compile(r"^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
 
 
 class _BodyTooLargeError(Exception):
@@ -94,7 +96,7 @@ def _parse_strict_int(raw: object) -> int | None:
         return raw
     if isinstance(raw, str):
         stripped = raw.strip()
-        if not stripped or not stripped.isascii() or not stripped.isdigit():
+        if not stripped or not stripped.isascii() or not stripped.isdigit() or stripped[0] == "0":
             return None
         return int(stripped, 10)
     return None
@@ -108,7 +110,7 @@ def _parse_strict_float(raw: object) -> float | None:
         return val if math.isfinite(val) else None
     if isinstance(raw, str):
         stripped = raw.strip()
-        if not stripped:
+        if not stripped or not _CANONICAL_FLOAT_RE.match(stripped):
             return None
         try:
             val = float(stripped)
@@ -302,10 +304,12 @@ class _CropVisionAdmissionController:
         self.resource_config = resource_config
         self._lock = threading.Lock()
         self._active = 0
+        self._active_workers = 0
         self._shutting_down = False
         self._active_futures: set[concurrent.futures.Future[Any]] = set()
         self._counters: dict[str, int] = {
             "admitted": 0,
+            "auth_rejected": 0,
             "rejected_capacity": 0,
             "rejected_shutdown": 0,
             "rejected_unconfigured": 0,
@@ -316,6 +320,7 @@ class _CropVisionAdmissionController:
             "timed_out": 0,
             "cancelled": 0,
             "late_completions": 0,
+            "permits_released": 0,
         }
         self._executor: concurrent.futures.ThreadPoolExecutor | None = (
             concurrent.futures.ThreadPoolExecutor(
@@ -338,17 +343,26 @@ class _CropVisionAdmissionController:
 
     def snapshot_counters(self) -> dict[str, int]:
         with self._lock:
-            return {**self._counters, "active": self._active}
+            return {
+                **self._counters,
+                "active": self._active,
+                "active_workers": self._active_workers,
+            }
 
     def record(self, counter_name: str) -> None:
-        with self._lock:
-            if counter_name in self._counters:
-                self._counters[counter_name] += 1
+        try:
+            with self._lock:
+                if counter_name in self._counters:
+                    self._counters[counter_name] += 1
+        except Exception:  # noqa: BLE001
+            # Observability errors must never affect authentication or admission control.
+            return
 
     def _release_slot(self) -> None:
         with self._lock:
             if self._active > 0:
                 self._active -= 1
+            self._counters["permits_released"] += 1
 
     def try_acquire(self) -> tuple[_InferencePermit | None, str]:
         if not self.resource_config.configured or self.resource_config.max_in_flight is None:
@@ -372,12 +386,17 @@ class _CropVisionAdmissionController:
         *args: Any,
         **kwargs: Any,
     ) -> concurrent.futures.Future[InferenceOutput]:
-        if self._executor is None:
+        with self._lock:
+            executor = self._executor
+            shutting_down = self._shutting_down
+        if executor is None or shutting_down:
             permit.release()
-            raise RuntimeError("Inference executor is not configured.")
+            raise RuntimeError("Inference executor is not available.")
         permit.transfer_to_worker()
 
         def _worker_runner() -> InferenceOutput:
+            with self._lock:
+                self._active_workers += 1
             try:
                 out = fn(*args, **kwargs)
                 self.record("completed")
@@ -386,13 +405,14 @@ class _CropVisionAdmissionController:
                 self.record("failed")
                 raise
             finally:
+                with self._lock:
+                    if self._active_workers > 0:
+                        self._active_workers -= 1
                 # Mandatory invariant: permit stays occupied until actual worker exits.
                 permit.release()
 
         try:
-            future: concurrent.futures.Future[InferenceOutput] = self._executor.submit(
-                _worker_runner
-            )
+            future: concurrent.futures.Future[InferenceOutput] = executor.submit(_worker_runner)
         except Exception:
             permit.release()
             raise
@@ -400,11 +420,15 @@ class _CropVisionAdmissionController:
         with self._lock:
             self._active_futures.add(future)
 
-        def _untrack(done_fut: concurrent.futures.Future[Any]) -> None:
+        def _on_future_done(done_fut: concurrent.futures.Future[Any]) -> None:
             with self._lock:
                 self._active_futures.discard(done_fut)
+            # If the queued future was cancelled before worker startup, _worker_runner never
+            # ran; release the idempotent single-release permit here.
+            if done_fut.cancelled():
+                permit.release()
 
-        future.add_done_callback(_untrack)
+        future.add_done_callback(_on_future_done)
         return future
 
     def begin_shutdown(self) -> None:
@@ -516,10 +540,19 @@ def _resolve_auth_config(
     )
 
 
-async def _send_json_error(send: Send, status_code: int, detail: str) -> None:
+async def _send_json_error(
+    send: Send,
+    status_code: int,
+    detail: str,
+    *,
+    error_code: str | None = None,
+) -> None:
+    payload: dict[str, str] = {"detail": detail}
+    if error_code is not None:
+        payload["error_code"] = error_code
     body = JSONResponse(
         status_code=status_code,
-        content={"detail": detail},
+        content=payload,
         headers={"Cache-Control": "no-store"},
     )
     start_message: Message = {
@@ -534,9 +567,19 @@ async def _send_json_error(send: Send, status_code: int, detail: str) -> None:
 class _CropVisionAuthMiddleware:
     """Pure ASGI pre-body authentication boundary protecting CropVision by default."""
 
-    def __init__(self, app: ASGIApp, auth_config: _CropVisionAuthConfig) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        auth_config: _CropVisionAuthConfig,
+        admission: _CropVisionAdmissionController | None = None,
+    ) -> None:
         self.app = app
         self.auth_config = auth_config
+        self.admission = admission
+
+    def _record_auth_rejection(self) -> None:
+        if self.admission is not None:
+            self.admission.record("auth_rejected")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope.get("type") != "http":
@@ -558,6 +601,7 @@ class _CropVisionAuthMiddleware:
             return
 
         if not self.auth_config.configured or self.auth_config.active_bytes is None:
+            self._record_auth_rejection()
             logger.warning(
                 "cropvision_auth_rejected",
                 extra={"extra_fields": {"reason": "auth_not_configured", "status_code": 503}},
@@ -566,6 +610,7 @@ class _CropVisionAuthMiddleware:
                 send,
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "Service authentication is not configured.",
+                error_code="INFERENCE_NOT_CONFIGURED",
             )
             return
 
@@ -575,6 +620,7 @@ class _CropVisionAuthMiddleware:
             if name.lower() == _AUTH_HEADER_BYTES
         ]
         if len(matched_headers) == 0:
+            self._record_auth_rejection()
             logger.warning(
                 "cropvision_auth_rejected",
                 extra={"extra_fields": {"reason": "missing_credential", "status_code": 401}},
@@ -582,6 +628,7 @@ class _CropVisionAuthMiddleware:
             await _send_json_error(send, status.HTTP_401_UNAUTHORIZED, "Unauthorized.")
             return
         if len(matched_headers) > 1:
+            self._record_auth_rejection()
             logger.warning(
                 "cropvision_auth_rejected",
                 extra={
@@ -598,6 +645,7 @@ class _CropVisionAuthMiddleware:
             supplied_str = matched_headers[0].decode("ascii")
             supplied_bytes = validate_cropvision_service_token(supplied_str)
         except (UnicodeDecodeError, ValueError):
+            self._record_auth_rejection()
             logger.warning(
                 "cropvision_auth_rejected",
                 extra={"extra_fields": {"reason": "malformed_credential", "status_code": 401}},
@@ -610,6 +658,7 @@ class _CropVisionAuthMiddleware:
             self.auth_config.active_bytes,
             self.auth_config.previous_bytes,
         ):
+            self._record_auth_rejection()
             logger.warning(
                 "cropvision_auth_rejected",
                 extra={"extra_fields": {"reason": "invalid_credential", "status_code": 401}},
@@ -653,19 +702,29 @@ class _CropVisionAdmissionMiddleware:
         cfg = self.admission.resource_config
         if not cfg.configured or cfg.max_request_body_bytes is None:
             self.admission.record("rejected_unconfigured")
+            logger.warning(
+                "cropvision_admission_rejected",
+                extra={"extra_fields": {"reason": "unconfigured", "status_code": 503}},
+            )
             await _send_json_error(
                 send,
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "Inference resource protection is not configured.",
+                error_code="INFERENCE_NOT_CONFIGURED",
             )
             return
 
         if self.admission.shutting_down:
             self.admission.record("rejected_shutdown")
+            logger.info(
+                "cropvision_admission_rejected",
+                extra={"extra_fields": {"reason": "shutting_down", "status_code": 503}},
+            )
             await _send_json_error(
                 send,
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "Inference service is shutting down.",
+                error_code="INFERENCE_SHUTTING_DOWN",
             )
             return
 
@@ -714,12 +773,19 @@ class _CropVisionAdmissionMiddleware:
 
         permit, acquire_reason = self.admission.try_acquire()
         if permit is None:
-            detail = (
-                "Inference service is shutting down."
-                if acquire_reason == "shutting_down"
-                else "Inference service is at capacity."
+            if acquire_reason == "shutting_down":
+                detail = "Inference service is shutting down."
+                err_code = "INFERENCE_SHUTTING_DOWN"
+            else:
+                detail = "Inference service is at capacity."
+                err_code = "INFERENCE_OVERLOADED"
+            logger.info(
+                "cropvision_admission_rejected",
+                extra={"extra_fields": {"reason": acquire_reason, "status_code": 503}},
             )
-            await _send_json_error(send, status.HTTP_503_SERVICE_UNAVAILABLE, detail)
+            await _send_json_error(
+                send, status.HTTP_503_SERVICE_UNAVAILABLE, detail, error_code=err_code
+            )
             return
 
         state = scope.setdefault("state", {})
@@ -841,7 +907,7 @@ def create_cropvision_app(
     # Starlette runs middleware in LIFO registration order: auth MUST execute outermost
     # (before admission and before any request-body read).
     app.add_middleware(_CropVisionAdmissionMiddleware, admission=admission)
-    app.add_middleware(_CropVisionAuthMiddleware, auth_config=auth_config)
+    app.add_middleware(_CropVisionAuthMiddleware, auth_config=auth_config, admission=admission)
 
     @app.get("/health/live")
     def health_live() -> dict[str, str]:
@@ -930,6 +996,10 @@ def create_cropvision_app(
         except TimeoutError as exc:
             app.state.admission.record("timed_out")
             fut.add_done_callback(_on_late_done)
+            logger.warning(
+                "cropvision_inference_timeout",
+                extra={"extra_fields": {"status_code": 504}},
+            )
             raise HTTPException(
                 status_code=status.HTTP_504_GATEWAY_TIMEOUT,
                 detail="Inference execution timed out.",
@@ -938,6 +1008,7 @@ def create_cropvision_app(
         except asyncio.CancelledError:
             app.state.admission.record("cancelled")
             fut.add_done_callback(_on_late_done)
+            logger.info("cropvision_inference_cancelled")
             raise
 
         return CropVisionInferResponse(

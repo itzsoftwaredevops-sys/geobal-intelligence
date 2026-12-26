@@ -35,6 +35,9 @@ _MULTIPART_IMAGE_METADATA: dict[str, tuple[str, str]] = {
 _REJECTED_QUALITY_ISSUES = frozenset(
     {"UNSUPPORTED_IMAGE_FORMAT", "IMAGE_TOO_LARGE", "UNREADABLE_IMAGE"}
 )
+_ALLOWED_503_ERROR_CODES = frozenset(
+    {"INFERENCE_OVERLOADED", "INFERENCE_SHUTTING_DOWN", "INFERENCE_NOT_CONFIGURED"}
+)
 
 
 def validate_cropvision_service_token(token: str) -> bytes:
@@ -329,11 +332,24 @@ class HttpInferenceClient:
                 )
             elapsed = round((time.perf_counter() - start) * 1000, 2)
             if response.status_code != 200:
-                flags = (
-                    ["INFERENCE_OVERLOADED", "INFERENCE_HTTP_ERROR"]
-                    if response.status_code in {429, 503}
-                    else ["INFERENCE_HTTP_ERROR"]
-                )
+                if response.status_code == 429:
+                    flags = ["INFERENCE_OVERLOADED", "INFERENCE_HTTP_ERROR"]
+                elif response.status_code == 503:
+                    upstream_code: str | None = None
+                    try:
+                        err_payload = response.json()
+                    except ValueError:
+                        err_payload = None
+                    if isinstance(err_payload, dict):
+                        candidate = err_payload.get("error_code")
+                        if isinstance(candidate, str) and candidate in _ALLOWED_503_ERROR_CODES:
+                            upstream_code = candidate
+                    flags = [
+                        upstream_code or "INFERENCE_SERVICE_UNAVAILABLE",
+                        "INFERENCE_HTTP_ERROR",
+                    ]
+                else:
+                    flags = ["INFERENCE_HTTP_ERROR"]
                 return InferenceOutput(
                     status="MODEL_UNAVAILABLE",
                     model_version="none",

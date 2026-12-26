@@ -590,7 +590,7 @@ def test_inference_quota_config_g01_to_g11() -> None:
 
 @pytest.mark.parametrize(
     "bad_val",
-    [0, -1, True, False, 1.5, "10.5", "-5", "true", "1e2", 1_000_001],
+    [0, -1, True, False, 1.5, "10.5", "-5", "+10", "010", "true", "1e2", "NaN", "inf", 1_000_001],
 )
 def test_inference_quota_config_g10_rejects_invalid_numbers(bad_val: object) -> None:
     with pytest.raises(ValidationError):
@@ -602,6 +602,115 @@ def test_inference_quota_config_g10_rejects_invalid_numbers(bad_val: object) -> 
             inference_rate_limit_tenant_max=10,
             inference_rate_limit_tenant_window_seconds=60,
         )
+
+
+def test_p24_f05_subprocess_env_parsing_api_and_cropvision() -> None:
+    """P24-F05: Verify real string env-var parsing in clean subprocesses (API & CropVision)."""
+    api_script = (
+        "import os\n"
+        "from pydantic import ValidationError\n"
+        "from app.core.config import Settings\n"
+        "def run_cfg(env_overrides):\n"
+        "    base = {'GEOBAL_ENV': 'development', 'STORAGE_BACKEND': 'local', "
+        "'REDIS_URL': 'memory://env-test'}\n"
+        "    base.update(env_overrides)\n"
+        "    old = dict(os.environ)\n"
+        "    try:\n"
+        "        for k in list(os.environ):\n"
+        "            if k.startswith(('INFERENCE_', 'GEOBAL_', 'REDIS_', 'SECRET_', 'STORAGE_')):\n"
+        "                os.environ.pop(k, None)\n"
+        "        os.environ.update(base)\n"
+        "        return Settings(_env_file=None)\n"
+        "    finally:\n"
+        "        os.environ.clear(); os.environ.update(old)\n"
+        "s_ok = run_cfg({'INFERENCE_RATE_LIMIT_USER_MAX': '5', "
+        "'INFERENCE_RATE_LIMIT_USER_WINDOW_SECONDS': '60', "
+        "'INFERENCE_RATE_LIMIT_TENANT_MAX': '10', "
+        "'INFERENCE_RATE_LIMIT_TENANT_WINDOW_SECONDS': '120', "
+        "'INFERENCE_ADMISSION_BACKEND': 'memory'})\n"
+        "assert s_ok.inference_rate_limit_user_max == 5\n"
+        "assert s_ok.inference_rate_limit_tenant_window_seconds == 120\n"
+        "for env_name in ('demo', 'staging', 'production'):\n"
+        "    kw = {'GEOBAL_ENV': env_name, 'REDIS_URL': 'redis://localhost:6379/0'}\n"
+        "    if env_name != 'demo': kw['SECRET_KEY'] = 's' * 48\n"
+        "    try:\n"
+        "        run_cfg(kw)\n"
+        "        raise AssertionError(f'{env_name} must require quotas')\n"
+        "    except ValidationError:\n"
+        "        pass\n"
+        "    kw_ok = dict(kw, INFERENCE_RATE_LIMIT_USER_MAX='5', "
+        "INFERENCE_RATE_LIMIT_USER_WINDOW_SECONDS='60', "
+        "INFERENCE_RATE_LIMIT_TENANT_MAX='10', "
+        "INFERENCE_RATE_LIMIT_TENANT_WINDOW_SECONDS='60')\n"
+        "    assert run_cfg(kw_ok).effective_inference_admission_backend == 'redis'\n"
+        "for bad in ('0', '-1', '010', '+10', '1.5', '1e2', 'NaN', 'inf', 'true', '1_000', "
+        "'1000001'):\n"
+        "    try:\n"
+        "        run_cfg({'INFERENCE_RATE_LIMIT_USER_MAX': bad, "
+        "'INFERENCE_RATE_LIMIT_USER_WINDOW_SECONDS': '60', "
+        "'INFERENCE_RATE_LIMIT_TENANT_MAX': '10', "
+        "'INFERENCE_RATE_LIMIT_TENANT_WINDOW_SECONDS': '60'})\n"
+        "        raise AssertionError(f'bad value accepted: {bad!r}')\n"
+        "    except ValidationError:\n"
+        "        pass\n"
+        "try:\n"
+        "    run_cfg({'INFERENCE_ADMISSION_BACKEND': ''})\n"
+        "    raise AssertionError('empty backend must fail')\n"
+        "except ValidationError:\n"
+        "    pass\n"
+        "print('API_ENV_PARSE_OK')\n"
+    )
+    proc_api = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", api_script],
+        cwd=str(API_DIR),
+        env=_sanitized_subprocess_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert proc_api.returncode == 0, proc_api.stderr or proc_api.stdout
+    assert "API_ENV_PARSE_OK" in proc_api.stdout
+
+    cv_script = (
+        "import os\n"
+        "from services.cropvision.app.main import _resolve_resource_config\n"
+        "def run_cv(env_overrides):\n"
+        "    for k in list(os.environ):\n"
+        "        if k.startswith('CROPVISION_'): os.environ.pop(k, None)\n"
+        "    os.environ.update(env_overrides)\n"
+        "    return _resolve_resource_config(max_in_flight=None, max_upload_bytes=None, "
+        "max_request_body_bytes=None, execution_timeout_seconds=None, "
+        "shutdown_drain_seconds=None)\n"
+        "ok = run_cv({'CROPVISION_MAX_IN_FLIGHT': '2', 'CROPVISION_MAX_UPLOAD_BYTES': '16384', "
+        "'CROPVISION_MAX_REQUEST_BODY_BYTES': '32768', "
+        "'CROPVISION_EXECUTION_TIMEOUT_SECONDS': '10.5', "
+        "'CROPVISION_SHUTDOWN_DRAIN_SECONDS': '0.0'})\n"
+        "assert ok.configured is True and ok.max_in_flight == 2\n"
+        "for bad in ('0', '-1', '02', '+2', '1.5', '1e1', 'true', '65', '1_0'):\n"
+        "    r = run_cv({'CROPVISION_MAX_IN_FLIGHT': bad, "
+        "'CROPVISION_MAX_REQUEST_BODY_BYTES': '32768'})\n"
+        "    assert r.configured is False, f'accepted bad max_in_flight={bad!r}'\n"
+        "for bad_f in ('NaN', 'inf', '-1', '+1', '1e2', '01', '1_0'):\n"
+        "    r = run_cv({'CROPVISION_MAX_IN_FLIGHT': '2', "
+        "'CROPVISION_MAX_REQUEST_BODY_BYTES': '32768', "
+        "'CROPVISION_EXECUTION_TIMEOUT_SECONDS': bad_f})\n"
+        "    assert r.configured is False, f'accepted bad timeout={bad_f!r}'\n"
+        "print('CV_ENV_PARSE_OK')\n"
+    )
+    env_cv = _sanitized_subprocess_env()
+    env_cv["PYTHONPATH"] = str(REPO_ROOT)
+    proc_cv = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", cv_script],
+        cwd=str(REPO_ROOT),
+        env=env_cv,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert proc_cv.returncode == 0, proc_cv.stderr or proc_cv.stdout
+    assert "CV_ENV_PARSE_OK" in proc_cv.stdout
 
 
 def test_inference_quota_config_empty_string_treated_as_unset() -> None:

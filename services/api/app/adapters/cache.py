@@ -407,12 +407,23 @@ class InMemoryCacheAdapter:
         clock: Callable[[], float] = time.monotonic,
         max_quota_entries: int = 10_000,
     ) -> None:
+        if (
+            isinstance(max_quota_entries, bool)
+            or not isinstance(max_quota_entries, int)
+            or max_quota_entries < 2
+        ):
+            raise ValueError("max_quota_entries must be an integer >= 2.")
         self._lock = threading.Lock()
         self._store: dict[str, tuple[str, float | None]] = {}
         self._quota_store: dict[str, tuple[int, float]] = {}
         self._clock = clock
-        self._max_quota_entries = max(2, int(max_quota_entries))
+        self._max_quota_entries = max_quota_entries
         self.healthy = healthy
+
+    @property
+    def quota_entry_count(self) -> int:
+        with self._lock:
+            return len(self._quota_store)
 
     def health_check(self) -> ComponentHealth:
         if self.healthy:

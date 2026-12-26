@@ -217,7 +217,14 @@ def enforce_inference_rate_limits(
     organization_id: UUID,
     metrics: MetricsRegistry | None = None,
 ) -> None:
-    """Atomically enforce tenant-scoped user and tenant aggregate inference quotas (OD-RP-01/05).
+    """Atomically enforce user-wide and tenant-wide inference quotas (OD-RP-01/05, P24-F04).
+
+    User quota is scoped strictly to the authenticated user_id across all organizations so
+    multi-organization membership cannot multiply personal inference quota; tenant quota is
+    scoped to the trusted organization_id. No global third quota dimension is used.
+    Standalone Redis 7 evaluates both keys atomically in one Lua script without requiring
+    Redis Cluster hash tags (migrated from legacy ``rl:v1:infer:{<org>}:user:<user>`` /
+    ``rl:v1:infer:{<org>}:tenant``).
 
     Must be called strictly AFTER authentication, RBAC, and tenant/ownership checks, and strictly
     BEFORE image storage retrieval, decoding, or inference execution.
@@ -253,9 +260,10 @@ def enforce_inference_rate_limits(
     ):
         _raise_admission_unavailable(metrics, "fallback_prohibited")
 
-    # Tenant hash-tag keeps user and tenant keys co-located in the same Redis Cluster slot.
-    user_key = f"rl:v1:infer:{{{organization_id}}}:user:{user_id}"
-    tenant_key = f"rl:v1:infer:{{{organization_id}}}:tenant"
+    # User-wide quota prevents multi-org quota multiplication; tenant-wide quota bounds org usage.
+    # Standalone Redis 7 evaluates both keys atomically in one Lua script without cluster hash tags.
+    user_key = f"rl:v1:infer:user:{user_id}"
+    tenant_key = f"rl:v1:infer:tenant:{organization_id}"
 
     try:
         result = cache.admit_inference_quota(

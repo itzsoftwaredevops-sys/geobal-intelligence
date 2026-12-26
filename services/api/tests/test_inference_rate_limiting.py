@@ -191,15 +191,15 @@ def test_a01_to_a15_memory_quota_boundaries_isolation_and_retry_after() -> None:
     org_a, org_b = uuid4(), uuid4()
     user_1, user_2 = uuid4(), uuid4()
 
-    uk_a1 = f"rl:v1:infer:{{{org_a}}}:user:{user_1}"
-    uk_a2 = f"rl:v1:infer:{{{org_a}}}:user:{user_2}"
-    tk_a = f"rl:v1:infer:{{{org_a}}}:tenant"
-    uk_b1 = f"rl:v1:infer:{{{org_b}}}:user:{user_1}"
-    tk_b = f"rl:v1:infer:{{{org_b}}}:tenant"
+    # P24-F04: User-wide quota key shared across orgs; tenant-wide key per organization.
+    uk_1 = f"rl:v1:infer:user:{user_1}"
+    uk_2 = f"rl:v1:infer:user:{user_2}"
+    tk_a = f"rl:v1:infer:tenant:{org_a}"
+    tk_b = f"rl:v1:infer:tenant:{org_b}"
 
     # A01, A02, A03: user_limit=2, user_window=10, tenant_limit=3, tenant_window=30
     r1 = cache.admit_inference_quota(
-        user_key=uk_a1,
+        user_key=uk_1,
         tenant_key=tk_a,
         user_limit=2,
         user_window_seconds=10,
@@ -211,7 +211,7 @@ def test_a01_to_a15_memory_quota_boundaries_isolation_and_retry_after() -> None:
     # Advance 4s: existing TTL must NOT be refreshed (OD-RP-01.1)
     clock.advance(4.0)
     r2 = cache.admit_inference_quota(
-        user_key=uk_a1,
+        user_key=uk_1,
         tenant_key=tk_a,
         user_limit=2,
         user_window_seconds=10,
@@ -222,7 +222,7 @@ def test_a01_to_a15_memory_quota_boundaries_isolation_and_retry_after() -> None:
 
     # A04: user_1 exhausted (remaining user TTL = 6s, tenant still has 1 left)
     r3 = cache.admit_inference_quota(
-        user_key=uk_a1,
+        user_key=uk_1,
         tenant_key=tk_a,
         user_limit=2,
         user_window_seconds=10,
@@ -233,9 +233,22 @@ def test_a01_to_a15_memory_quota_boundaries_isolation_and_retry_after() -> None:
         allowed=False, reason="USER_EXHAUSTED", retry_after_seconds=6
     )
 
+    # P24-F04: Same user_1 in org_b is STILL blocked by user-wide quota without consuming org_b!
+    r_b_blocked = cache.admit_inference_quota(
+        user_key=uk_1,
+        tenant_key=tk_b,
+        user_limit=2,
+        user_window_seconds=10,
+        tenant_limit=3,
+        tenant_window_seconds=30,
+    )
+    assert r_b_blocked == QuotaAdmissionResult(
+        allowed=False, reason="USER_EXHAUSTED", retry_after_seconds=6
+    )
+
     # A05, A08: user_2 in same org consumes the 3rd tenant slot (user_2 count=1, tenant=3)
     r4 = cache.admit_inference_quota(
-        user_key=uk_a2,
+        user_key=uk_2,
         tenant_key=tk_a,
         user_limit=2,
         user_window_seconds=10,
@@ -246,7 +259,7 @@ def test_a01_to_a15_memory_quota_boundaries_isolation_and_retry_after() -> None:
 
     # A06: tenant exhausted while user_2 still has user capacity (tenant rem = 26s)
     r5 = cache.admit_inference_quota(
-        user_key=uk_a2,
+        user_key=uk_2,
         tenant_key=tk_a,
         user_limit=2,
         user_window_seconds=10,
@@ -259,7 +272,7 @@ def test_a01_to_a15_memory_quota_boundaries_isolation_and_retry_after() -> None:
 
     # A07: both exhausted -> Retry-After uses max(user_rem=6, tenant_rem=26) = 26
     r6 = cache.admit_inference_quota(
-        user_key=uk_a1,
+        user_key=uk_1,
         tenant_key=tk_a,
         user_limit=2,
         user_window_seconds=10,
@@ -270,9 +283,9 @@ def test_a01_to_a15_memory_quota_boundaries_isolation_and_retry_after() -> None:
         allowed=False, reason="BOTH_EXHAUSTED", retry_after_seconds=26
     )
 
-    # A09 & A10: different tenant org_b unaffected even for same user_1 UUID
+    # A09 & A10: different user_2 in different tenant org_b unaffected by org_a tenant exhaustion
     r_b = cache.admit_inference_quota(
-        user_key=uk_b1,
+        user_key=uk_2,
         tenant_key=tk_b,
         user_limit=2,
         user_window_seconds=10,
@@ -284,7 +297,7 @@ def test_a01_to_a15_memory_quota_boundaries_isolation_and_retry_after() -> None:
     # A15: advance past user_1 window (remaining tenant TTL = 19.3 -> rounds UP to 20s)
     clock.advance(6.7)
     r_ceil = cache.admit_inference_quota(
-        user_key=uk_a1,
+        user_key=uk_1,
         tenant_key=tk_a,
         user_limit=2,
         user_window_seconds=10,
@@ -298,7 +311,7 @@ def test_a01_to_a15_memory_quota_boundaries_isolation_and_retry_after() -> None:
     # Advance past tenant window -> resets cleanly
     clock.advance(20.0)
     r_reset = cache.admit_inference_quota(
-        user_key=uk_a1,
+        user_key=uk_1,
         tenant_key=tk_a,
         user_limit=2,
         user_window_seconds=10,
@@ -309,13 +322,18 @@ def test_a01_to_a15_memory_quota_boundaries_isolation_and_retry_after() -> None:
 
 
 def test_memory_adapter_concurrency_and_bounded_sweep() -> None:
+    # P24-F06: Reject invalid max_quota_entries strictly (no silent clamping)
+    for bad_cap in (0, 1, -5, True, False):
+        with pytest.raises(ValueError, match="max_quota_entries"):
+            InMemoryCacheAdapter(max_quota_entries=bad_cap)  # type: ignore[arg-type]
+
     clock = _FakeClock(50.0)
     cache = InMemoryCacheAdapter(healthy=True, clock=clock, max_quota_entries=4)
 
     def _attempt(_i: int) -> bool:
         return cache.admit_inference_quota(
-            user_key="rl:v1:infer:{t1}:user:u1",
-            tenant_key="rl:v1:infer:{t1}:tenant",
+            user_key="rl:v1:infer:user:u1",
+            tenant_key="rl:v1:infer:tenant:t1",
             user_limit=3,
             user_window_seconds=60,
             tenant_limit=3,
@@ -326,38 +344,207 @@ def test_memory_adapter_concurrency_and_bounded_sweep() -> None:
         outcomes = list(pool.map(_attempt, range(20)))
     assert outcomes.count(True) == 3
     assert outcomes.count(False) == 17
+    assert cache.quota_entry_count == 2  # capacity minus 2
 
-    # Second tenant fills remaining 2 slots (4 total active keys)
+    # Second tenant + new user fills exact capacity (4 total active keys)
     assert cache.admit_inference_quota(
-        user_key="rl:v1:infer:{t2}:user:u2",
-        tenant_key="rl:v1:infer:{t2}:tenant",
+        user_key="rl:v1:infer:user:u2",
+        tenant_key="rl:v1:infer:tenant:t2",
         user_limit=2,
         user_window_seconds=10,
         tenant_limit=2,
         tenant_window_seconds=10,
     ).allowed is True
+    assert cache.quota_entry_count == 4
 
-    # Third tenant fails closed due to max_quota_entries=4
+    # Existing active identity at capacity is STILL admitted (no active eviction)
+    assert cache.admit_inference_quota(
+        user_key="rl:v1:infer:user:u2",
+        tenant_key="rl:v1:infer:tenant:t2",
+        user_limit=2,
+        user_window_seconds=10,
+        tenant_limit=2,
+        tenant_window_seconds=10,
+    ).allowed is True
+    assert cache.quota_entry_count == 4
+
+    # Third tenant fails closed due to max_quota_entries=4; active u2 stays exhausted (no bypass)
     with pytest.raises(AdmissionUnavailableError, match="memory_quota_capacity_exceeded"):
         cache.admit_inference_quota(
-            user_key="rl:v1:infer:{t3}:user:u3",
-            tenant_key="rl:v1:infer:{t3}:tenant",
+            user_key="rl:v1:infer:user:u3",
+            tenant_key="rl:v1:infer:tenant:t3",
             user_limit=2,
             user_window_seconds=10,
             tenant_limit=2,
             tenant_window_seconds=10,
         )
+    assert cache.quota_entry_count == 4
+    still_blocked = cache.admit_inference_quota(
+        user_key="rl:v1:infer:user:u2",
+        tenant_key="rl:v1:infer:tenant:t2",
+        user_limit=2,
+        user_window_seconds=10,
+        tenant_limit=2,
+        tenant_window_seconds=10,
+    )
+    assert still_blocked.allowed is False and still_blocked.reason == "BOTH_EXHAUSTED"
 
-    # Advance past expiry -> sweep reclaims entries cleanly
-    clock.advance(61.0)
+    # Both-or-neither allocation when only 1 slot remains (capacity=5)
+    c5 = InMemoryCacheAdapter(healthy=True, clock=clock, max_quota_entries=5)
+    assert c5.admit_inference_quota(
+        user_key="rl:v1:infer:user:a",
+        tenant_key="rl:v1:infer:tenant:1",
+        user_limit=2,
+        user_window_seconds=60,
+        tenant_limit=2,
+        tenant_window_seconds=60,
+    ).allowed is True
+    assert c5.admit_inference_quota(
+        user_key="rl:v1:infer:user:b",
+        tenant_key="rl:v1:infer:tenant:2",
+        user_limit=2,
+        user_window_seconds=60,
+        tenant_limit=2,
+        tenant_window_seconds=60,
+    ).allowed is True
+    assert c5.quota_entry_count == 4
+    with pytest.raises(AdmissionUnavailableError, match="memory_quota_capacity_exceeded"):
+        c5.admit_inference_quota(
+            user_key="rl:v1:infer:user:c",
+            tenant_key="rl:v1:infer:tenant:3",
+            user_limit=2,
+            user_window_seconds=60,
+            tenant_limit=2,
+            tenant_window_seconds=60,
+        )
+    assert c5.quota_entry_count == 4  # neither new key allocated
+
+    # Advance past u2/t2 expiry (10s) -> sweep reclaims 2 entries so u3/t3 fits cleanly
+    clock.advance(11.0)
     assert cache.admit_inference_quota(
-        user_key="rl:v1:infer:{t3}:user:u3",
-        tenant_key="rl:v1:infer:{t3}:tenant",
+        user_key="rl:v1:infer:user:u3",
+        tenant_key="rl:v1:infer:tenant:t3",
         user_limit=2,
         user_window_seconds=10,
         tenant_limit=2,
         tenant_window_seconds=10,
     ).allowed is True
+    assert cache.quota_entry_count == 4
+
+    # Advance past all expiries -> clean reclaim
+    clock.advance(61.0)
+    assert cache.admit_inference_quota(
+        user_key="rl:v1:infer:user:u4",
+        tenant_key="rl:v1:infer:tenant:t4",
+        user_limit=2,
+        user_window_seconds=10,
+        tenant_limit=2,
+        tenant_window_seconds=10,
+    ).allowed is True
+    assert cache.quota_entry_count == 2
+
+
+def test_p24_f04_cross_org_user_wide_quota_and_global_admin_no_bypass(
+    tmp_path: Path, migrated_engine: Engine, temp_db_url: str, db_session: Session
+) -> None:
+    """P24-F04: Single user across two orgs shares user-wide quota; GLOBAL_ADMIN has no bypass."""
+    from uuid import UUID
+
+    seed_reference_data(db_session)
+    clock = _FakeClock(400.0)
+    cache = InMemoryCacheAdapter(healthy=True, clock=clock)
+    storage = _SpyStorage(tmp_path / "storage")
+    backend = _SpyBackend()
+    settings = _dev_quota_settings(
+        tmp_path,
+        temp_db_url,
+        user_max=1,
+        user_window=60,
+        tenant_max=5,
+        tenant_window=60,
+    )
+    app = create_app(
+        settings=settings,
+        db_engine=migrated_engine,
+        cache=cache,
+        storage=storage,
+        queue=InMemoryTaskQueue(),
+        inference_backend=backend,
+    )
+    with TestClient(app) as client:
+        h_u1, org_a_id, obs_a = _register_org_user_and_obs(client, "multi@example.com", "multi-a")
+        org_b_id = client.post(
+            "/api/v1/organizations/",
+            headers=h_u1,
+            json={"name": "multi-b", "slug": "multi-b", "country_code": "NG"},
+        ).json()["id"]
+        farm_b_id = client.post(
+            "/api/v1/farms/",
+            headers=h_u1,
+            json={
+                "organization_id": org_b_id,
+                "name": "Farm B",
+                "country_code": "NG",
+                "admin_region": "Kano",
+            },
+        ).json()["id"]
+        field_b_id = client.post(
+            "/api/v1/fields/",
+            headers=h_u1,
+            json={"farm_id": farm_b_id, "name": "Plot B1"},
+        ).json()["id"]
+        obs_b = client.post(
+            "/api/v1/crop-health/observations",
+            headers=h_u1,
+            json={"field_id": field_b_id},
+        ).json()["id"]
+        assert client.post(
+            f"/api/v1/crop-health/observations/{obs_b}/images",
+            headers=h_u1,
+            files={"file": ("leaf.png", _make_png(), "image/png")},
+        ).status_code == 201
+
+        assert client.post(
+            f"/api/v1/crop-health/observations/{obs_a}/analyze", headers=h_u1
+        ).status_code == 200
+        r_cross = client.post(
+            f"/api/v1/crop-health/observations/{obs_b}/analyze", headers=h_u1
+        )
+        assert r_cross.status_code == 429
+        assert r_cross.json()["error"]["code"] == "RATE_LIMITED"
+        assert f"rl:v1:infer:tenant:{org_b_id}" not in cache._quota_store
+
+        h_u2 = _register_second_user_in_org(client, db_session, org_b_id, "u2-b@example.com")
+        assert client.post(
+            f"/api/v1/crop-health/observations/{obs_b}/analyze", headers=h_u2
+        ).status_code == 200
+
+        ga_role = db_session.scalar(sa.select(Role).where(Role.name == "GLOBAL_ADMIN"))
+        assert ga_role is not None
+        ga_reg = client.post(
+            "/api/v1/auth/register",
+            json={"email": "ga-q@example.com", "password": "SafePass1234", "full_name": "GA"},
+        )
+        db_session.add(
+            Membership(
+                user_id=UUID(ga_reg.json()["id"]),
+                organization_id=UUID(org_a_id),
+                role_id=ga_role.id,
+                status="ACTIVE",
+            )
+        )
+        db_session.commit()
+        ga_login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "ga-q@example.com", "password": "SafePass1234"},
+        )
+        h_ga = {"Authorization": f"Bearer {ga_login.json()['access_token']}"}
+        assert client.post(
+            f"/api/v1/crop-health/observations/{obs_a}/analyze", headers=h_ga
+        ).status_code == 200
+        assert client.post(
+            f"/api/v1/crop-health/observations/{obs_a}/analyze", headers=h_ga
+        ).status_code == 429
 
 
 def test_a11_to_a14_route_ordering_zero_downstream_calls_and_metrics(

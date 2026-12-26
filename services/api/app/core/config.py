@@ -171,8 +171,15 @@ class Settings(BaseSettings):
             stripped = value.strip()
             if stripped == "":
                 return None
-            if not stripped.isascii() or not stripped.isdigit():
-                raise ValueError("Inference quota settings must be base-10 positive integers.")
+            if (
+                not stripped.isascii()
+                or not stripped.isdigit()
+                or stripped[0] == "0"
+            ):
+                raise ValueError(
+                    "Inference quota settings must be canonical positive base-10 integers "
+                    "without leading zeros or signs."
+                )
             return int(stripped, 10)
         if isinstance(value, int):
             return value

@@ -318,15 +318,119 @@ def test_cvp19_to_cvp25_content_length_and_streamed_body_limits() -> None:
     assert st_big == 413 and rc_big == 0
 
     # Missing Content-Length + streamed chunks exceeding max_request_body_bytes -> 413
-    st_stream, _, _ = asyncio.run(
-        _raw_asgi_call(
-            app,
-            headers=[
-                auth_hdr,
-                (b"content-type", b"multipart/form-data; boundary=----b"),
-            ],
-            chunks=[b"a" * 1500, b"b" * 1500],
-        )
-    )
-    assert st_stream == 413
+    # Also verify exact ASGI response framing (single start, single body, matching Content-Length).
+    scope: dict[str, Any] = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/v1/infer",
+        "raw_path": b"/v1/infer",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [auth_hdr, (b"content-type", b"multipart/form-data; boundary=----b")],
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 8001),
+    }
+    sent_chunks = [b"a" * 1500, b"b" * 1500]
+    messages: list[dict[str, Any]] = []
+
+    async def _recv() -> dict[str, Any]:
+        if sent_chunks:
+            chunk = sent_chunks.pop(0)
+            return {"type": "http.request", "body": chunk, "more_body": bool(sent_chunks)}
+        return {"type": "http.disconnect"}
+
+    async def _snd(msg: dict[str, Any]) -> None:
+        messages.append(msg)
+
+    asyncio.run(app(scope, _recv, _snd))
+    starts = [m for m in messages if m["type"] == "http.response.start"]
+    bodies = [m for m in messages if m["type"] == "http.response.body"]
+    assert len(starts) == 1 and starts[0]["status"] == 413
+    assert len(bodies) == 1
+    cl_vals = [v for k, v in starts[0]["headers"] if k.lower() == b"content-length"]
+    assert len(cl_vals) == 1 and int(cl_vals[0]) == len(bodies[0]["body"])
+    assert b"multipart" not in bodies[0]["body"].lower()
     assert app.state.admission.active == 0
+
+
+def test_p24f_submit_failure_prestart_cancel_observability_and_503_classification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify submit failure, pre-start future cancel, counters, and bounded 503 codes."""
+    import concurrent.futures
+
+    from ml.inference.engine import HttpInferenceClient
+
+    app = create_cropvision_app(
+        service_token=_ACTIVE_TOK,
+        max_in_flight=1,
+        max_request_body_bytes=_BODY_LIMIT,
+    )
+    adm = app.state.admission
+
+    # 1. Executor submission failure releases permit cleanly
+    permit1, _ = adm.try_acquire()
+    assert permit1 is not None and adm.active == 1
+
+    def _boom_submit(_fn: Any) -> Any:
+        raise RuntimeError("executor rejected")
+
+    real_exec = adm._executor
+    assert real_exec is not None
+    monkeypatch.setattr(real_exec, "submit", _boom_submit)
+    with pytest.raises(RuntimeError, match="executor rejected"):
+        adm.submit_work(permit1, lambda: None)
+    assert adm.active == 0 and permit1.released is True
+
+    # 2. Pre-start future cancellation releases permit via done callback
+    cancelled_fut: concurrent.futures.Future[Any] = concurrent.futures.Future()
+    cancelled_fut.cancel()
+    permit2, _ = adm.try_acquire()
+    assert permit2 is not None and adm.active == 1
+    monkeypatch.setattr(real_exec, "submit", lambda _fn: cancelled_fut)
+    adm.submit_work(permit2, lambda: None)
+    assert adm.active == 0 and permit2.released is True
+    snap = adm.snapshot_counters()
+    assert snap["permits_released"] == 2 and snap["active_workers"] == 0
+
+    # 3. Auth rejection counter increments safely
+    st_auth, _, _ = asyncio.run(_raw_asgi_call(app))
+    assert st_auth == 401
+    assert adm.snapshot_counters()["auth_rejected"] == 1
+
+    # 4. HttpInferenceClient distinguishes bounded 503 error_code and hides untrusted body
+    canary = "UPSTREAM_CANARY_503_BODY"
+    responses = [
+        httpx.Response(503, json={"error_code": "INFERENCE_OVERLOADED", "detail": canary}),
+        httpx.Response(503, json={"error_code": "INFERENCE_SHUTTING_DOWN", "detail": canary}),
+        httpx.Response(503, json={"error_code": "INFERENCE_NOT_CONFIGURED", "detail": canary}),
+        httpx.Response(503, json={"error_code": f"ARBITRARY_{canary}", "detail": canary}),
+        httpx.Response(503, text=f"raw gateway error {canary}"),
+        httpx.Response(429, json={"detail": canary}),
+    ]
+    expected_flags = [
+        "INFERENCE_OVERLOADED",
+        "INFERENCE_SHUTTING_DOWN",
+        "INFERENCE_NOT_CONFIGURED",
+        "INFERENCE_SERVICE_UNAVAILABLE",
+        "INFERENCE_SERVICE_UNAVAILABLE",
+        "INFERENCE_OVERLOADED",
+    ]
+    real_client = httpx.Client
+
+    for resp, exp_flag in zip(responses, expected_flags, strict=True):
+        transport = httpx.MockTransport(lambda _req, r=resp: r)
+        monkeypatch.setattr(
+            "ml.inference.engine.httpx.Client",
+            lambda *a, t=transport, **kw: real_client(*a, transport=t, **kw),
+        )
+        client = HttpInferenceClient("https://cv.example.test", service_token=_ACTIVE_TOK)
+        out = client.predict(_make_png(), crop_code="maize")
+        assert out.status == "MODEL_UNAVAILABLE"
+        assert exp_flag in out.uncertainty_flags
+        assert "INFERENCE_HTTP_ERROR" in out.uncertainty_flags
+        assert canary not in out.message
+        assert all(canary not in f for f in out.uncertainty_flags)
