@@ -4,15 +4,90 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
 
-from ml.inference.engine import (
-    validate_cropvision_service_token,
-    validate_cropvision_service_url,
-)
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_INSECURE_SECRET = "dev-only-insecure-placeholder-replace-before-staging-or-prod"  # noqa: S105
+
+# Intentional API/ML runtime boundary (Phase 24A.2.2.2): keep CropVision URL/token
+# validation self-contained here so standalone API/Alembic execution does not require
+# the monorepo root (ml.*) on sys.path. Behavioral parity with ml.inference.engine is
+# enforced by services/api/tests/test_config_security.py.
+_CROPVISION_MIN_TOKEN_LEN = 24
+_CROPVISION_MAX_TOKEN_LEN = 512
+_CROPVISION_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def validate_cropvision_service_token(token: str) -> bytes:
+    """Validate an opaque CropVision service credential without echoing its value."""
+    if not isinstance(token, str):
+        raise ValueError("CROPVISION_SERVICE_TOKEN must be a string.")
+    if len(token) < _CROPVISION_MIN_TOKEN_LEN or len(token) > _CROPVISION_MAX_TOKEN_LEN:
+        raise ValueError(
+            "CROPVISION_SERVICE_TOKEN length must be between "
+            f"{_CROPVISION_MIN_TOKEN_LEN} and {_CROPVISION_MAX_TOKEN_LEN} characters."
+        )
+    for ch in token:
+        code = ord(ch)
+        if code < 0x21 or code > 0x7E or ch == ",":
+            raise ValueError(
+                "CROPVISION_SERVICE_TOKEN must contain only printable ASCII characters "
+                "without whitespace, control characters, or commas."
+            )
+    return token.encode("ascii")
+
+
+def validate_cropvision_service_url(raw_url: str, *, allow_loopback_http: bool = False) -> str:
+    """Validate CropVision base URL strictly; forbid userinfo, query, fragment, and unsafe HTTP."""
+    if not isinstance(raw_url, str) or not raw_url:
+        raise ValueError("CROPVISION_SERVICE_URL must be a non-empty URL.")
+    for ch in raw_url:
+        code = ord(ch)
+        if code <= 0x20 or code == 0x7F:
+            raise ValueError(
+                "CROPVISION_SERVICE_URL must not contain whitespace or control characters."
+            )
+    if "\\" in raw_url or "%" in raw_url or ";" in raw_url:
+        raise ValueError("CROPVISION_SERVICE_URL contains disallowed or ambiguous characters.")
+    if "@" in raw_url:
+        raise ValueError("CROPVISION_SERVICE_URL must not contain embedded credentials.")
+    if "?" in raw_url or "#" in raw_url:
+        raise ValueError("CROPVISION_SERVICE_URL must not contain query strings or fragments.")
+    if not (raw_url.startswith("https://") or raw_url.startswith("http://")):
+        raise ValueError("CROPVISION_SERVICE_URL must use lowercase https:// or http:// scheme.")
+
+    try:
+        parsed = urlsplit(raw_url)
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("CROPVISION_SERVICE_URL is malformed or has an invalid port.") from exc
+
+    if parsed.scheme not in {"https", "http"}:
+        raise ValueError("CROPVISION_SERVICE_URL scheme must be https or http.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("CROPVISION_SERVICE_URL must not contain embedded credentials.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("CROPVISION_SERVICE_URL must not contain query strings or fragments.")
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError("CROPVISION_SERVICE_URL must include a valid hostname.")
+    if port is not None and not (1 <= port <= 65535):
+        raise ValueError("CROPVISION_SERVICE_URL port must be between 1 and 65535.")
+
+    path = parsed.path
+    if "//" in path or "/./" in path or path.endswith("/.") or ".." in path.split("/"):
+        raise ValueError("CROPVISION_SERVICE_URL path contains disallowed traversal segments.")
+
+    if parsed.scheme == "http" and (
+        not allow_loopback_http or hostname.lower() not in _CROPVISION_LOOPBACK_HOSTS
+    ):
+        raise ValueError(
+            "CROPVISION_SERVICE_URL must use https:// outside isolated loopback development."
+        )
+
+    return raw_url.rstrip("/")
 
 AppEnv = Literal["development", "demo", "staging", "production"]
 StorageBackendKind = Literal["s3", "local"]
