@@ -71,6 +71,7 @@ from app.core.logging import configure_logging, request_id_ctx
 from app.core.observability import MetricsRegistry
 from app.core.schemas import ErrorBody, ErrorDetail, ErrorResponse
 from app.db.session import create_db_engine
+from app.services.upload_admission import UploadProcessingController
 
 logger = logging.getLogger("geobal.api")
 
@@ -160,6 +161,7 @@ def create_app(
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         logger.info("GEOBAL API starting", extra={"extra_fields": {"env": cfg.geobal_env}})
         yield
+        upload_controller.shutdown()
         cache_backend.close()
         if owns_engine:
             engine.dispose()
@@ -249,11 +251,19 @@ def create_app(
     else:
         active_advisor_adapter = RuleGroundedOnlyAdapter()
 
+    upload_max_in_flight = (
+        cfg.upload_max_in_flight
+        if cfg.upload_max_in_flight is not None
+        else (4 if cfg.geobal_env == "development" else None)
+    )
+    upload_controller = UploadProcessingController(upload_max_in_flight)
+
     app.state.settings = cfg
     app.state.db_engine = engine
     app.state.cache = cache_backend
     app.state.storage = storage_backend
     app.state.queue = queue_backend
+    app.state.upload_controller = upload_controller
     app.state.inference_backend = active_inference
     app.state.weather_providers = active_weather_providers
     app.state.satellite_providers = active_satellite_providers

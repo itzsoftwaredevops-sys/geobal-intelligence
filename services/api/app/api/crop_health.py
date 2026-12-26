@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
@@ -60,6 +62,7 @@ from app.services.idempotency import (
 )
 from app.services.media import sanitize_uploaded_image
 
+logger = logging.getLogger("geobal.crop_health")
 router = APIRouter(prefix="/api/v1/crop-health", tags=["Crop Health & Observations"])
 
 
@@ -320,12 +323,49 @@ async def upload_observation_image(
             return CropImageResponse.model_validate(decision.replay_body)
         idem_record = decision.record
 
+    upload_controller = getattr(request.app.state, "upload_controller", None)
+    metrics = getattr(request.app.state, "metrics", None)
+    upload_permit = None
+    if upload_controller is not None:
+        upload_permit, up_reason = upload_controller.try_acquire()
+        if upload_permit is None:
+            if metrics is not None:
+                metrics.record_upload_admission(up_reason)
+            fail_idempotency(db, idem_record)
+            err_code = (
+                "UPLOAD_UNAVAILABLE"
+                if up_reason == "rejected_unconfigured"
+                else "UPLOAD_OVERLOADED"
+            )
+            raise CodedHTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Image upload processing is temporarily unavailable.",
+                error_code=err_code,
+                headers={"Cache-Control": "no-store"},
+            )
+        if metrics is not None:
+            metrics.record_upload_admission("admitted")
+
+    def _process_and_store() -> tuple[str, Any, Any]:
+        san = sanitize_uploaded_image(raw, max_bytes=settings.max_upload_bytes)
+        obj_key = f"orgs/{obs.organization_id}/obs/{obs.id}/{uuid4()}.{san.extension}"
+        request.app.state.storage.put_bytes(obj_key, san.content, san.mime_type)
+        qual = assess_image_quality(san.content)
+        return obj_key, san, qual
+
+    object_key: str | None = None
     try:
-        sanitized = sanitize_uploaded_image(raw, max_bytes=settings.max_upload_bytes)
-        object_key = f"orgs/{obs.organization_id}/obs/{obs.id}/{uuid4()}.{sanitized.extension}"
-        request.app.state.storage.put_bytes(object_key, sanitized.content, sanitized.mime_type)
-        quality = assess_image_quality(sanitized.content)
+        if upload_controller is not None and upload_permit is not None:
+            object_key, sanitized, quality = await upload_controller.run_bounded(
+                upload_permit, _process_and_store
+            )
+        else:
+            object_key, sanitized, quality = _process_and_store()
     except Exception:
+        if upload_permit is not None and not upload_permit.transferred:
+            upload_permit.release()
+        if metrics is not None:
+            metrics.record_upload_admission("failed")
         fail_idempotency(db, idem_record)
         raise
 
@@ -341,32 +381,41 @@ async def upload_observation_image(
         quality_score=quality.quality_score,
         quality_status=quality.quality_status,
     )
-    db.add(crop_image)
-    db.flush()
-    record_audit_event(
-        db,
-        action="crop_images.upload",
-        resource_type="crop_image",
-        resource_id=crop_image.id,
-        actor_user_id=auth.user.id,
-        organization_id=obs.organization_id,
-        request_id=request_id_ctx.get(),
-        metadata={
-            "observation_id": str(obs.id),
-            "mime_type": sanitized.mime_type,
-            "size_bytes": sanitized.size_bytes,
-            "quality_status": quality.quality_status,
-        },
-    )
-    db.flush()
-    db.refresh(crop_image)
-    result = _to_image_response(crop_image, issues=quality.issues)
-    complete_idempotency(
-        idem_record,
-        status_code=status.HTTP_201_CREATED,
-        response_body=result.model_dump(mode="json"),
-    )
-    db.commit()
+    try:
+        db.add(crop_image)
+        db.flush()
+        record_audit_event(
+            db,
+            action="crop_images.upload",
+            resource_type="crop_image",
+            resource_id=crop_image.id,
+            actor_user_id=auth.user.id,
+            organization_id=obs.organization_id,
+            request_id=request_id_ctx.get(),
+            metadata={
+                "observation_id": str(obs.id),
+                "mime_type": sanitized.mime_type,
+                "size_bytes": sanitized.size_bytes,
+                "quality_status": quality.quality_status,
+            },
+        )
+        db.flush()
+        db.refresh(crop_image)
+        result = _to_image_response(crop_image, issues=quality.issues)
+        complete_idempotency(
+            idem_record,
+            status_code=status.HTTP_201_CREATED,
+            response_body=result.model_dump(mode="json"),
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        if object_key is not None:
+            try:
+                request.app.state.storage.delete(object_key)
+            except Exception:  # noqa: BLE001
+                logger.warning("Compensating delete failed for orphaned upload object")
+        raise
     return result
 
 
