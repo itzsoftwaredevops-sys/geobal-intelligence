@@ -9,6 +9,12 @@ services:
     profiles: ["core", "edge"]
     security_opt:
       - no-new-privileges:true
+    mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
+    cpus: ${POSTGRES_CPUS:-1.0}
+    pids_limit: ${POSTGRES_PIDS_LIMIT:-128}
+    stop_grace_period: 30s
+    networks:
+      - geobal_internal
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-geobal}
       POSTGRES_USER: ${POSTGRES_USER:-geobal_dev}
@@ -29,6 +35,12 @@ services:
     profiles: ["core", "edge"]
     security_opt:
       - no-new-privileges:true
+    mem_limit: ${REDIS_MEM_LIMIT:-256m}
+    cpus: ${REDIS_CPUS:-0.5}
+    pids_limit: ${REDIS_PIDS_LIMIT:-64}
+    stop_grace_period: 15s
+    networks:
+      - geobal_internal
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
       - "127.0.0.1:6379:6379"
@@ -47,6 +59,12 @@ services:
     profiles: ["core", "edge"]
     security_opt:
       - no-new-privileges:true
+    mem_limit: ${MINIO_MEM_LIMIT:-512m}
+    cpus: ${MINIO_CPUS:-0.5}
+    pids_limit: ${MINIO_PIDS_LIMIT:-128}
+    stop_grace_period: 20s
+    networks:
+      - geobal_internal
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-minio_dev_only}
@@ -67,6 +85,11 @@ services:
     profiles: ["core", "edge"]
     security_opt:
       - no-new-privileges:true
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 32
+    networks:
+      - geobal_internal
     depends_on:
       minio:
         condition: service_healthy
@@ -89,6 +112,13 @@ services:
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=64m
+    mem_limit: ${API_MEM_LIMIT:-512m}
+    cpus: ${API_CPUS:-1.0}
+    pids_limit: ${API_PIDS_LIMIT:-128}
+    stop_grace_period: 30s
+    networks:
+      - geobal_edge
+      - geobal_internal
     environment:
       GEOBAL_ENV: ${GEOBAL_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -130,6 +160,12 @@ services:
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=32m
+    mem_limit: ${WORKER_MEM_LIMIT:-384m}
+    cpus: ${WORKER_CPUS:-0.5}
+    pids_limit: ${WORKER_PIDS_LIMIT:-64}
+    stop_grace_period: 30s
+    networks:
+      - geobal_internal
     environment:
       GEOBAL_ENV: ${GEOBAL_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -158,6 +194,12 @@ services:
       - /tmp:noexec,nosuid,size=16m
       - /var/cache/nginx:noexec,nosuid,size=32m
       - /var/run:noexec,nosuid,size=4m
+    mem_limit: ${NGINX_MEM_LIMIT:-128m}
+    cpus: ${NGINX_CPUS:-0.5}
+    pids_limit: ${NGINX_PIDS_LIMIT:-64}
+    stop_grace_period: 15s
+    networks:
+      - geobal_edge
     ports:
       - "127.0.0.1:8080:80"
     volumes:
@@ -177,6 +219,12 @@ services:
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=64m
+    mem_limit: ${CROPVISION_MEM_LIMIT:-768m}
+    cpus: ${CROPVISION_CPUS:-1.0}
+    pids_limit: ${CROPVISION_PIDS_LIMIT:-64}
+    stop_grace_period: 30s
+    networks:
+      - geobal_internal
     ports:
       - "127.0.0.1:8001:8001"
     healthcheck:
@@ -187,6 +235,16 @@ services:
       retries: 3
     environment:
       PYTHONUNBUFFERED: "1"
+
+# Isolated bridge networks for local development segmentation.
+# NOTE: Production deployments must enforce private VPC/network-policy isolation;
+# geobal_internal omits `internal: true` here so loopback (127.0.0.1) dev port bindings work
+# consistently across Docker Engine versions.
+networks:
+  geobal_edge:
+    driver: bridge
+  geobal_internal:
+    driver: bridge
 
 volumes:
   postgres_data:
