@@ -581,7 +581,8 @@ class S3ObjectStorageAdapter:
                 content=content,
             ),
         )
-        etag = response.headers.get("etag", "").strip().strip('"')
+        raw_etag = response.headers.get("etag", "")
+        etag = raw_etag.strip().strip('"') if isinstance(raw_etag, str) else ""
         if not etag:
             self._log_and_raise_storage_error("upload_part", "MissingETag")
         return etag

@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from uuid import uuid4
 
+import httpx
 import pytest
 from app.adapters.storage import S3ObjectStorageAdapter, _signing_key
 from app.core.config import Settings
@@ -816,3 +817,67 @@ def test_offhost_backup_retention_prune_failure_and_redaction(
     assert _SK not in sanitized
     assert "deadbeef1234" not in sanitized
     assert "https://" not in sanitized
+
+
+def test_upload_part_etag_normalization_type_and_missing_etag_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cover standard, quoted, whitespace, missing, empty, non-str, and return-type ETag paths."""
+    adapter = _make_adapter("https://s3.example.test")
+
+    def _stub_headers(headers: dict[str, Any]) -> None:
+        class _FakeResponse:
+            def __init__(self, hdrs: dict[str, Any]) -> None:
+                self.headers = hdrs
+
+        def _fake_request(*_args: Any, **_kwargs: Any) -> _FakeResponse:
+            return _FakeResponse(headers)
+
+        monkeypatch.setattr(adapter, "_request_with_retry", _fake_request)
+
+    # Scenario 1 & 6: Standard unquoted ETag returns concrete str
+    _stub_headers({"etag": "abc123def456"})
+    res_plain = adapter.upload_part("contract/etag.bin", "upload-1", 1, b"x")
+    assert type(res_plain) is str
+    assert res_plain == "abc123def456"
+
+    # Scenario 2 & 6: Quoted ETag normalized with quotes stripped
+    _stub_headers({"etag": '"quoted789"'})
+    res_quoted = adapter.upload_part("contract/etag.bin", "upload-1", 2, b"y")
+    assert type(res_quoted) is str
+    assert res_quoted == "quoted789"
+
+    # Scenario 3: Leading/trailing whitespace & quotes stripped cleanly
+    monkeypatch.setattr(
+        adapter,
+        "_request_with_retry",
+        lambda *_a, **_kw: httpx.Response(200, headers={"ETag": '  "spaced456"  '}),
+    )
+    res_ws = adapter.upload_part("contract/etag.bin", "upload-1", 3, b"z")
+    assert type(res_ws) is str
+    assert res_ws == "spaced456"
+
+    # Scenario 4: Missing ETag raises MissingETag
+    monkeypatch.setattr(
+        adapter,
+        "_request_with_retry",
+        lambda *_a, **_kw: httpx.Response(200, headers={}),
+    )
+    with pytest.raises(OSError, match="MissingETag"):
+        adapter.upload_part("contract/etag.bin", "upload-1", 4, b"m")
+
+    # Scenario 5: Empty & quotes-only ETag rejected
+    for empty_val in ("", "   ", '""'):
+        monkeypatch.setattr(
+            adapter,
+            "_request_with_retry",
+            lambda *_a, _v=empty_val, **_kw: httpx.Response(200, headers={"ETag": _v}),
+        )
+        with pytest.raises(OSError, match="MissingETag"):
+            adapter.upload_part("contract/etag.bin", "upload-1", 5, b"e")
+
+    # Safety guard: unexpected non-str header value is NOT stringified into a fake ETag
+    for bad_val in (None, b'"bytes-etag"'):
+        _stub_headers({"etag": bad_val})
+        with pytest.raises(OSError, match="MissingETag"):
+            adapter.upload_part("contract/etag.bin", "upload-1", 6, b"n")
