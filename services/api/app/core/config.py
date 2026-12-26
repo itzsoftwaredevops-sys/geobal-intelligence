@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import re
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
@@ -18,6 +20,15 @@ DEFAULT_INSECURE_SECRET = "dev-only-insecure-placeholder-replace-before-staging-
 _CROPVISION_MIN_TOKEN_LEN = 24
 _CROPVISION_MAX_TOKEN_LEN = 512
 _CROPVISION_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_SAFE_S3_BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]$")
+_PLACEHOLDER_SECRETS = frozenset(
+    {
+        DEFAULT_INSECURE_SECRET,
+        "minio_dev_only",
+        "minio_dev_secret_change_me",
+        "dev_only_change_me",
+    }
+)
 
 
 def validate_cropvision_service_token(token: str) -> bytes:
@@ -151,12 +162,15 @@ class Settings(BaseSettings):
     inference_rate_limit_tenant_max: int | None = None
     inference_rate_limit_tenant_window_seconds: int | None = None
     inference_admission_backend: Literal["redis", "memory"] | None = None
+    # Bounded upload processing concurrency (Phase 25E — NO unvalidated production default)
+    upload_max_in_flight: int | None = None
 
     @field_validator(
         "inference_rate_limit_user_max",
         "inference_rate_limit_user_window_seconds",
         "inference_rate_limit_tenant_max",
         "inference_rate_limit_tenant_window_seconds",
+        "upload_max_in_flight",
         mode="before",
     )
     @classmethod
@@ -194,6 +208,32 @@ class Settings(BaseSettings):
         if value < 1 or value > 1_000_000:
             raise ValueError(
                 "INFERENCE_RATE_LIMIT_*_MAX must be between 1 and 1000000."
+            )
+        return value
+
+    @field_validator("upload_max_in_flight")
+    @classmethod
+    def _validate_upload_max_in_flight(cls, value: int | None) -> int | None:
+        if value is None:
+            return None
+        # Technical representation safety bound only — NOT a validated production capacity default.
+        if value < 1 or value > 64:
+            raise ValueError("UPLOAD_MAX_IN_FLIGHT must be between 1 and 64.")
+        return value
+
+    @field_validator("s3_timeout_seconds")
+    @classmethod
+    def _validate_s3_timeout(cls, value: float) -> float:
+        if not math.isfinite(value) or value < 0.2 or value > 60.0:
+            raise ValueError("S3_TIMEOUT_SECONDS must be a finite number between 0.2 and 60.0.")
+        return value
+
+    @field_validator("redis_socket_timeout_seconds")
+    @classmethod
+    def _validate_redis_socket_timeout(cls, value: float) -> float:
+        if not math.isfinite(value) or value < 0.2 or value > 30.0:
+            raise ValueError(
+                "REDIS_SOCKET_TIMEOUT_SECONDS must be a finite number between 0.2 and 30.0."
             )
         return value
 
@@ -415,14 +455,37 @@ class Settings(BaseSettings):
             )
             validate_cropvision_service_token(self.cropvision_service_token.get_secret_value())
 
+        if self.storage_backend == "s3":
+            if not _SAFE_S3_BUCKET_RE.match(self.s3_bucket) or ".." in self.s3_bucket:
+                raise ValueError("S3_BUCKET must be a valid DNS-compatible bucket name.")
+            if not self.s3_endpoint_url.lower().startswith(("https://", "http://")):
+                raise ValueError("S3_ENDPOINT_URL must use https:// or http://.")
+            if bool(self.s3_access_key_id) != bool(self.s3_secret_access_key):
+                raise ValueError(
+                    "S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must both be set or both omitted."
+                )
+
         if self.is_production_like:
             if self.secret_key == DEFAULT_INSECURE_SECRET or len(self.secret_key) < 32:
                 raise ValueError(
                     "SECRET_KEY must be set to a strong value (>= 32 chars) in staging/production"
                 )
+            if "dev_only_change_me" in self.database_url:
+                raise ValueError(
+                    "DATABASE_URL must not use development placeholder credentials in "
+                    "staging/production."
+                )
             if self.storage_backend == "s3":
                 if not self.s3_access_key_id or not self.s3_secret_access_key:
                     raise ValueError("S3 credentials must be provided in staging/production")
+                if (
+                    self.s3_access_key_id in _PLACEHOLDER_SECRETS
+                    or self.s3_secret_access_key in _PLACEHOLDER_SECRETS
+                ):
+                    raise ValueError(
+                        "S3 credentials must not use development placeholder values in "
+                        "staging/production."
+                    )
                 if not self.s3_endpoint_url.lower().startswith("https://"):
                     raise ValueError(
                         "S3_ENDPOINT_URL must use https:// in staging/production"
@@ -477,6 +540,17 @@ class Settings(BaseSettings):
                 )
 
         return self
+
+    def __repr__(self) -> str:
+        return (
+            f"Settings(geobal_env={self.geobal_env!r}, "
+            f"service_name={self.service_name!r}, "
+            f"storage_backend={self.storage_backend!r}, "
+            f"inference_quotas_configured={self.inference_quotas_configured}, "
+            f"secret_key='***', database_url='***', redis_url='***', "
+            f"s3_access_key_id='***', s3_secret_access_key='***', "
+            f"metrics_token='***', cropvision_service_token='***')"
+        )
 
 
 @lru_cache(maxsize=1)
