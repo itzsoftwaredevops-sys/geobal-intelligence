@@ -1,7 +1,7 @@
 # GEOBAL INTELLIGENCE — Operational Runbook
 
-**Baseline:** Phase 25 Operational Engineering (`0.9.0-rc.1` pre-release; `v1.0.0` NOT eligible)  
-**Last Updated:** 2026-12-26  
+**Baseline:** Phase 25 Operational Engineering (`0.9.0-rc.1` pre-release; `v1.0.0` NOT eligible)
+**Last Updated:** 2026-12-26
 **Scope:** API (`geobal-api`), Background Worker (`geobal-worker`), CropVision (`geobal-cropvision`), Nginx Reverse Proxy, PostgreSQL 16 + PostGIS 3.4, Redis 7, S3-Compatible Object Storage, Prometheus Monitoring
 
 > **Governance Status:** `16/16` operational blockers `OPEN` | `SEC-001` hold `ACTIVE` | `CROPVISION_MODEL_STATUS = NOT_TRAINED` | `CONTROLLED_PILOT = BLOCKED` | `PRODUCTION_GA = NO_GO`.

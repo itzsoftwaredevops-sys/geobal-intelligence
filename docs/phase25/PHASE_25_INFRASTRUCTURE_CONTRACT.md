@@ -1,6 +1,6 @@
 # GEOBAL INTELLIGENCE — Phase 25 Infrastructure Contract
 
-**Status:** Engineering contract implemented and verified via unit tests and ephemeral CI checks.  
+**Status:** Engineering contract implemented and verified via unit tests and ephemeral CI checks.
 **External Provider Compatibility:** `NOT VERIFIED` (`external_storage_provider_verified = false`).
 
 ## 1. Configuration Hardening (`services/api/app/core/config.py`)

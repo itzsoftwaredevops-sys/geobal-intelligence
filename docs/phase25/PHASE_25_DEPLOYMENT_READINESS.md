@@ -1,8 +1,8 @@
 # GEOBAL INTELLIGENCE — Phase 25 Deployment Readiness
 
-**Controlled Pilot:** `BLOCKED` (`PILOT_AUTHORIZATION = DENIED`)  
-**Production GA:** `NO_GO`  
-**`v1.0.0` Release Eligible:** `false`  
+**Controlled Pilot:** `BLOCKED` (`PILOT_AUTHORIZATION = DENIED`)
+**Production GA:** `NO_GO`
+**`v1.0.0` Release Eligible:** `false`
 **Authorized Budget Spent:** `USD 0.00`
 
 ## 1. Engineering Readiness vs. Operational Readiness

@@ -19,7 +19,6 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -159,33 +158,8 @@ def _minimal_child_env(max_upload_bytes: int) -> dict[str, str]:
     return env
 
 
-def _terminate_and_reap(proc: subprocess.Popen[bytes], grace_seconds: float = 0.5) -> None:
-    if proc.poll() is not None:
-        return
-    try:
-        proc.terminate()
-    except OSError:
-        return
-    try:
-        proc.wait(timeout=max(0.05, grace_seconds))
-        return
-    except subprocess.TimeoutExpired:
-        pass
-    with suppress(OSError):
-        proc.kill()
-    with suppress(subprocess.TimeoutExpired):
-        proc.wait(timeout=5.0)
-
-
-def _close_pipes(proc: subprocess.Popen[bytes]) -> None:
-    for pipe in (proc.stdin, proc.stdout, proc.stderr):
-        if pipe is not None:
-            with suppress(OSError):
-                pipe.close()
-
-
 class ProcessIsolatedInferenceSupervisor:
-    """Spawns one bounded, secret-free child worker per request with hard timeout & reaping."""
+    """Runs one bounded, secret-free child worker per request with hard timeout & reaping."""
 
     def __init__(
         self,
@@ -210,7 +184,8 @@ class ProcessIsolatedInferenceSupervisor:
         self.max_consecutive_failures = max(1, int(max_consecutive_failures))
         self._on_event = on_event
         self._lock = threading.Lock()
-        self._active_procs: set[subprocess.Popen[bytes]] = set()
+        self._active_count = 0
+        self._shutting_down = False
         self._consecutive_failures = 0
         self._counters: dict[str, int] = {
             "process_started": 0,
@@ -233,7 +208,7 @@ class ProcessIsolatedInferenceSupervisor:
         with self._lock:
             return {
                 **self._counters,
-                "active_processes": len(self._active_procs),
+                "active_processes": self._active_count,
                 "consecutive_failures": self._consecutive_failures,
             }
 
@@ -261,6 +236,14 @@ class ProcessIsolatedInferenceSupervisor:
             raise ValueError("IPC header exceeds maximum size")
 
         with self._lock:
+            if self._shutting_down:
+                return InferenceOutput(
+                    status="MODEL_UNAVAILABLE",
+                    model_version="none",
+                    uncertainty_flags=["WORKER_SHUTTING_DOWN"],
+                    latency_ms=0.0,
+                    message="Inference worker supervisor is shutting down.",
+                )
             if self._consecutive_failures >= self.max_consecutive_failures:
                 self._counters["process_restart_blocked"] += 1
                 return InferenceOutput(
@@ -270,6 +253,7 @@ class ProcessIsolatedInferenceSupervisor:
                     latency_ms=0.0,
                     message="Inference worker temporarily halted after repeated crashes.",
                 )
+            self._active_count += 1
 
         request_frame = (
             struct.pack(">I", len(header))
@@ -280,30 +264,21 @@ class ProcessIsolatedInferenceSupervisor:
 
         env = _minimal_child_env(self.max_upload_bytes)
         cmd = self._build_command()
+        self._inc("process_started")
         try:
-            proc = subprocess.Popen(  # noqa: S603
+            # subprocess.run executes without a shell, kills and reaps the child
+            # on TimeoutExpired, and closes all pipes before returning.
+            completed = subprocess.run(  # noqa: S603
                 cmd,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                input=request_frame,
+                capture_output=True,
                 env=env,
                 close_fds=(os.name != "nt"),
-            )
-        except OSError as exc:
-            self._record_failure()
-            raise RuntimeError(
-                f"Failed to launch isolated inference worker ({type(exc).__name__})"
-            ) from None
-
-        self._inc("process_started")
-        with self._lock:
-            self._active_procs.add(proc)
-        try:
-            stdout_data, _stderr_data = proc.communicate(
-                input=request_frame,
                 timeout=self.worker_timeout_seconds,
+                check=False,
             )
-            if proc.returncode != 0:
+            stdout_data = completed.stdout or b""
+            if completed.returncode != 0:
                 self._record_failure()
                 self._inc("process_crashed")
                 return InferenceOutput(
@@ -340,7 +315,6 @@ class ProcessIsolatedInferenceSupervisor:
             self._inc("process_completed")
             return out
         except subprocess.TimeoutExpired:
-            _terminate_and_reap(proc)
             self._record_failure()
             self._inc("process_terminated")
             return InferenceOutput(
@@ -350,6 +324,11 @@ class ProcessIsolatedInferenceSupervisor:
                 latency_ms=round((time.perf_counter() - start) * 1000, 2),
                 message="Isolated inference worker exceeded execution timeout and was terminated.",
             )
+        except OSError as exc:
+            self._record_failure()
+            raise RuntimeError(
+                f"Failed to launch isolated inference worker ({type(exc).__name__})"
+            ) from None
         except (ValueError, json.JSONDecodeError, UnicodeDecodeError):
             self._record_failure()
             self._inc("process_ipc_rejected")
@@ -361,16 +340,9 @@ class ProcessIsolatedInferenceSupervisor:
                 message="Isolated inference worker returned malformed JSON.",
             )
         finally:
-            if proc.poll() is None:
-                _terminate_and_reap(proc)
-            else:
-                with suppress(subprocess.TimeoutExpired):
-                    proc.wait(timeout=1.0)
-            _close_pipes(proc)
             with self._lock:
-                self._active_procs.discard(proc)
-            if proc.poll() is not None:
-                self._inc("process_reaped")
+                self._active_count = max(0, self._active_count - 1)
+            self._inc("process_reaped")
 
     def _record_failure(self) -> None:
         with self._lock:
@@ -378,14 +350,7 @@ class ProcessIsolatedInferenceSupervisor:
 
     def shutdown(self) -> None:
         with self._lock:
-            procs = list(self._active_procs)
-        for proc in procs:
-            _terminate_and_reap(proc)
-            _close_pipes(proc)
-            with self._lock:
-                self._active_procs.discard(proc)
-            if proc.poll() is not None:
-                self._inc("process_reaped")
+            self._shutting_down = True
 
 
 if __name__ == "__main__":

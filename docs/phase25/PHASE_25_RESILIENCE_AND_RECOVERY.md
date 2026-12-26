@@ -1,7 +1,7 @@
 # GEOBAL INTELLIGENCE — Phase 25 Resilience & Recovery
 
-**Scope:** Local/ephemeral CI recovery safeguards only.  
-**External Off-Host Backup:** `NOT VERIFIED` (`external_off_host_backup_verified = false`).  
+**Scope:** Local/ephemeral CI recovery safeguards only.
+**External Off-Host Backup:** `NOT VERIFIED` (`external_off_host_backup_verified = false`).
 **Production RPO/RTO:** `NOT VERIFIED` (requires live cloud DR drills & owner-approved targets).
 
 ## 1. Backup & Restore Safeguards (`infrastructure/database/`)

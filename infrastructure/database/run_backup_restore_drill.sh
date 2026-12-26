@@ -202,7 +202,13 @@ echo "[drill] Negative test 4: tampered manifest metadata must fail HMAC verific
 BAD_META_DUMP="${TMP_DIR}/badmeta.dump.enc"
 cp "${ENC_FILE}" "${BAD_META_DUMP}"
 awk -v f="${BAD_META_DUMP}" '{print $1 "  " f}' "${ENC_FILE}.sha256" > "${BAD_META_DUMP}.sha256"
-sed 's/"schema_version": "[^"]*"/"schema_version": "99999999_evil"/' "${ENC_FILE}.meta.json" > "${BAD_META_DUMP}.meta.json"
+python3 -c '
+import json, pathlib, sys
+src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+data = json.loads(src.read_text(encoding="utf-8"))
+data["schema_version"] = "99999999_evil"
+dst.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+' "${ENC_FILE}.meta.json" "${BAD_META_DUMP}.meta.json"
 set +e
 TARGET_DATABASE_URL="${DST_URL}" BACKUP_ENCRYPTION_KEY_FILE="${KEY_FILE}" bash "${RESTORE_SCRIPT}" "${BAD_META_DUMP}" --confirm-restore >/dev/null 2>&1
 BAD_META_EXIT=$?

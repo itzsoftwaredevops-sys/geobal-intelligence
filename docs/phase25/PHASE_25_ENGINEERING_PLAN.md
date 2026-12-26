@@ -1,8 +1,8 @@
 # GEOBAL INTELLIGENCE — Phase 25 Engineering Plan
 
-**Phase:** 25 — Infrastructure, Resilience, Operational Engineering, Resource Isolation & Deployment Readiness  
-**Protocol:** Accelerated Milestone Execution Protocol (`AMEP`)  
-**Budget:** `USD 0.00` (strict zero-spend)  
+**Phase:** 25 — Infrastructure, Resilience, Operational Engineering, Resource Isolation & Deployment Readiness
+**Protocol:** Accelerated Milestone Execution Protocol (`AMEP`)
+**Budget:** `USD 0.00` (strict zero-spend)
 **Baseline Commit:** `da2ef79cd43d44592a48bd57cb6c66fe6fcaef82` (`main`)
 
 ## 1. Workstreams (`25A`–`25J`)
