@@ -46,4 +46,25 @@ describe("GEOBAL FARMER offline PWA UI", () => {
     expect(screen.getAllByText("NOT_TRAINED").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/On-device inference stays strictly disabled/i)).toBeInTheDocument();
   });
+
+  it("exposes explicit preview/signed-out state and disabled privacy controls (UX-08/P28-REC-04)", async () => {
+    renderWithProviders(<FarmerMorePage />);
+    expect(await screen.findByText("Preview only")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Export Account Data \(Sign In Required\)/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Request Account Deletion \(Sign In Required\)/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sign In" })).toBeDisabled();
+  });
+
+  it("recovers UI state cleanly across simulated offline toggle (E2E-07/P28-REC-05)", async () => {
+    renderWithProviders(<FarmerMorePage />);
+    fireEvent.click(screen.getByRole("button", { name: /Offline/i }));
+    expect(await screen.findByText(/Offline — cached data/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sync Now" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Go Online/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Offline — cached data/i)).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: "Sync Now" })).not.toBeDisabled();
+  });
 });

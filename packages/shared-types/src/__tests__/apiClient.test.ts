@@ -3,7 +3,9 @@ import {
   GeobalApiClient,
   GeobalApiError,
   InMemorySessionStore,
+  assertNoSensitivePayloadKeys,
   classifyCropHealthState,
+  resolveRuntimeApiBaseUrl,
   validateApiBaseUrl,
   validateCoordinates,
   validateGeoJsonGeometry
@@ -180,5 +182,47 @@ describe("Phase 27 GeobalApiClient & contract safeguards", () => {
 
     // Unsupported type rejected
     expect(validateGeoJsonGeometry({ type: "LineString", coordinates: [] }).valid).toBe(false);
+  });
+
+  it("uses expert-reviews and review-queue routes with redirect:error on auth calls (P28-28A)", async () => {
+    const captured: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
+      captured.push({ url: String(url), init });
+      return jsonRes({ data: [] }, 200);
+    });
+    const session = new InMemorySessionStore();
+    session.setSession("tok-ops-123", 300);
+    const client = new GeobalApiClient({
+      baseUrl: "http://127.0.0.1:8000",
+      session,
+      fetchImpl: fetchMock
+    });
+
+    await client.listReviewQueue(2, 10);
+    await client.reviewDiagnosis("diag-42", { decision: "CONFIRM", notes: "ok" });
+
+    expect(captured[0]?.url).toBe("http://127.0.0.1:8000/api/v1/diagnoses/review-queue?page=2&page_size=10");
+    expect(captured[0]?.init?.redirect).toBe("error");
+    expect(captured[1]?.url).toBe("http://127.0.0.1:8000/api/v1/diagnoses/diag-42/expert-reviews");
+    expect(captured[1]?.init?.redirect).toBe("error");
+  });
+
+  it("rejects sensitive credential keys and restricts runtime API base override to loopback", () => {
+    expect(() => assertNoSensitivePayloadKeys({ name: "Plot A" })).not.toThrow();
+    expect(() => assertNoSensitivePayloadKeys({ nested: { access_token: "abc" } })).toThrow(
+      /access_token/
+    );
+    expect(() => assertNoSensitivePayloadKeys({ password: "secret" })).toThrow(/password/);
+
+    expect(resolveRuntimeApiBaseUrl("https://api.example.invalid/")).toBe(
+      "https://api.example.invalid"
+    );
+    window.history.replaceState({}, "", "/?apiBase=http://127.0.0.1:9000");
+    expect(resolveRuntimeApiBaseUrl("")).toBe("http://127.0.0.1:9000");
+    window.history.replaceState({}, "", "/?apiBase=https://evil.example.invalid");
+    expect(() => resolveRuntimeApiBaseUrl("")).toThrow(/loopback/);
+    window.history.replaceState({}, "", "/?apiBase=http://127.0.0.1:8001");
+    expect(() => resolveRuntimeApiBaseUrl("")).toThrow(/CropVision/);
+    window.history.replaceState({}, "", "/");
   });
 });

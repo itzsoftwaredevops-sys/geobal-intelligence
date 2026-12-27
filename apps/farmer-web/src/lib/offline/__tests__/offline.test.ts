@@ -82,6 +82,7 @@ describe("Phase 13 offline sync engine, compression & ONNX gate", () => {
     const summary = await syncPendingMutations(store, transport, { isOnline: true });
     expect(summary).toEqual({
       skippedOffline: false,
+      skippedForeignAccount: 0,
       attempted: 4,
       synced: 1,
       conflicts: 1,
@@ -213,5 +214,61 @@ describe("Phase 13 offline sync engine, compression & ONNX gate", () => {
     expect(on401.failed).toBe(1);
     expect(expiredCount).toBe(2);
     expect((await store.getMutation(m1.id))?.lastError).toContain("SESSION_EXPIRED");
+  });
+
+  it("prevents Account B from replaying Account A queued writes and rejects credential payloads (P28-SEC-05)", async () => {
+    const store = new InMemoryOfflineStore();
+
+    await expect(
+      enqueueOfflineMutation(store, {
+        kind: "FIELD_DRAFT_CREATE",
+        endpoint: "/api/v1/fields/",
+        label: "Leaked secret",
+        payload: { name: "Plot", access_token: "must-reject" }
+      })
+    ).rejects.toThrow(/access_token/);
+
+    const mutA = await enqueueOfflineMutation(store, {
+      kind: "FIELD_DRAFT_CREATE",
+      endpoint: "/api/v1/fields/",
+      label: "Account A Plot",
+      ownerAccountId: "user-a",
+      ownerTenantId: "org-a",
+      payload: { name: "Plot A" }
+    });
+    const mutB = await enqueueOfflineMutation(store, {
+      kind: "FIELD_DRAFT_CREATE",
+      endpoint: "/api/v1/fields/",
+      label: "Account B Plot",
+      ownerAccountId: "user-b",
+      ownerTenantId: "org-b",
+      payload: { name: "Plot B" }
+    });
+
+    const sentIds: string[] = [];
+    const summaryB = await syncPendingMutations(
+      store,
+      {
+        async send(m) {
+          sentIds.push(m.id);
+          return { status: 201, body: { id: "srv-b" } };
+        }
+      },
+      {
+        isOnline: true,
+        requireAuth: true,
+        hasAuthSession: true,
+        activeAccountId: "user-b",
+        activeTenantId: "org-b"
+      }
+    );
+
+    expect(sentIds).toEqual([mutB.id]);
+    expect(summaryB.skippedForeignAccount).toBe(1);
+    expect(summaryB.synced).toBe(1);
+    // Account A's draft is preserved untouched, never discarded or replayed by Account B.
+    expect((await store.getMutation(mutA.id))?.state).toBe("PENDING");
+    expect((await store.getMutation(mutA.id))?.attempts).toBe(0);
+    expect((await store.getMutation(mutB.id))?.state).toBe("SYNCED");
   });
 });
