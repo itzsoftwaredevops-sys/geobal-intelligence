@@ -4,7 +4,7 @@
 
 | Version | Status |
 | --- | --- |
-| Phase 0 (`main` pre-release) | Documentation & architecture specifications only; no runtime services deployed. |
+| `0.1.0-alpha.1` (`main` pre-release, Phase 29 baseline) | Pre-release engineering baseline only; **no production deployment**, **`SEC-001` operational hold ACTIVE**, **`16/16` operational blockers OPEN**, and **`v1.0.0 GA = NO-GO`**. Not supported for production farmer data until pilot/GA gates close. |
 
 ## Reporting a Vulnerability
 

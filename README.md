@@ -27,7 +27,14 @@ GEOBAL INTELLIGENCE is a globally deployable, research-backed Agricultural Intel
 | **Phase 12** | FoodSecurity, Institutional Intelligence & Report Exports | **CONDITIONALLY VERIFIED** | `/api/v1/institutions` (`/overview`, `/regional-indicators`, `/vulnerability-map`, `/data-access-grants`) & `/api/v1/reports` (`/generate`, `/`, `/{id}/status`, `/{id}/download`) completing all **18/18** API domains & **8/8** engines with `k=10` farm anonymity, `0.5°` coarse gridding, simulated-data isolation, provenance tagging, CSV-injection neutralization, zero-PII `CSV`/`JSON`/`GEOJSON` exports, and worker audit task — verified via `ruff`, `mypy` (71 files), `pytest` (74/74), security scan (113 files), and `pnpm test` (10/10). Heuristic `foodsecurity-composite-v1.0` only; live PG/Redis/MinIO/Docker pending. See [Phase 12 Closure Report](docs/phases/PHASE_12_CLOSURE_REPORT.md). |
 | **Phase 13** | Offline & Mobile Farmer PWA | **CONDITIONALLY VERIFIED** | Service Worker (`sw.js`, honest `503` for offline weather/satellite, Background Sync), native IndexedDB (`geobal-farmer-offline`, 5 stores) + memory fallback, client-side Canvas JPEG compression & EXIF stripping, `Idempotency-Key` sync queue with `409` conflict resolution UI (`KEEP_SERVER`/`KEEP_CLIENT_RETRY`/`DISCARD_LOCAL`), bundled 5-locale offline KB pack, and honest `NOT_TRAINED` on-device ONNX gate wired across all 5 `farmer-web` routes — verified via `pnpm typecheck`, `pnpm lint`, `pnpm test` (16/16), 4-app Next.js 15 build, and backend regression (`74/74 pytest`). Physical Android/Chrome SW install & viewport checks pending. See [Phase 13 Closure Report](docs/phases/PHASE_13_CLOSURE_REPORT.md). |
 | **Phase 14** | Production Hardening & Observability | **CONDITIONALLY VERIFIED** | Atomic Redis Lua `INCR`+`EXPIRE` rate limiter, Prometheus `/metrics` (`X-Metrics-Token`), CSP/HSTS/`no-store` headers, hardened Nginx, alert rules, `backup.sh`/`restore.sh` + automated 40-table parity/tamper drill, OWASP static scanner (`0` findings across 206 files, wired into CI), in-process load harness (`0.0%` errors), WCAG 2.1 AA tests (`18/18 pnpm test`), operational runbook, and pytest warnings reduced `40 → 1` (`78/78` passed). Open upstream `pnpm audit --prod` findings (`pnpm < 12.10.0`, `postcss <= 8.5.22`) explicitly disclosed. See [Phase 14 Closure Report](docs/phases/PHASE_14_CLOSURE_REPORT.md). |
-| **Phase 15** | Pilot & Production Release Readiness | **CONDITIONALLY VERIFIED** | Fixed live PostGIS `GeoGeometry.load_dialect_impl(None)` CI crash (`base.py`, CI run `51201653655` pending push/re-run), added `verify_demo_seed.py`, `release_readiness_check.py`, `test_release_readiness.py`, 3-tier pilot deployment plan, farmer field-validation protocol, NARS expert validation checklist, institutional demo guide, draft `v0.9.0-rc.1` release notes, and PRD Section 9 `v1.0.0` Go/No-Go checklist (explicit **`v1.0.0 GA = NO-GO`** until live staging drills, npm advisory upgrades, pilot data, external ML eval & legal sign-offs complete). See [Phase 15 Closure Report](docs/phases/PHASE_15_CLOSURE_REPORT.md). |
+| **Phase 15** | Pilot & Production Release Readiness | **CONDITIONALLY VERIFIED** | Fixed `GeoGeometry.load_dialect_impl(None)`, added `verify_demo_seed.py`, `release_readiness_check.py`, pilot plan, validation protocols, and Go/No-Go checklist (`v1.0.0 GA = NO-GO`). See [Phase 15 Closure Report](docs/phases/PHASE_15_CLOSURE_REPORT.md). |
+| **Phase 16–23.4** | Supply-Chain, DR, Privacy & Owner Governance | **CONDITIONALLY VERIFIED** | `pnpm@12.30.1` + PostCSS/Vitest/JS remediation, 4 Python lockfiles, CycloneDX SBOMs, PG16/PostGIS backup/restore & tamper drills, live Redis 7 verification, privacy erasure/export reconciliation, owner decision consolidation (`16/16` blockers `OPEN`, `SEC-001` active), and MyPy remediation (`da2ef79` ancestor chain). |
+| **Phase 24–24F** | Defense-in-Depth Security & Resource Protection | **CONDITIONALLY VERIFIED** | Image validation hardening, CropVision service authentication, atomic Redis Lua inference rate limiting/quota enforcement, complete unwaived 4-lockfile audit orchestration (`AUDIT_SUMMARY`), and exact-commit CI (`da2ef79`). |
+| **Phase 25** | Infrastructure & Operational Engineering | **CONDITIONALLY VERIFIED** | Bounded upload/storage processing, durable job reconciliation, health/readiness probes, graceful shutdown, Nginx proxy CI verification, and resilience controls (`43943b8`). |
+| **Phase 26** | AI/ML Engineering & Scientific Governance | **CONDITIONALLY VERIFIED** | Reproducible CPU ML smoke & Torch/ONNX parity verification (`max_abs_diff = 3e-08`), fail-closed `NOT_TRAINED` inference contracts, dataset/evaluation governance (`828169b`). Zero real-world models trained. |
+| **Phase 27** | End-to-End Product Engineering | **CONDITIONALLY VERIFIED** | Shared `GeobalApiClient`, memory-only session store, wired routes across all 4 Next.js 15 apps, honest error/empty/offline/loading states, and product workflow regression suite (`b8ba5f3`). |
+| **Phase 28–28.1** | System Integration, Performance & Browser Acceptance | **CONDITIONALLY VERIFIED** | Fixed `fetch` receiver-binding defect (`globalThis.fetch`), `420/420` synthetic benchmark, `43`-table / `8`-GiST PostGIS query-plan checks, and `12/12` headless Chrome CDP scenarios verified in CI Run `#66` (`dc56cd3`). |
+| **Phase 29** | Release Candidate Engineering & Final Assurance | **IN FINAL ASSURANCE** | Extended browser acceptance (`BROWSER-13`–`15`), reconciled README/SECURITY, consolidated 16 assurance docs under `docs/phase29/`, and prepared draft release notes + Phase 30 owner decision package. **`v1.0.0 GA = NO-GO`**, **`16/16` blockers `OPEN`**, **`SEC-001` active**, **`NOT_TRAINED`**. |
 
 > **Scientific & Data Honesty Notice:** No machine learning models have been trained yet (all CropVision inference contracts default to explicit `NOT_TRAINED` / `MODEL_UNAVAILABLE` states), no external datasets have been downloaded, and no production statistics exist. Any future demonstration environments must visibly label synthetic records with `is_simulated = true`.
 
@@ -81,87 +88,93 @@ GEOBAL INTELLIGENCE is a globally deployable, research-backed Agricultural Intel
 
 ## Repository Structure
 
-Only Phase 0 documentation/governance and Phase 1 frontend packages/apps exist today — **no empty backend, ML, or infrastructure directories are created** ahead of their implementation phases.
-
-### Created in Phases 0–5
+All 4 frontend applications, 4 shared packages, FastAPI modular monolith (`43` application tables, `8` PostGIS GiST indexes, Alembic head `20261226_0003`), standalone CropVision microservice, `ml/` engineering scaffolding, supply-chain SBOMs, infrastructure scripts, and Phase 0–29 governance documentation exist in this repository.
 
 ```text
 geobal-intelligence/
 ├── .github/
 │   ├── PULL_REQUEST_TEMPLATE.md
-│   └── workflows/ci.yml          # Frontend + Backend (PostGIS/Redis) CI
+│   └── workflows/ci.yml          # 6-job CI: BE, FE, DR, Live Redis, Migrations, Supply-Chain
 ├── apps/
-│   ├── farmer-web/               # GEOBAL FARMER PWA shell (port 3001)
-│   ├── institutional-console/    # GEOBAL COMMAND console shell (port 3003)
-│   ├── operations-dashboard/     # GEOBAL OPERATIONS dashboard shell (port 3002)
-│   └── research-workspace/       # GEOBAL RESEARCH ML workspace shell (port 3004)
+│   ├── farmer-web/               # GEOBAL FARMER PWA (port 3001)
+│   ├── institutional-console/    # GEOBAL COMMAND console (port 3003)
+│   ├── operations-dashboard/     # GEOBAL OPERATIONS dashboard (port 3002)
+│   └── research-workspace/       # GEOBAL RESEARCH ML workspace (port 3004)
 ├── infrastructure/
-│   ├── database/init/            # PostGIS & pgcrypto init SQL
+│   ├── database/                 # PG16/PostGIS backup, restore, drill & init SQL
 │   └── docker/                   # api/worker/cropvision Dockerfiles + nginx.conf
 ├── ml/
 │   ├── datasets/                 # Anti-leakage grouped split manifests (SHA-256)
 │   ├── evaluation/               # Classification, calibration, OOD & promotion gates
 │   ├── inference/                # Image quality gate & replaceable inference backends
-│   ├── training/                 # License-gated MobileNetV3/EfficientNet blueprint
-│   └── requirements-train.txt    # Decoupled Python 3.12 training deps (not installed locally)
+│   ├── training/                 # License-gated training blueprint (NOT_TRAINED)
+│   └── requirements-train.lock   # Pinned Python training deps
 ├── packages/
 │   ├── design-system/            # Brand tokens, light/dark themes, WCAG AA contrast tests
 │   ├── localization/             # en, ha, yo, ig, fr dictionaries & React LocaleProvider
-│   ├── shared-types/             # Shared strict TypeScript domain contracts
+│   ├── shared-types/             # Shared strict TypeScript contracts & GeobalApiClient
 │   └── ui/                       # Accessible component library, shells, state banners & charts
+├── scripts/                      # Security audit, browser acceptance & verification harnesses
 ├── services/
-│   ├── api/                      # FastAPI modular monolith, 40 tables, Alembic, RBAC, ML API
-│   └── cropvision/               # Standalone CPU-compatible CropVision inference service (:8001)
+│   ├── api/                      # FastAPI modular monolith (18 API domains, 43 app tables, Alembic 20261226_0003)
+│   └── cropvision/               # Standalone authenticated CropVision inference service (:8001)
 ├── docs/
 │   ├── architecture/
-│   ├── phases/
+│   ├── phase23/ ... phase29/     # Governance, remediation, integration & RC assurance docs
+│   ├── phases/                   # Historical phase closure reports
 │   ├── product/
 │   ├── releases/
 │   ├── research/
-│   └── security/
+│   └── security/                 # Security policy, audits & 4 committed CycloneDX SBOMs
 ├── .env.example
 ├── docker-compose.yml            # Profiles: core, edge (+nginx), ml (+cropvision)
 └── ...root configs & governance files
 ```
 
-### Planned in Phases 6–15
+### Current Governance & Release State
 
-- `services/` (`planthealth`, `agroclimate`, `geoagro`, `pestrisk`, `cropgrowth`, `agroadvisor`, `foodsecurity`)
-- `packages/` (`api-contracts`)
-- `ml/` (`model-registry` artifacts, `experiments` runs — only after dataset licensing & approval)
-- `scripts/` and `tests/`
+- **Version baseline:** `0.1.0-alpha.1` (pre-release; no tags or GitHub Releases published)
+- **Production GA decision:** **`NO-GO`** (`V1_0_0_RELEASE_ELIGIBLE = FALSE`)
+- **Controlled Pilot:** **`BLOCKED (DENIED)`**
+- **Operational blockers:** **`16 / 16 OPEN`** (`0` closed)
+- **Security hold:** **`SEC-001` ACTIVE**
+- **CropVision model status:** **`NOT_TRAINED`** (zero production models trained or promoted)
 
 ---
 
-## Backend & Infrastructure Commands (Phase 2)
+## Backend & Infrastructure Commands
 
 ```bash
-# Local API quality gates (inside services/api/.venv)
+# Local API quality gates (using services/api/.venv)
 cd services/api
-ruff check app tests alembic
-mypy app
-pytest -v tests
+ruff check app tests scripts
+mypy --python-executable .venv/bin/python app tests scripts
+python -m pytest -q tests
 alembic upgrade head --sql    # Offline PostgreSQL + PostGIS DDL verification
 
-# Full container stack (requires Docker Desktop + .env)
+# Repository static security audit (from repo root)
+python scripts/security_audit.py
+
+# Full container stack (requires Docker Desktop + configured .env)
 docker compose --profile core up --build
 ```
 
----
-
-## Frontend Workspace Commands (Phase 1)
+## Frontend Workspace Commands
 
 ```bash
-pnpm install            # Install workspace dependencies
-pnpm typecheck          # Strict TypeScript check across all packages & apps
-pnpm lint               # ESLint 9 + react-hooks + jsx-a11y check
-pnpm test               # Vitest (WCAG contrast, 5-locale parity, UI component tests)
-pnpm build              # Build all 4 Next.js 15 applications
+pnpm install --frozen-lockfile  # Install pinned workspace dependencies
+pnpm typecheck                  # Strict TypeScript check across all packages & apps
+pnpm lint                       # ESLint 9 + react-hooks + jsx-a11y check
+pnpm test                       # Vitest (WCAG contrast, 5-locale parity, API client & UI tests)
+pnpm build                      # Build all 4 Next.js 15 applications
 
-pnpm dev:farmer         # http://localhost:3001
-pnpm dev:operations     # http://localhost:3002
-pnpm dev:command        # http://localhost:3003
-pnpm dev:research       # http://localhost:3004
+# Headless Chrome/Edge browser acceptance (requires built apps)
+node scripts/verify_phase28_browser_acceptance.mjs
+
+pnpm dev:farmer                 # http://localhost:3001
+pnpm dev:operations             # http://localhost:3002
+pnpm dev:command                # http://localhost:3003
+pnpm dev:research               # http://localhost:3004
 ```
 
 ---
@@ -204,19 +217,22 @@ pnpm dev:research       # http://localhost:3004
 - [Phase 8 Closure Report](docs/phases/PHASE_8_CLOSURE_REPORT.md)
 - [Phase 9 Closure Report](docs/phases/PHASE_9_CLOSURE_REPORT.md)
 - [Phase 10 Closure Report](docs/phases/PHASE_10_CLOSURE_REPORT.md)
+- [Phase 29 Release Candidate Readiness](docs/phase29/PHASE_29_RELEASE_CANDIDATE_READINESS.md)
+- [Phase 29 Operational Blocker Matrix](docs/phase29/PHASE_29_OPERATIONAL_BLOCKER_MATRIX.md)
+- [Phase 30 Owner Decision Package (Planning Only)](docs/phase29/PHASE_30_OWNER_DECISION_PACKAGE.md)
 
 ---
 
-## Local Development Prerequisites (Before Phases 1–2)
+## Local Development Prerequisites
 
-As documented in [Infrastructure Specification](docs/architecture/INFRASTRUCTURE_SPECIFICATION.md) and [Phase 0 Closure Report](docs/phases/PHASE_0_CLOSURE_REPORT.md), local application engineering requires:
-- Node.js 20+ (LTS) and `pnpm` (already installed: Node v24.19.0, pnpm 12.8.1)
-- Python 3.12 recommended for ML/geospatial compatibility (host currently has Python 3.14.5)
-- Docker / PostgreSQL 16 + PostGIS 3.4 / Redis 7 (or approved lightweight remote dev instances)
-- Sufficient free disk space (current host `C:\` has ~1.41 GB free — must be expanded before installing dependencies or container images)
+As documented in [Infrastructure Specification](docs/architecture/INFRASTRUCTURE_SPECIFICATION.md) and [Phase 29 Operational Configuration Readiness](docs/phase29/PHASE_29_OPERATIONAL_CONFIGURATION_READINESS.md):
+- Node.js 20+ (LTS) and `pnpm@12.30.1` (exact pinned package manager)
+- Python 3.12 recommended for containerized ML/geospatial parity (local Windows verification also runs on Python 3.14.5)
+- Docker / PostgreSQL 16 + PostGIS 3.4 / Redis 7 (executed in CI on ephemeral runners)
+- Adequate free disk space and RAM for full Next.js multi-app builds and container images
 
 ---
 
 ## License
 
-Drafted under the [Apache License 2.0](LICENSE) (pending explicit repository owner confirmation prior to any public release). Trademarks `GEOBAL INTELLIGENCE` and `GEOBAL` are not granted for unauthorized endorsement use.
+Licensed under the [Apache License 2.0](LICENSE) (pending explicit repository owner confirmation prior to any public release or external distribution). Trademarks `GEOBAL INTELLIGENCE` and `GEOBAL` are not granted for unauthorized endorsement use.
