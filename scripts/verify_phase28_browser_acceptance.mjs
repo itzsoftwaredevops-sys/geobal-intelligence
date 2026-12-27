@@ -577,6 +577,53 @@ async function setFileInput(cdp, selector, filePath) {
   });
 }
 
+async function readOpsViewportState(cdp) {
+  return cdp.eval(`(() => {
+    const isVis = (el) => {
+      if (!el) return false;
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0;
+    };
+    const aside = document.querySelector("aside:not([role='dialog'])");
+    const menuBtn = document.querySelector("header button[aria-label='Menu']");
+    return {
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      devicePixelRatio: window.devicePixelRatio,
+      desktopSidebarVisible: isVis(aside),
+      mobileMenuVisible: isVis(menuBtn)
+    };
+  })()`);
+}
+
+async function clickScopedExactButton(cdp, containerSelector, exactLabel) {
+  const res = await cdp.eval(`(() => {
+    const isVis = (el) => {
+      if (!el) return false;
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0;
+    };
+    const container = document.querySelector(${JSON.stringify(containerSelector)});
+    if (!container || !isVis(container)) {
+      return { ok: false, reason: "Container missing or hidden: " + ${JSON.stringify(containerSelector)} };
+    }
+    const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();
+    const matches = [...container.querySelectorAll("button")].filter(
+      (b) => isVis(b) && !b.disabled && norm(b.textContent) === ${JSON.stringify(exactLabel)}
+    );
+    if (matches.length !== 1) {
+      return { ok: false, reason: "Expected exactly 1 enabled visible button '" + ${JSON.stringify(exactLabel)} + "' in " + ${JSON.stringify(containerSelector)} + ", found " + matches.length };
+    }
+    matches[0].click();
+    return { ok: true, count: matches.length };
+  })()`);
+  if (!res?.ok) {
+    throw new Error(`Scoped exact button click failed: ${JSON.stringify(res)}`);
+  }
+}
+
 async function main() {
   const browserBin = findBrowserExecutable();
   if (!browserBin) {
@@ -592,6 +639,7 @@ async function main() {
   const results = {};
   const timings = [];
   let discoverIsolationEvidence = null;
+  let opsBrowser09Diagnostics = null;
   let discoverProfileDir = null;
   let discoverChromeProc = null;
   let discoverCdp = null;
@@ -904,46 +952,200 @@ async function main() {
       await cdp.navigate(`http://127.0.0.1:${opsPort}/?apiBase=${encodeURIComponent(apiUrl)}`);
       timings.push(await getNavTiming(cdp, "ops:/"));
 
-      // BROWSER-09: Loading / Empty / Error / Demo states inside collapsed Demo controls disclosure (A3-03 / A3-06)
-      const opsInitialText = await cdp.eval("document.body.innerText");
-      if (/Phase 3|RBAC/i.test(opsInitialText)) {
-        throw new Error("Stale Phase 3 / RBAC copy detected on Ops /");
+      // BROWSER-09: Responsive desktop/narrow visibility + scoped Demo controls disclosure (A3-03 / A3-06 / A3.1)
+      const initialOpsViewport = await readOpsViewportState(cdp);
+      let desktopOpsCheck = null;
+      let afterDesktopRestore = null;
+      let narrowOpsCheck = null;
+      let afterNarrowRestore = null;
+
+      // Section A: Desktop viewport (1440x900) verifies visible expanded sidebar scope note & clean copy (CI-01)
+      try {
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width: 1440,
+          height: 900,
+          deviceScaleFactor: 1,
+          mobile: false
+        });
+        await waitForCondition(
+          cdp,
+          "window.location.pathname === '/' && window.innerWidth === 1440 && window.matchMedia('(min-width: 1024px)').matches",
+          "ops desktop 1440x900"
+        );
+        desktopOpsCheck = await waitForCondition(
+          cdp,
+          `(() => {
+            const isVis = (el) => {
+              if (!el) return false;
+              const cs = getComputedStyle(el);
+              const r = el.getBoundingClientRect();
+              return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0;
+            };
+            const aside = document.querySelector("aside:not([role='dialog'])");
+            if (!aside || !isVis(aside) || aside.getBoundingClientRect().width < 200) return false;
+            const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();
+            const expectedNote = "Your role determines what you can access in this organization.";
+            const noteEl = [...aside.querySelectorAll("div, p, span")].find(
+              (el) => el.children.length === 0 && norm(el.innerText) === expectedNote
+            );
+            if (!noteEl) return false;
+            noteEl.scrollIntoView({ block: "nearest" });
+            if (!isVis(noteEl)) return false;
+            const ar = aside.getBoundingClientRect();
+            const nr = noteEl.getBoundingClientRect();
+            const bodyText = document.body.innerText || "";
+            if (!bodyText.includes("Operations sign-in") || /Phase 3|RBAC/i.test(bodyText)) return false;
+            return {
+              innerWidth: window.innerWidth,
+              innerHeight: window.innerHeight,
+              sidebarWidth: Math.round(ar.width),
+              sidebarHeight: Math.round(ar.height),
+              noteWidth: Math.round(nr.width),
+              noteHeight: Math.round(nr.height),
+              noteVisible: true,
+              hasSignInHeading: true,
+              hasStalePhase3OrRbac: false
+            };
+          })()`,
+          "ops visible desktop sidebar scope note"
+        );
+      } finally {
+        await cdp.send("Emulation.clearDeviceMetricsOverride");
+        await waitForCondition(
+          cdp,
+          `window.innerWidth === ${initialOpsViewport.innerWidth} && window.innerHeight === ${initialOpsViewport.innerHeight}`,
+          "restore viewport after ops desktop check"
+        );
       }
-      if (!opsInitialText.includes("Your role determines what you can access in this organization.")) {
-        throw new Error("Missing plain-language org scope note on Ops /");
+      afterDesktopRestore = await readOpsViewportState(cdp);
+
+      // Section B: Controlled narrow viewport (800x600) verifies desktop sidebar hidden & mobile nav visible
+      try {
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width: 800,
+          height: 600,
+          deviceScaleFactor: 1,
+          mobile: false
+        });
+        await waitForCondition(
+          cdp,
+          "window.innerWidth === 800 && !window.matchMedia('(min-width: 1024px)').matches",
+          "ops narrow 800x600"
+        );
+        narrowOpsCheck = await readOpsViewportState(cdp);
+        if (narrowOpsCheck.desktopSidebarVisible || !narrowOpsCheck.mobileMenuVisible) {
+          throw new Error(`Narrow 800x600 sidebar/menu check failed: ${JSON.stringify(narrowOpsCheck)}`);
+        }
+      } finally {
+        await cdp.send("Emulation.clearDeviceMetricsOverride");
+        await waitForCondition(
+          cdp,
+          `window.innerWidth === ${initialOpsViewport.innerWidth} && window.innerHeight === ${initialOpsViewport.innerHeight}`,
+          "restore viewport after ops narrow check"
+        );
       }
-      if (!opsInitialText.includes("Operations sign-in")) {
-        throw new Error("Missing Operations sign-in title on Ops /");
-      }
-      const opsToggleInitiallyCollapsed = await cdp.eval(`(() => {
-        const btn = [...document.querySelectorAll("button")].find(b => b.textContent?.includes("Demo controls"));
-        return Boolean(btn && btn.getAttribute("aria-expanded") === "false");
+      afterNarrowRestore = await readOpsViewportState(cdp);
+
+      // Section C: Scoped Demo controls disclosure & state-based mode transitions (CI-02)
+      const toggleState = await cdp.eval(`(() => {
+        const isVis = (el) => {
+          if (!el) return false;
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0;
+        };
+        const matches = [...document.querySelectorAll('button[aria-controls="ops-demo-controls"]')].filter(isVis);
+        return {
+          count: matches.length,
+          ariaExpanded: matches[0] ? matches[0].getAttribute("aria-expanded") : null,
+          panelPresent: Boolean(document.querySelector("#ops-demo-controls"))
+        };
       })()`);
-      if (!opsToggleInitiallyCollapsed) {
-        throw new Error("Ops Demo controls must start collapsed (aria-expanded=false)");
+      if (toggleState.count !== 1 || toggleState.ariaExpanded !== "false" || toggleState.panelPresent) {
+        throw new Error(`Ops Demo controls initial state invalid: ${JSON.stringify(toggleState)}`);
       }
-      await clickButton(cdp, "Demo controls");
-      await waitForEnabledButton(cdp, "Empty");
-      await clickButton(cdp, "Empty");
-      await new Promise((r) => setTimeout(r, 200));
-      await clickButton(cdp, "Loading");
-      await new Promise((r) => setTimeout(r, 200));
-      await clickButton(cdp, "Error");
-      await new Promise((r) => setTimeout(r, 200));
-      const errText = await cdp.eval("document.body.innerText");
-      if (!errText.includes("review-queue")) throw new Error("Missing honest error state on Ops /");
-      await clickButton(cdp, "Demo");
-      await new Promise((r) => setTimeout(r, 200));
-      const escReturnedFocus = await cdp.eval(`(() => {
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        return new Promise(resolve => setTimeout(() => {
-          const btn = [...document.querySelectorAll("button")].find(b => b.textContent?.includes("Demo controls"));
-          resolve(Boolean(btn && btn.getAttribute("aria-expanded") === "false" && document.activeElement === btn));
-        }, 80));
-      })()`);
-      if (!escReturnedFocus) {
-        throw new Error("Escape did not collapse Ops Demo controls and return focus");
+      await cdp.eval(`document.querySelector('button[aria-controls="ops-demo-controls"]').click()`);
+      await waitForCondition(
+        cdp,
+        `(() => {
+          const btn = document.querySelector('button[aria-controls="ops-demo-controls"]');
+          const grp = document.querySelector('#ops-demo-controls[role="group"]');
+          if (!btn || !grp) return false;
+          const r = grp.getBoundingClientRect();
+          return btn.getAttribute("aria-expanded") === "true" && r.width > 0 && r.height > 0;
+        })()`,
+        "ops Demo controls expanded"
+      );
+
+      const modeTransitions = [];
+      for (const [label, checkExpr] of [
+        [
+          "Empty",
+          "document.body.innerText.includes('No records yet') && !document.body.innerText.includes('Operations sign-in')"
+        ],
+        [
+          "Loading",
+          "[...document.querySelectorAll('[role=\"status\"][aria-busy=\"true\"]')].some(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) && !document.body.innerText.includes('Operations sign-in')"
+        ],
+        [
+          "Error",
+          "document.body.innerText.includes('review-queue')"
+        ],
+        [
+          "Demo",
+          "document.body.innerText.includes('Operations sign-in') && !document.body.innerText.includes('review-queue') && Boolean([...document.querySelectorAll('button')].find(b => b.textContent?.includes('Sign In & Load Queue') && !b.disabled))"
+        ]
+      ]) {
+        await clickScopedExactButton(cdp, "#ops-demo-controls[role='group']", label);
+        await waitForCondition(cdp, checkExpr, `ops mode state ${label}`);
+        const verified = await cdp.eval(`(() => {
+          const toggle = document.querySelector('button[aria-controls="ops-demo-controls"]');
+          const grp = document.querySelector('#ops-demo-controls[role="group"]');
+          const btn = [...(grp?.querySelectorAll("button") || [])].find(
+            (b) => (b.textContent || "").replace(/\\s+/g, " ").trim() === ${JSON.stringify(label)}
+          );
+          const grpRect = grp ? grp.getBoundingClientRect() : null;
+          return {
+            stillOpen: Boolean(toggle?.getAttribute("aria-expanded") === "true" && grpRect && grpRect.width > 0 && grpRect.height > 0),
+            pressed: btn ? btn.getAttribute("aria-pressed") : null
+          };
+        })()`);
+        if (!verified.stillOpen || verified.pressed !== "true") {
+          throw new Error(`Ops mode transition '${label}' invalid: ${JSON.stringify(verified)}`);
+        }
+        modeTransitions.push({ label, pressed: verified.pressed, stillOpen: verified.stillOpen });
       }
+
+      await cdp.send("Input.dispatchKeyEvent", {
+        type: "rawKeyDown",
+        key: "Escape",
+        code: "Escape",
+        windowsVirtualKeyCode: 27
+      });
+      await cdp.send("Input.dispatchKeyEvent", {
+        type: "keyUp",
+        key: "Escape",
+        code: "Escape",
+        windowsVirtualKeyCode: 27
+      });
+      await waitForCondition(
+        cdp,
+        `(() => {
+          const btn = document.querySelector('button[aria-controls="ops-demo-controls"]');
+          return Boolean(btn && btn.getAttribute("aria-expanded") === "false" && !document.querySelector("#ops-demo-controls") && document.activeElement === btn);
+        })()`,
+        "Escape collapses Ops Demo controls and returns focus"
+      );
+
+      opsBrowser09Diagnostics = {
+        initial_viewport: initialOpsViewport,
+        desktop_1440: desktopOpsCheck,
+        restored_after_desktop: afterDesktopRestore,
+        narrow_800: narrowOpsCheck,
+        restored_after_narrow: afterNarrowRestore,
+        mode_transitions: modeTransitions,
+        escape_focus_returned: true
+      };
       results["BROWSER-09_loading_empty_error_states"] = "PASS";
 
       // BROWSER-06: Authenticated Operations review queue & surveillance workbench
@@ -1173,6 +1375,7 @@ async function main() {
             skipped: 0
           },
           discover_isolation: discoverIsolationEvidence,
+          ops_browser09: opsBrowser09Diagnostics,
           results,
           navigation_timings: timings
         },
