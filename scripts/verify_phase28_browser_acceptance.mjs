@@ -357,6 +357,17 @@ async function clickButton(cdp, text) {
   if (!ok) throw new Error(`Enabled button not found: ${text}`);
 }
 
+async function clickExactButton(cdp, text) {
+  const ok = await cdp.eval(`(() => {
+    const btns = [...document.querySelectorAll("button")];
+    const btn = btns.find(b => b.textContent && b.textContent.trim().toLowerCase() === ${JSON.stringify(text.toLowerCase())} && !b.disabled);
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  if (!ok) throw new Error(`Exact enabled button not found: ${text}`);
+}
+
 async function waitForText(cdp, needle, timeoutMs = 8_000) {
   const lower = needle.toLowerCase();
   const deadline = Date.now() + timeoutMs;
@@ -592,7 +603,7 @@ async function main() {
       await clickButton(cdp, "Sign In");
       await waitForText(cdp, "Authorized queue loaded");
       await setInputValue(cdp, "Clinical / field review notes", "Phase 29 synthetic agronomist confirmation");
-      await clickButton(cdp, "Confirm");
+      await clickExactButton(cdp, "Confirm");
       await waitForText(cdp, "Persisted review decision: CONFIRM");
       if (reviewsSubmitted.length !== 1 || reviewsSubmitted[0].user !== "user-a") {
         throw new Error(`Expected 1 review from user-a, got: ${JSON.stringify(reviewsSubmitted)}`);
@@ -608,8 +619,8 @@ async function main() {
       await clickButton(cdp, "Sign In");
       await waitForText(cdp, "Authorized queue loaded");
       await setInputValue(cdp, "Clinical / field review notes", "Unauthorized review attempt");
-      await clickButton(cdp, "Confirm");
-      await waitForText(cdp, "Forbidden");
+      await clickExactButton(cdp, "Confirm");
+      await waitForText(cdp, "Forbidden: agronomist role required");
       if (reviewsSubmitted.length !== 1) {
         throw new Error(`Unauthorized user-b review must not persist, got: ${JSON.stringify(reviewsSubmitted)}`);
       }
