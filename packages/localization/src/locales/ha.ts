@@ -76,5 +76,28 @@ export const ha: TranslationDictionary = {
     loadingState: "Ana Lodawa",
     errorState: "Kuskure",
     offlineToggle: "Gwada Ba Intanet"
+  },
+  discover: {
+    navHowItWorks: "Yadda yake aiki",
+    navWorkspaces: "Wuraren aiki",
+    navScience: "Kimiyya",
+    navDemoCta: "Duba gwaji",
+    kicker: "Basirar aikin gona",
+    headlineLine1: "Daga ganye ɗaya",
+    headlineLine2: "zuwa fadin ƙasa.",
+    subtitle: "Bi rahoton amfanin gona daga filin gona zuwa binciken masani da taswirorin tsaron abinci.",
+    primaryCta: "Bincika gwaji",
+    secondaryCta: "Duba wuraren aiki",
+    ribbonLink: "Bi rahoton gona",
+    ribbonBadge: "Misali ne kawai · Bayanan gwāji",
+    syntheticLabel: "Bayanan gwāji",
+    safetyStatement: "Ba a horar da CropVision ba tukuna. Wannan misali ba ya gano cutar amfanin gona.",
+    stageField: "Gona",
+    stageReview: "Bincike",
+    stageRegion: "Yanki",
+    back: "Baya",
+    next: "Gaba",
+    reset: "Sake saitawa",
+    openFarmerWorkspace: "Buɗe wurin Manoma"
   }
 };

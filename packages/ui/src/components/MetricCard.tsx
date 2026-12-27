@@ -25,19 +25,23 @@ export function MetricCard({
   className?: string;
 }) {
   return (
-    <Card className={cn("h-full", className)}>
-      <CardContent className="flex h-full flex-col justify-between gap-2 p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-2">
-          <span className="text-sm font-medium text-ink-secondary">{label}</span>
+    <Card className={cn("h-full min-w-0", className)}>
+      <CardContent className="flex h-full min-w-0 flex-col justify-between gap-2 p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-1.5">
+          <span className="min-w-0 text-[11px] font-semibold uppercase tracking-[0.07em] leading-snug text-ink-secondary">
+            {label}
+          </span>
           {provenance && (
-            <Badge variant={PROVENANCE_VARIANT[provenance]}>{provenance}</Badge>
+            <Badge variant={PROVENANCE_VARIANT[provenance]} className="shrink-0">
+              {provenance}
+            </Badge>
           )}
         </div>
-        <div className="font-display text-2xl font-bold tracking-tight text-ink-primary tabular-nums sm:text-3xl">
+        <div className="break-words font-display text-xl font-semibold leading-tight tracking-tight text-ink-primary tabular-nums sm:text-[26px]">
           {value ?? "—"}
         </div>
         {sublabel && (
-          <p className="text-xs text-ink-secondary">{sublabel}</p>
+          <p className="text-xs leading-snug text-ink-secondary">{sublabel}</p>
         )}
       </CardContent>
     </Card>

@@ -1,12 +1,18 @@
 export const BRAND_COLORS = {
-  forest950: "#10291F",
+  canopy950: "#051916",
+  forest950: "#051916",
+  forest900: "#10382F",
   primary700: "#1E6B45",
-  harvest500: "#45A56B",
+  teal700: "#285F64",
+  leaf500: "#518F66",
+  harvest500: "#518F66",
+  mint200: "#B4E9C4",
   gold500: "#D6A84B",
-  canvasWarm: "#F7F8F3",
+  paperWarm: "#F1F4EC",
+  canvasWarm: "#F1F4EC",
   surfaceWhite: "#FFFFFF",
-  ink900: "#18251D",
-  ink500: "#69766D"
+  ink900: "#10382F",
+  ink500: "#51635B"
 } as const;
 
 export interface SemanticTokenSet {
@@ -33,61 +39,62 @@ export interface SemanticTokenSet {
 }
 
 /**
- * Light mode semantic tokens verified against WCAG 2.1 AA (>= 4.5:1 for normal text).
- * Note: textSecondary uses #56635A (adjusted from raw #69766D for >= 5.5:1 on warm canvas)
- * and statusWarning uses #8A5E0B (adjusted from #B07D1E for >= 4.9:1 on light surfaces).
+ * Light mode semantic tokens derived from the official GEOBAL artwork
+ * and verified against WCAG 2.1/2.2 AA (>= 4.5:1 for normal text).
  */
 export const LIGHT_TOKENS: SemanticTokenSet = {
-  bgCanvas: "#F7F8F3",
+  bgCanvas: "#F1F4EC",
   bgSurface: "#FFFFFF",
   bgSurfaceElevated: "#FFFFFF",
-  bgSubtle: "#EDF0E8",
-  borderSubtle: "#D5DCD3",
-  textPrimary: "#18251D",
-  textSecondary: "#56635A",
-  brandPrimary: "#1E6B45",
-  brandPrimaryFg: "#FFFFFF",
-  brandAccent: "#D6A84B",
-  brandAccentFg: "#10291F",
-  statusHealthy: "#1E6B45",
-  statusWarning: "#8A5E0B",
-  statusDanger: "#B43C2E",
-  statusInfo: "#1F5B70",
-  statusSimulated: "#5F4391",
-  sidebarBg: "#10291F",
-  sidebarText: "#F2F5F1",
-  sidebarMuted: "#A7B8AC",
-  sidebarBorder: "#234737"
+  bgSubtle: "#E4EAE0",
+  borderSubtle: "#C8D3C6",
+  textPrimary: "#10382F",
+  textSecondary: "#455952",
+  brandPrimary: "#10382F",
+  brandPrimaryFg: "#F1F4EC",
+  brandAccent: "#285F64",
+  brandAccentFg: "#F1F4EC",
+  statusHealthy: "#1B5E3F",
+  statusWarning: "#835308",
+  statusDanger: "#A43326",
+  statusInfo: "#1F5563",
+  statusSimulated: "#573C8A",
+  sidebarBg: "#051916",
+  sidebarText: "#F1F4EC",
+  sidebarMuted: "#A5C4B6",
+  sidebarBorder: "#173C33"
 };
 
 /**
- * Dark mode semantic tokens verified against WCAG 2.1 AA (>= 4.5:1 for normal text).
+ * Dark mode semantic tokens derived from the official GEOBAL artwork
+ * and verified against WCAG 2.1/2.2 AA (>= 4.5:1 for normal text).
  */
 export const DARK_TOKENS: SemanticTokenSet = {
-  bgCanvas: "#0B1510",
-  bgSurface: "#10291F",
-  bgSurfaceElevated: "#163629",
-  bgSubtle: "#132E22",
-  borderSubtle: "#254B3A",
-  textPrimary: "#F2F5F1",
-  textSecondary: "#A7B8AC",
-  brandPrimary: "#45A56B",
-  brandPrimaryFg: "#0B1510",
-  brandAccent: "#E2B963",
-  brandAccentFg: "#10291F",
-  statusHealthy: "#5CC483",
-  statusWarning: "#E2B963",
-  statusDanger: "#F08A7D",
-  statusInfo: "#7CC0DB",
-  statusSimulated: "#C7B2EB",
-  sidebarBg: "#08100C",
-  sidebarText: "#F2F5F1",
-  sidebarMuted: "#9EB2A4",
-  sidebarBorder: "#1E3D2F"
+  bgCanvas: "#051916",
+  bgSurface: "#0B2420",
+  bgSurfaceElevated: "#10382F",
+  bgSubtle: "#0D2B25",
+  borderSubtle: "#214A40",
+  textPrimary: "#F1F4EC",
+  textSecondary: "#B1C9BD",
+  brandPrimary: "#B4E9C4",
+  brandPrimaryFg: "#051916",
+  brandAccent: "#7FC5A1",
+  brandAccentFg: "#051916",
+  statusHealthy: "#8EE0AE",
+  statusWarning: "#F0C36D",
+  statusDanger: "#F49A8E",
+  statusInfo: "#8BD0E0",
+  statusSimulated: "#CDB8F0",
+  sidebarBg: "#04120F",
+  sidebarText: "#F1F4EC",
+  sidebarMuted: "#9EC0B1",
+  sidebarBorder: "#183B33"
 };
 
 export const FONT_STACKS = {
-  sans: "'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
-  display: "'Manrope', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif",
+  sans: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+  display: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+  editorial: "Georgia, 'Times New Roman', Times, serif",
   mono: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace"
 } as const;

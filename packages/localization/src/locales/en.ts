@@ -76,5 +76,28 @@ export const en: TranslationDictionary = {
     loadingState: "Loading State",
     errorState: "Error State",
     offlineToggle: "Simulate Offline"
+  },
+  discover: {
+    navHowItWorks: "How it works",
+    navWorkspaces: "Workspaces",
+    navScience: "Science",
+    navDemoCta: "View demo",
+    kicker: "Agricultural intelligence",
+    headlineLine1: "From a leaf",
+    headlineLine2: "to a landscape.",
+    subtitle: "Follow crop observations from the field to expert review and regional food security maps.",
+    primaryCta: "Explore the demo",
+    secondaryCta: "See workspaces",
+    ribbonLink: "Follow a field report",
+    ribbonBadge: "Illustrative preview · Synthetic data",
+    syntheticLabel: "Synthetic data",
+    safetyStatement: "CropVision is untrained. This demonstration does not diagnose crop disease.",
+    stageField: "Field",
+    stageReview: "Review",
+    stageRegion: "Region",
+    back: "Back",
+    next: "Next",
+    reset: "Reset",
+    openFarmerWorkspace: "Open Farmer workspace"
   }
 };

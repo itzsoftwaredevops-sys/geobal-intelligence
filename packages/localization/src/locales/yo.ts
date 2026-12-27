@@ -76,5 +76,28 @@ export const yo: TranslationDictionary = {
     loadingState: "Ń gbélọ́wọ́",
     errorState: "Àṣìṣe",
     offlineToggle: "Dán Láìsí Íńtánẹ́ẹ̀tì wò"
+  },
+  discover: {
+    navHowItWorks: "Bí ó ṣe ń ṣiṣẹ́",
+    navWorkspaces: "Àwọn ibi iṣẹ́",
+    navScience: "Sáyẹ́ǹsì",
+    navDemoCta: "Wo àpẹẹrẹ",
+    kicker: "Ọgbọ́n àgbẹ̀",
+    headlineLine1: "Láti ewé kan",
+    headlineLine2: "dé gbogbo ilẹ̀.",
+    subtitle: "Tẹ̀lé àkíyèsí ọ̀gbìn láti oko dé àyẹ̀wò ògbógi àti máàpù ààbò oúnjẹ agbègbè.",
+    primaryCta: "Ṣe àwárí àpẹẹrẹ",
+    secondaryCta: "Wo àwọn ibi iṣẹ́",
+    ribbonLink: "Tẹ̀lé ìròyìn oko",
+    ribbonBadge: "Àwòkọ àpẹẹrẹ · Dátà àpẹẹrẹ",
+    syntheticLabel: "Dátà àpẹẹrẹ",
+    safetyStatement: "A kò tí ì kọ́ CropVision. Àpẹẹrẹ yìí kò dá àrùn ọ̀gbìn mọ̀.",
+    stageField: "Oko",
+    stageReview: "Àyẹ̀wò",
+    stageRegion: "Agbègbè",
+    back: "Padà",
+    next: "Tókàn",
+    reset: "Tún bẹ̀rẹ̀",
+    openFarmerWorkspace: "Ṣí ibi iṣẹ́ Àgbẹ̀"
   }
 };

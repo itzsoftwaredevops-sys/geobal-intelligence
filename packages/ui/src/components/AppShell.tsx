@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { useTranslation } from "@geobal/localization";
 import { GeobalLogo } from "./GeobalLogo";
@@ -38,13 +38,31 @@ export function AppShell({
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMobileOpen(false);
+        menuBtnRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
+
+  const closeMobileDrawer = () => {
+    setMobileOpen(false);
+    menuBtnRef.current?.focus();
+  };
 
   const linkClass = (active?: boolean) =>
     cn(
       "flex min-h-[42px] items-center gap-3 rounded-input px-3 text-sm font-medium transition-colors",
       active
-        ? "bg-sidebar-border text-sidebar-text"
-        : "text-sidebar-muted hover:bg-sidebar-border/60 hover:text-sidebar-text"
+        ? "border-l-2 border-[#B4E9C4] bg-sidebar-border/80 text-sidebar-text"
+        : "border-l-2 border-transparent text-sidebar-muted hover:bg-sidebar-border/50 hover:text-sidebar-text"
     );
 
   const defaultRenderLink = (
@@ -77,7 +95,7 @@ export function AppShell({
         )}
       >
         <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-4">
-          <GeobalLogo showWordmark={!collapsed} subtitle={appName} />
+          <GeobalLogo showWordmark={!collapsed} subtitle={appName} variant="blend" size="sm" />
           <button
             type="button"
             onClick={() => setCollapsed((prev) => !prev)}
@@ -119,13 +137,18 @@ export function AppShell({
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-black/50" aria-hidden="true" onClick={() => setMobileOpen(false)} />
-          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-sidebar-bg text-sidebar-text">
+          <div className="fixed inset-0 bg-black/60" aria-hidden="true" onClick={closeMobileDrawer} />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={appName}
+            className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar-bg text-sidebar-text"
+          >
             <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-4">
-              <GeobalLogo showWordmark subtitle={appName} />
+              <GeobalLogo showWordmark subtitle={appName} variant="blend" size="sm" />
               <button
                 type="button"
-                onClick={() => setMobileOpen(false)}
+                onClick={closeMobileDrawer}
                 aria-label={t.common.close}
                 className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-input text-sidebar-text hover:bg-sidebar-border"
               >
@@ -158,9 +181,11 @@ export function AppShell({
         <header className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface px-4 py-2 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
+              ref={menuBtnRef}
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label={t.common.menu}
+              aria-expanded={mobileOpen}
               className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-input border border-border-subtle bg-surface text-ink-primary lg:hidden"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />

@@ -65,6 +65,15 @@ describe("design-system WCAG 2.1 AA contrast compliance", () => {
     assertSemanticContrast("dark", DARK_TOKENS);
   });
 
+  it("passes AA (>= 4.5:1) for editorial hero canopy surfaces", () => {
+    expect(meetsWcagAA("#F1F4EC", "#051916")).toBe(true);
+    expect(meetsWcagAA("#B4E9C4", "#051916")).toBe(true);
+    expect(meetsWcagAA("#C8DED3", "#051916")).toBe(true);
+    expect(meetsWcagAA("#051916", "#B4E9C4")).toBe(true);
+    expect(meetsWcagAA("#10382F", "#F1F4EC")).toBe(true);
+    expect(meetsWcagAA("#10382F", "#DCEBE1")).toBe(true);
+  });
+
   it("throws on malformed hex values", () => {
     expect(() => getContrastRatio("not-a-hex", "#FFFFFF")).toThrow();
   });

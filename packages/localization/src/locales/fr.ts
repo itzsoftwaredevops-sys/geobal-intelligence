@@ -76,5 +76,28 @@ export const fr: TranslationDictionary = {
     loadingState: "Chargement",
     errorState: "Erreur",
     offlineToggle: "Simuler hors ligne"
+  },
+  discover: {
+    navHowItWorks: "Fonctionnement",
+    navWorkspaces: "Espaces",
+    navScience: "Science",
+    navDemoCta: "Voir la démo",
+    kicker: "Intelligence agricole",
+    headlineLine1: "D'une feuille",
+    headlineLine2: "au paysage.",
+    subtitle: "Suivez les observations culturales du champ jusqu'à la revue d'expert et aux cartes régionales de sécurité alimentaire.",
+    primaryCta: "Explorer la démo",
+    secondaryCta: "Voir les espaces",
+    ribbonLink: "Suivre un relevé terrain",
+    ribbonBadge: "Aperçu illustratif · Données synthétiques",
+    syntheticLabel: "Données synthétiques",
+    safetyStatement: "CropVision n'est pas entraîné. Cette démonstration ne diagnostique aucune maladie.",
+    stageField: "Champ",
+    stageReview: "Revue",
+    stageRegion: "Région",
+    back: "Retour",
+    next: "Suivant",
+    reset: "Réinitialiser",
+    openFarmerWorkspace: "Ouvrir l'espace Agriculteur"
   }
 };

@@ -76,5 +76,28 @@ export const ig: TranslationDictionary = {
     loadingState: "Na-ebudata",
     errorState: "Njehie",
     offlineToggle: "Nwalee Offline"
+  },
+  discover: {
+    navHowItWorks: "Otu o si arụ ọrụ",
+    navWorkspaces: "Ebe ọrụ",
+    navScience: "Sayensị",
+    navDemoCta: "Hụ nnwale",
+    kicker: "Amamihe ọrụ ugbo",
+    headlineLine1: "Site n'otu akwụkwọ",
+    headlineLine2: "ruo ala niile.",
+    subtitle: "Soro nleba anya ihe ọkụkụ site n'ugbo ruo nyocha ọkachamara na map nchekwa nri mpaghara.",
+    primaryCta: "Nyochaa nnwale",
+    secondaryCta: "Hụ ebe ọrụ",
+    ribbonLink: "Soro akụkọ ugbo",
+    ribbonBadge: "Ngosipụta nnwale · Data nnwale",
+    syntheticLabel: "Data nnwale",
+    safetyStatement: "A zụbeghị CropVision. Nnwale a anaghị achọpụta ọrịa ihe ọkụkụ.",
+    stageField: "Ugbo",
+    stageReview: "Nyocha",
+    stageRegion: "Mpaghara",
+    back: "Azụ",
+    next: "Ọzọ",
+    reset: "Malitegharịa",
+    openFarmerWorkspace: "Mepee ebe Ọrụ Ugbo"
   }
 };

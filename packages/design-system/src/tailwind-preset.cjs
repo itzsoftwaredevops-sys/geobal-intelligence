@@ -4,11 +4,27 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        canopy: {
+          950: "#051916"
+        },
         forest: {
-          950: "#10291F"
+          950: "#051916",
+          900: "#10382F"
+        },
+        teal: {
+          700: "#285F64"
+        },
+        leaf: {
+          500: "#518F66"
+        },
+        mint: {
+          200: "#B4E9C4"
+        },
+        paper: {
+          warm: "#F1F4EC"
         },
         harvest: {
-          500: "#45A56B"
+          500: "#518F66"
         },
         gold: {
           500: "#D6A84B"
@@ -43,6 +59,7 @@ module.exports = {
       fontFamily: {
         sans: ["var(--font-sans)"],
         display: ["var(--font-display)"],
+        editorial: ["var(--font-editorial)"],
         mono: ["var(--font-mono)"]
       },
       borderRadius: {

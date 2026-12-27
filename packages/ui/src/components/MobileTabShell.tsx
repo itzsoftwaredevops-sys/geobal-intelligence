@@ -70,12 +70,12 @@ export function MobileTabShell({
 
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border-subtle bg-surface px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <GeobalLogo />
+          <GeobalLogo size="sm" />
           <div className="min-w-0">
-            <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
+            <p className="truncate text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-secondary">
               {appName}
             </p>
-            <h1 className="truncate font-display text-base font-bold leading-tight text-ink-primary">
+            <h1 className="truncate font-display text-base font-semibold leading-tight text-ink-primary">
               {pageTitle}
             </h1>
           </div>
@@ -101,10 +101,10 @@ export function MobileTabShell({
             const cls = cn(
               "flex min-h-[48px] min-w-[48px] flex-col items-center justify-center gap-1 rounded-input px-1 py-1.5 text-[11px] font-medium transition-colors",
               tab.elevated
-                ? "bg-brand-primary text-brand-primary-fg"
+                ? "bg-brand-primary text-brand-primary-fg shadow-sm"
                 : tab.active
-                  ? "bg-subtle text-brand-primary"
-                  : "text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+                  ? "border-t-2 border-brand-primary bg-subtle text-ink-primary font-semibold"
+                  : "border-t-2 border-transparent text-ink-secondary hover:bg-subtle hover:text-ink-primary"
             );
             return (
               <React.Fragment key={tab.href}>

@@ -77,6 +77,29 @@ export interface TranslationDictionary {
     errorState: string;
     offlineToggle: string;
   };
+  discover: {
+    navHowItWorks: string;
+    navWorkspaces: string;
+    navScience: string;
+    navDemoCta: string;
+    kicker: string;
+    headlineLine1: string;
+    headlineLine2: string;
+    subtitle: string;
+    primaryCta: string;
+    secondaryCta: string;
+    ribbonLink: string;
+    ribbonBadge: string;
+    syntheticLabel: string;
+    safetyStatement: string;
+    stageField: string;
+    stageReview: string;
+    stageRegion: string;
+    back: string;
+    next: string;
+    reset: string;
+    openFarmerWorkspace: string;
+  };
 }
 
 export const LOCALE_LABELS: Record<SupportedLocale, string> = {
