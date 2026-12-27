@@ -56,6 +56,8 @@ describe("/discover public landing page, keyboard UX, localization & isolation (
     const fieldBtn = screen.getByRole("button", { name: "Field" });
     fireEvent.keyDown(fieldBtn, { key: "ArrowRight" });
     expect(screen.getByText(/Awaiting human adjudication/i)).toBeInTheDocument();
+    expect(screen.getByText(/non-interactive/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.keyDown(screen.getByRole("button", { name: "Review" }), { key: "End" });

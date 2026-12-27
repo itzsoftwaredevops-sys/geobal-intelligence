@@ -1021,6 +1021,51 @@ async function main() {
         setSel(provSel, "OBSERVED");
       })()`);
       await waitForText(cdp, "No OBSERVED data ingested yet");
+
+      // A2-01 / A2-05: Seasonal Alerts collision check across all crops + short select option labels
+      await cdp.eval(`(() => {
+        const selects = [...document.querySelectorAll("select")];
+        const setSel = (sel, val) => {
+          const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+          setter.call(sel, val);
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        setSel(selects.find(s => [...s.options].some(o => o.value === "SIMULATED")), "SIMULATED");
+        setSel(selects.find(s => [...s.options].some(o => o.value === "alerts")), "alerts");
+        setSel(selects.find(s => [...s.options].some(o => o.value === "season")), "season");
+      })()`);
+      await waitForText(cdp, "2026 Season (Jun 1–Dec 20, 2026");
+      const collisionReport = await cdp.eval(`(() => {
+        const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        const labels = [...document.querySelectorAll("text[data-cell-label]")].map(el => ({
+          id: el.getAttribute("data-cell-label"),
+          rect: el.getBoundingClientRect()
+        }));
+        const markers = [...document.querySelectorAll("svg[data-command-map='true'] g[role='button']")].map(g => {
+          const shape = g.querySelector("circle, rect, polygon");
+          return {
+            label: g.getAttribute("aria-label") || "",
+            rect: shape ? shape.getBoundingClientRect() : null
+          };
+        }).filter(m => m.rect);
+        const hits = [];
+        for (let i = 0; i < labels.length; i++) {
+          for (let j = i + 1; j < labels.length; j++) {
+            if (overlap(labels[i].rect, labels[j].rect)) {
+              hits.push("label-label:" + labels[i].id + "/" + labels[j].id);
+            }
+          }
+          for (const m of markers) {
+            if (overlap(labels[i].rect, m.rect)) {
+              hits.push("label-marker:" + labels[i].id + "/" + m.label.slice(0, 18));
+            }
+          }
+        }
+        return { labelCount: labels.length, hits };
+      })()`);
+      if (collisionReport.labelCount !== 4 || collisionReport.hits.length > 0) {
+        throw new Error(`Command A2-01 label collision detected: ${JSON.stringify(collisionReport)}`);
+      }
       const bgBefore = await cdp.eval("getComputedStyle(document.body).backgroundColor");
       await cdp.eval(`(() => {
         const btn = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Dark" || b.textContent?.trim() === "Light");
@@ -1046,6 +1091,21 @@ async function main() {
       }
       const resText = await cdp.eval("document.body.innerText");
       if (resText.includes("Phase 5 pending")) throw new Error("Stale copy in Research");
+      // A2-06: Verify Research mobile (390x844) exposes NOT_TRAINED lifecycle with zero horizontal overflow
+      try {
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+        await cdp.navigate(`http://127.0.0.1:${resPort}/`);
+        const resMobile = await cdp.eval(`({
+          overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
+          hasNotTrained: document.body.innerText.includes("NOT_TRAINED"),
+          mobileListVisible: Boolean(document.querySelector("[aria-label='Model registry list']"))
+        })`);
+        if (resMobile.overflowX || !resMobile.hasNotTrained || !resMobile.mobileListVisible) {
+          throw new Error(`Research mobile A2-06 check failed: ${JSON.stringify(resMobile)}`);
+        }
+      } finally {
+        await cdp.send("Emulation.clearDeviceMetricsOverride");
+      }
       results["BROWSER-12_command_and_research_routes"] = "PASS";
     } finally {
       resProc.kill("SIGTERM");

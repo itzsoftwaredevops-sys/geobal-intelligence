@@ -34,7 +34,7 @@ describe("Command console truthful controls, k-anonymity & accessibility (A.1.3 
     // Switch to NDVI layer: aria-labels and legend must reflect NDVI values/units, not just heading.
     const layerSelect = screen.getByLabelText(/Active layer/i);
     fireEvent.change(layerSelect, { target: { value: "ndvi" } });
-    expect(screen.getByText(/NDVI index/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/NDVI index/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole("button", { name: /North Central Belt.*NDVI/i })).toBeInTheDocument();
 
     // Switch to Alerts layer: aria-labels and legend must reflect active alert counts.
@@ -95,6 +95,32 @@ describe("Command console truthful controls, k-anonymity & accessibility (A.1.3 
     expect(screen.getByText(/No OBSERVED data ingested yet/i)).toBeInTheDocument();
     expect(within(analyticsPanel).queryByText(/Fadama Lowland Basin/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/data_access_grants/i)).not.toBeInTheDocument();
+  });
+
+  it("uses short non-truncating select options and collision-free label placements across all 9 layer/window combinations (A2-01 / A2-05)", () => {
+    const { container } = renderCommand();
+    expect(screen.getByRole("option", { name: "Sample data" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Risk clusters" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Last 30 days" })).toBeInTheDocument();
+    expect(screen.getByText("Active selection")).toBeInTheDocument();
+
+    const layerSelect = screen.getByLabelText(/Active layer/i);
+    const rangeSelect = screen.getByLabelText(/Time range/i);
+    for (const layer of ["risk", "ndvi", "alerts"]) {
+      for (const win of ["30d", "90d", "season"]) {
+        fireEvent.change(layerSelect, { target: { value: layer } });
+        fireEvent.change(rangeSelect, { target: { value: win } });
+        const labels = [...container.querySelectorAll("text[data-cell-label]")];
+        expect(labels.length).toBe(4);
+        for (const lbl of labels) {
+          const x = Number(lbl.getAttribute("x"));
+          const y = Number(lbl.getAttribute("y"));
+          expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
+          expect(y).toBeGreaterThan(8);
+          expect(y).toBeLessThan(305);
+        }
+      }
+    }
   });
 
   it("synchronizes selection between map and keyboard-accessible table view and omits data_access_grants", () => {

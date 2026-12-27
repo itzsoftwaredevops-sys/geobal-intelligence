@@ -69,9 +69,10 @@ describe("GEOBAL FARMER offline PWA UI", () => {
     expect(screen.getByRole("button", { name: "Sync Now" })).not.toBeDisabled();
   });
 
-  it("keeps Demo controls collapsed by default on Farmer home while preserving Scan and simulated banner (A.1.5 / A1-10)", async () => {
+  it("keeps Demo controls collapsed by default on Farmer home while preserving Scan and clean copy (A2-03 / A2-08)", async () => {
     renderWithProviders(<FarmerHomePage />);
     expect(await screen.findByText(/SIMULATED DEMO DATA/i)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Phase 7|Phase 11|is_simulated\s*=/i);
     const toggle = screen.getByRole("button", { name: /Demo controls/i });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: /Empty Baseline/i })).not.toBeInTheDocument();

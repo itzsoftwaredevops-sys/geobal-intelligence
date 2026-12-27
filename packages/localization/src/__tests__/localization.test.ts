@@ -77,10 +77,14 @@ describe("localization dictionaries", () => {
     expect(formatNumber(Number.NaN, "en")).toBe("—");
   });
 
-  it("removes stale Phase 1 phrasing from simulated banner copy across all 5 locales", () => {
+  it("removes stale Phase 1 and raw is_simulated flags from user-facing copy across all 5 locales (A2-03)", () => {
     for (const locale of SUPPORTED_LOCALES) {
-      expect(DICTIONARIES[locale].states.simulatedBannerBody).not.toMatch(/Phase 1/i);
-      expect(DICTIONARIES[locale].states.simulatedBannerBody).toContain("is_simulated = true");
+      expect(DICTIONARIES[locale].states.simulatedBannerBody).not.toMatch(/Phase 1|is_simulated/i);
+      expect(DICTIONARIES[locale].discover.stages.field.eyebrow).not.toMatch(/is_simulated/i);
+      expect(DICTIONARIES[locale].discover.stages.review.eyebrow).not.toMatch(/is_simulated/i);
+      expect(DICTIONARIES[locale].discover.stages.region.eyebrow).not.toMatch(/is_simulated/i);
+      expect(DICTIONARIES[locale].discover.standaloneNote).not.toMatch(/monorepo/i);
+      expect(DICTIONARIES[locale].discover.svgReviewActionsHeading.length).toBeGreaterThan(8);
       expect(DICTIONARIES[locale].discover.navDemoCta).toBe(DICTIONARIES[locale].discover.primaryCta);
     }
   });

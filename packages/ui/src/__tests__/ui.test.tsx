@@ -168,19 +168,29 @@ describe("@geobal/ui scientific & accessibility components", () => {
     expect(screen.getByText("OPERATIONS")).toBeInTheDocument();
   });
 
-  it("removes stale Phase 1 / Phase 5 prose and blends tile logo on dark surfaces (A.1.2 / A.1.5)", () => {
+  it("removes stale Phase 1 / Phase 5 prose and raw flags, blends circular logo, and expands MobileTabShell on desktop (A2)", () => {
     const { container } = renderWithProviders(
       <>
         <SimulatedDataBanner />
         <ConfusionMatrixView data={null} />
-        <GeobalLogo variant="tile" />
+        <GeobalLogo variant="blend" />
+        <MobileTabShell
+          appName="GEOBAL FARMER"
+          pageTitle="Home"
+          tabs={[{ href: "/", label: "Home", icon: <span>H</span>, active: true }]}
+        >
+          <div>Desktop content</div>
+        </MobileTabShell>
       </>
     );
-    expect(screen.getByText(/synthetic preview examples/i)).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/Phase 1|Phase 5/i);
+    expect(container.querySelector("[data-is-simulated='true']")).toBeTruthy();
+    expect(screen.getByText(/sample data for preview only/i)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Phase 1|Phase 5|is_simulated\s*=/i);
     expect(
       screen.getByText("No independent evaluation has been recorded. Results will appear after an eligible model is evaluated.")
     ).toBeInTheDocument();
-    expect(container.querySelector(".dark\\:bg-transparent")).toBeTruthy();
+    expect(container.querySelector(".rounded-full.mix-blend-screen")).toBeTruthy();
+    expect(container.querySelector(".lg\\:max-w-6xl")).toBeTruthy();
+    expect(screen.getByText("GEOBAL FARMER").className).not.toContain("truncate");
   });
 });
