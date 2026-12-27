@@ -14,8 +14,29 @@ import {
   TableHead,
   TableHeaderCell
 } from "@geobal/ui";
-import { ResearchShell } from "@/components/ResearchShell";
-import { DATASET_CANDIDATES } from "@/lib/registryData";
+import { ResearchShell } from "../../components/ResearchShell";
+import { DATASET_CANDIDATES } from "../../lib/registryData";
+
+function formatLicenseStatus(
+  status: string,
+  labels: {
+    licensePending: string;
+    licenseNotCollected: string;
+    licenseApproved: string;
+    licenseUnknown: string;
+  }
+): string {
+  switch (status) {
+    case "PENDING_LICENSE_VERIFICATION_AND_APPROVAL":
+      return labels.licensePending;
+    case "NOT_YET_COLLECTED":
+      return labels.licenseNotCollected;
+    case "VERIFIED_APPROVED":
+      return labels.licenseApproved;
+    default:
+      return labels.licenseUnknown;
+  }
+}
 
 export default function ResearchDatasetsPage() {
   const { t } = useTranslation();
@@ -41,8 +62,13 @@ export default function ResearchDatasetsPage() {
               <CardContent className="flex flex-col gap-2 p-4 text-sm">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <p className="font-semibold text-ink-primary">{ds.name}</p>
-                  <Badge variant={ds.licenseStatus === "VERIFIED_APPROVED" ? "healthy" : "warning"}>
-                    {ds.licenseStatus}
+                  <Badge
+                    variant={ds.licenseStatus === "VERIFIED_APPROVED" ? "healthy" : "warning"}
+                    data-license-status={ds.licenseStatus}
+                    title={ds.licenseStatus}
+                    className="whitespace-normal text-left leading-snug"
+                  >
+                    {formatLicenseStatus(ds.licenseStatus, t.research)}
                   </Badge>
                 </div>
                 <p className="text-xs text-ink-secondary">
@@ -73,8 +99,13 @@ export default function ResearchDatasetsPage() {
                   <TableCell>{ds.cropsCovered}</TableCell>
                   <TableCell>{ds.captureType}</TableCell>
                   <TableCell>
-                    <Badge variant={ds.licenseStatus === "VERIFIED_APPROVED" ? "healthy" : "warning"}>
-                      {ds.licenseStatus}
+                    <Badge
+                      variant={ds.licenseStatus === "VERIFIED_APPROVED" ? "healthy" : "warning"}
+                      data-license-status={ds.licenseStatus}
+                      title={ds.licenseStatus}
+                      className="whitespace-normal text-left leading-snug"
+                    >
+                      {formatLicenseStatus(ds.licenseStatus, t.research)}
                     </Badge>
                   </TableCell>
                   <TableCell className="tabular-nums">{ds.downloadedBytes} B</TableCell>

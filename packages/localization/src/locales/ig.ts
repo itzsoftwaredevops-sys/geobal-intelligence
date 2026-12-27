@@ -212,5 +212,24 @@ export const ig: TranslationDictionary = {
     svgReviewReject: "Jụ",
     svgRegionCaption: "Nchịkọta nnwale (k ≥ 10) · Ìgwè anaghị ekwenye ọrịa",
     svgRegionCheck: "Lelee (n=31)"
+  },
+  operations: {
+    orgScopeNote: "Ọkwa gị na-ekpebi ihe ị nwere ike ịnweta na nzukọ a.",
+    signInTitle: "Nbanye Ọrụ",
+    signInDescription: "Banye na akaụntụ Ọrụ nwere ikike iji budata ahịrị nyocha. Mgbe ị pụrụ apụ, a na-egosi data nnwale.",
+    modeDemo: "Nnwale",
+    modeEmpty: "Efu",
+    modeLoading: "Na-ebudata",
+    modeError: "Njehie"
+  },
+  research: {
+    licensePending: "Nyocha na nkwado ikikere na-eche",
+    licenseNotCollected: "A chịkọtaghị ya ugbu a",
+    licenseApproved: "Enyochala ma kwado ya",
+    licenseUnknown: "A mataghị ọnọdụ ikikere — egbochiri ya"
+  },
+  command: {
+    narrowCellsHeading: "Selụ mpaghara (pịa ka ị lee)",
+    narrowCellsAria: "Ndepụta selụ mpaghara nwere akara"
   }
 };

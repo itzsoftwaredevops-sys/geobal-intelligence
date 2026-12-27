@@ -39,7 +39,7 @@ export function OperationsShell({
     <AppShell
       appName={t.brand.operationsApp}
       pageTitle={pageTitle}
-      scopeLabel="Tenant Scope: Organization RBAC (enforced in Phase 3 backend)"
+      scopeLabel={t.operations.orgScopeNote}
       navItems={navItems}
       headerActions={headerActions}
       showSimulatedBanner={showSimulatedBanner}

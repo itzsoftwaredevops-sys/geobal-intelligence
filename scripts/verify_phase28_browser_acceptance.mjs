@@ -904,7 +904,26 @@ async function main() {
       await cdp.navigate(`http://127.0.0.1:${opsPort}/?apiBase=${encodeURIComponent(apiUrl)}`);
       timings.push(await getNavTiming(cdp, "ops:/"));
 
-      // BROWSER-09: Loading / Empty / Error / Demo states (UX-08)
+      // BROWSER-09: Loading / Empty / Error / Demo states inside collapsed Demo controls disclosure (A3-03 / A3-06)
+      const opsInitialText = await cdp.eval("document.body.innerText");
+      if (/Phase 3|RBAC/i.test(opsInitialText)) {
+        throw new Error("Stale Phase 3 / RBAC copy detected on Ops /");
+      }
+      if (!opsInitialText.includes("Your role determines what you can access in this organization.")) {
+        throw new Error("Missing plain-language org scope note on Ops /");
+      }
+      if (!opsInitialText.includes("Operations sign-in")) {
+        throw new Error("Missing Operations sign-in title on Ops /");
+      }
+      const opsToggleInitiallyCollapsed = await cdp.eval(`(() => {
+        const btn = [...document.querySelectorAll("button")].find(b => b.textContent?.includes("Demo controls"));
+        return Boolean(btn && btn.getAttribute("aria-expanded") === "false");
+      })()`);
+      if (!opsToggleInitiallyCollapsed) {
+        throw new Error("Ops Demo controls must start collapsed (aria-expanded=false)");
+      }
+      await clickButton(cdp, "Demo controls");
+      await waitForEnabledButton(cdp, "Empty");
       await clickButton(cdp, "Empty");
       await new Promise((r) => setTimeout(r, 200));
       await clickButton(cdp, "Loading");
@@ -915,6 +934,16 @@ async function main() {
       if (!errText.includes("review-queue")) throw new Error("Missing honest error state on Ops /");
       await clickButton(cdp, "Demo");
       await new Promise((r) => setTimeout(r, 200));
+      const escReturnedFocus = await cdp.eval(`(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        return new Promise(resolve => setTimeout(() => {
+          const btn = [...document.querySelectorAll("button")].find(b => b.textContent?.includes("Demo controls"));
+          resolve(Boolean(btn && btn.getAttribute("aria-expanded") === "false" && document.activeElement === btn));
+        }, 80));
+      })()`);
+      if (!escReturnedFocus) {
+        throw new Error("Escape did not collapse Ops Demo controls and return focus");
+      }
       results["BROWSER-09_loading_empty_error_states"] = "PASS";
 
       // BROWSER-06: Authenticated Operations review queue & surveillance workbench
@@ -1088,6 +1117,12 @@ async function main() {
       for (const r of ["/", "/datasets", "/evaluation"]) {
         await cdp.navigate(`http://127.0.0.1:${resPort}${r}`);
         timings.push(await getNavTiming(cdp, `research:${r}`));
+        if (r === "/datasets") {
+          const dsText = await cdp.eval("document.body.innerText");
+          if (!dsText.includes("License verification and approval pending") || !dsText.includes("Not yet collected")) {
+            throw new Error("Research /datasets A3-04 humanized license labels missing");
+          }
+        }
       }
       const resText = await cdp.eval("document.body.innerText");
       if (resText.includes("Phase 5 pending")) throw new Error("Stale copy in Research");

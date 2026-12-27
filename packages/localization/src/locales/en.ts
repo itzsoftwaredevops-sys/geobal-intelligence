@@ -212,5 +212,24 @@ export const en: TranslationDictionary = {
     svgReviewReject: "Reject",
     svgRegionCaption: "Coarse illustrative grid (k ≥ 10) · Cluster alone cannot confirm disease",
     svgRegionCheck: "Check (n=31)"
+  },
+  operations: {
+    orgScopeNote: "Your role determines what you can access in this organization.",
+    signInTitle: "Operations sign-in",
+    signInDescription: "Sign in with an authorized operations account to load your live review queue. Signed-out views show synthetic preview data.",
+    modeDemo: "Demo",
+    modeEmpty: "Empty",
+    modeLoading: "Loading",
+    modeError: "Error"
+  },
+  research: {
+    licensePending: "License verification and approval pending",
+    licenseNotCollected: "Not yet collected",
+    licenseApproved: "Verified and approved",
+    licenseUnknown: "License status unverified — restricted"
+  },
+  command: {
+    narrowCellsHeading: "Regional cells (tap to inspect)",
+    narrowCellsAria: "Keyed regional cells list"
   }
 };

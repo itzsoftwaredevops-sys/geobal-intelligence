@@ -182,6 +182,25 @@ export interface TranslationDictionary {
     svgRegionCaption: string;
     svgRegionCheck: string;
   };
+  operations: {
+    orgScopeNote: string;
+    signInTitle: string;
+    signInDescription: string;
+    modeDemo: string;
+    modeEmpty: string;
+    modeLoading: string;
+    modeError: string;
+  };
+  research: {
+    licensePending: string;
+    licenseNotCollected: string;
+    licenseApproved: string;
+    licenseUnknown: string;
+  };
+  command: {
+    narrowCellsHeading: string;
+    narrowCellsAria: string;
+  };
 }
 
 export const LOCALE_LABELS: Record<SupportedLocale, string> = {

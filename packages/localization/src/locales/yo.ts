@@ -212,5 +212,24 @@ export const yo: TranslationDictionary = {
     svgReviewReject: "Kọ̀",
     svgRegionCaption: "Àpẹẹrẹ agbègbè (k ≥ 10) · Àkójọ nìkan kò fìdí àrùn múlẹ̀",
     svgRegionCheck: "Ṣàyẹ̀wò (n=31)"
+  },
+  operations: {
+    orgScopeNote: "Ipa rẹ ló ń pinnu ohun tí o lè wọlé sí nínú àjọ yìí.",
+    signInTitle: "Ìwọlé Iṣẹ́",
+    signInDescription: "Wọlé pẹ̀lú àkọọ́lẹ̀ Iṣẹ́ aláṣẹ láti gbé ìlà àyẹ̀wò wọlé. Bí o bá ti jáde, dátà àpẹẹrẹ ló máa hàn.",
+    modeDemo: "Àpẹẹrẹ",
+    modeEmpty: "Òfo",
+    modeLoading: "Ń gbé",
+    modeError: "Àṣìṣe"
+  },
+  research: {
+    licensePending: "Ìfìdí múlẹ̀ àti ìfọwọ́sí ìwé àṣẹ ń dúró",
+    licenseNotCollected: "A kò tí ì kó o jọ",
+    licenseApproved: "Ti ṣàyẹ̀wò tí a sì fọwọ́ sí i",
+    licenseUnknown: "Ipò ìwé àṣẹ kò ṣe kedere — wà ní ìdènà"
+  },
+  command: {
+    narrowCellsHeading: "Àwọn sẹ́ẹ̀lì agbègbè (tẹ̀ láti yẹ̀ wò)",
+    narrowCellsAria: "Àtòjọ sẹ́ẹ̀lì agbègbè oní-àmì"
   }
 };

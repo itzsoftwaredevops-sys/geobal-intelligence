@@ -137,38 +137,43 @@ function computeLabelPlacements(
   for (const cell of ordered) {
     const text = `${cropNames[cell.primaryCrop] ?? cell.primaryCrop}${cell.suppressed ? " (k<10)" : ` (n=${cell.farmClusterCount})`}`;
     const r = getMarkerRadius(cell, layer, cell.id === activeCellId);
-    const w = Math.max(54, text.length * 6.4 + 8);
-    const h = 14;
-    const gap = 8;
+    const w = Math.max(70, text.length * 7.6 + 8);
+    const h = 18;
+    const gap = 7;
 
     const candidates: Array<{ x: number; y: number; anchor: "middle" | "start" | "end"; box: Box }> = [
       // Below
-      { x: cell.svgX, y: cell.svgY + r + gap + 9, anchor: "middle", box: { left: cell.svgX - w / 2, right: cell.svgX + w / 2, top: cell.svgY + r + gap - 1, bottom: cell.svgY + r + gap + h - 1 } },
+      { x: cell.svgX, y: cell.svgY + r + gap + 12, anchor: "middle", box: { left: cell.svgX - w / 2, right: cell.svgX + w / 2, top: cell.svgY + r + gap, bottom: cell.svgY + r + gap + h } },
       // Above
-      { x: cell.svgX, y: cell.svgY - r - gap, anchor: "middle", box: { left: cell.svgX - w / 2, right: cell.svgX + w / 2, top: cell.svgY - r - gap - h + 2, bottom: cell.svgY - r - gap + 2 } },
+      { x: cell.svgX, y: cell.svgY - r - gap, anchor: "middle", box: { left: cell.svgX - w / 2, right: cell.svgX + w / 2, top: cell.svgY - r - gap - h + 3, bottom: cell.svgY - r - gap + 3 } },
       // Right
-      { x: cell.svgX + r + gap, y: cell.svgY + 4, anchor: "start", box: { left: cell.svgX + r + gap, right: cell.svgX + r + gap + w, top: cell.svgY - h / 2 + 2, bottom: cell.svgY + h / 2 + 2 } },
+      { x: cell.svgX + r + gap, y: cell.svgY + 5, anchor: "start", box: { left: cell.svgX + r + gap, right: cell.svgX + r + gap + w, top: cell.svgY - h / 2 + 2, bottom: cell.svgY + h / 2 + 2 } },
       // Left
-      { x: cell.svgX - r - gap, y: cell.svgY + 4, anchor: "end", box: { left: cell.svgX - r - gap - w, right: cell.svgX - r - gap, top: cell.svgY - h / 2 + 2, bottom: cell.svgY + h / 2 + 2 } },
+      { x: cell.svgX - r - gap, y: cell.svgY + 5, anchor: "end", box: { left: cell.svgX - r - gap - w, right: cell.svgX - r - gap, top: cell.svgY - h / 2 + 2, bottom: cell.svgY + h / 2 + 2 } },
       // Bottom-right
-      { x: cell.svgX + r * 0.65, y: cell.svgY + r + gap + 9, anchor: "start", box: { left: cell.svgX + r * 0.65, right: cell.svgX + r * 0.65 + w, top: cell.svgY + r + gap - 1, bottom: cell.svgY + r + gap + h - 1 } },
+      { x: cell.svgX + r * 0.6, y: cell.svgY + r + gap + 12, anchor: "start", box: { left: cell.svgX + r * 0.6, right: cell.svgX + r * 0.6 + w, top: cell.svgY + r + gap, bottom: cell.svgY + r + gap + h } },
       // Top-left
-      { x: cell.svgX - r * 0.65, y: cell.svgY - r - gap, anchor: "end", box: { left: cell.svgX - r * 0.65 - w, right: cell.svgX - r * 0.65, top: cell.svgY - r - gap - h + 2, bottom: cell.svgY - r - gap + 2 } },
+      { x: cell.svgX - r * 0.6, y: cell.svgY - r - gap, anchor: "end", box: { left: cell.svgX - r * 0.6 - w, right: cell.svgX - r * 0.6, top: cell.svgY - r - gap - h + 3, bottom: cell.svgY - r - gap + 3 } },
       // Bottom-left
-      { x: cell.svgX - r * 0.4, y: cell.svgY + r + gap + 9, anchor: "end", box: { left: cell.svgX - r * 0.4 - w, right: cell.svgX - r * 0.4, top: cell.svgY + r + gap - 1, bottom: cell.svgY + r + gap + h - 1 } },
+      { x: cell.svgX - r * 0.4, y: cell.svgY + r + gap + 12, anchor: "end", box: { left: cell.svgX - r * 0.4 - w, right: cell.svgX - r * 0.4, top: cell.svgY + r + gap, bottom: cell.svgY + r + gap + h } },
       // Top-right
-      { x: cell.svgX + r * 0.4, y: cell.svgY - r - gap, anchor: "start", box: { left: cell.svgX + r * 0.4, right: cell.svgX + r * 0.4 + w, top: cell.svgY - r - gap - h + 2, bottom: cell.svgY - r - gap + 2 } }
+      { x: cell.svgX + r * 0.4, y: cell.svgY - r - gap, anchor: "start", box: { left: cell.svgX + r * 0.4, right: cell.svgX + r * 0.4 + w, top: cell.svgY - r - gap - h + 3, bottom: cell.svgY - r - gap + 3 } },
+      // Shifted offsets (+-24px) for tight seasonal alert clusters
+      { x: cell.svgX + 24, y: cell.svgY + r + gap + 12, anchor: "middle", box: { left: cell.svgX + 24 - w / 2, right: cell.svgX + 24 + w / 2, top: cell.svgY + r + gap, bottom: cell.svgY + r + gap + h } },
+      { x: cell.svgX - 24, y: cell.svgY + r + gap + 12, anchor: "middle", box: { left: cell.svgX - 24 - w / 2, right: cell.svgX - 24 + w / 2, top: cell.svgY + r + gap, bottom: cell.svgY + r + gap + h } },
+      { x: cell.svgX + 24, y: cell.svgY - r - gap, anchor: "middle", box: { left: cell.svgX + 24 - w / 2, right: cell.svgX + 24 + w / 2, top: cell.svgY - r - gap - h + 3, bottom: cell.svgY - r - gap + 3 } },
+      { x: cell.svgX - 24, y: cell.svgY - r - gap, anchor: "middle", box: { left: cell.svgX - 24 - w / 2, right: cell.svgX - 24 + w / 2, top: cell.svgY - r - gap - h + 3, bottom: cell.svgY - r - gap + 3 } }
     ];
 
     const chosen =
       candidates.find(
         (c) =>
-          c.box.left >= 6 &&
-          c.box.right <= 414 &&
+          c.box.left >= 4 &&
+          c.box.right <= 416 &&
           c.box.top >= 10 &&
-          c.box.bottom <= 302 &&
-          !markerBoxes.some((mb) => boxesOverlap(c.box, mb.box, 4)) &&
-          !placedLabels.some((lb) => boxesOverlap(c.box, lb, 4))
+          c.box.bottom <= 304 &&
+          !markerBoxes.some((mb) => boxesOverlap(c.box, mb.box, 3)) &&
+          !placedLabels.some((lb) => boxesOverlap(c.box, lb, 3))
       ) ?? candidates[0]!;
 
     placedLabels.push(chosen.box);
@@ -493,10 +498,14 @@ export default function CommandConsolePage() {
                           strokeWidth="2"
                         />
 
-                        {derived.cells.map((cell) => {
+                        {derived.cells.map((cell, idx) => {
                           const isActive = cell.id === activeCell?.id;
                           const isFocused = focusedCellId === cell.id;
                           const alertRadius = getMarkerRadius(cell, "alerts", isActive);
+                          const markerRadius = getMarkerRadius(cell, layerMode, isActive);
+                          const keyCode = String.fromCharCode(65 + idx);
+                          const keyX = Math.min(404, Math.max(16, cell.svgX + markerRadius * 0.72));
+                          const keyY = Math.min(294, Math.max(16, cell.svgY - markerRadius * 0.72));
                           const placement = labelPlacements.get(cell.id);
                           const ariaLabel = buildCellAriaLabel(
                             cell,
@@ -551,7 +560,7 @@ export default function CommandConsolePage() {
                                     x={cell.svgX}
                                     y={cell.svgY + 4}
                                     textAnchor="middle"
-                                    fontSize="10"
+                                    fontSize="12.5"
                                     fontWeight="700"
                                     fill="var(--text-secondary)"
                                   >
@@ -617,9 +626,9 @@ export default function CommandConsolePage() {
                                   />
                                   <text
                                     x={cell.svgX}
-                                    y={cell.svgY + 4}
+                                    y={cell.svgY + 5}
                                     textAnchor="middle"
-                                    fontSize="11"
+                                    fontSize="13"
                                     fontWeight="700"
                                     fill="var(--text-primary)"
                                   >
@@ -640,9 +649,9 @@ export default function CommandConsolePage() {
                                   />
                                   <text
                                     x={cell.svgX}
-                                    y={cell.svgY + 4}
+                                    y={cell.svgY + 5}
                                     textAnchor="middle"
-                                    fontSize="12"
+                                    fontSize="14"
                                     fontWeight="700"
                                     fill="var(--text-primary)"
                                   >
@@ -651,17 +660,40 @@ export default function CommandConsolePage() {
                                 </>
                               )}
 
+                              <g className="sm:hidden" aria-hidden="true">
+                                <circle
+                                  cx={keyX}
+                                  cy={keyY}
+                                  r="11.5"
+                                  fill="var(--brand-primary)"
+                                  stroke="var(--bg-canvas)"
+                                  strokeWidth="2"
+                                />
+                                <text
+                                  data-cell-key={cell.id}
+                                  x={keyX}
+                                  y={keyY + 4.5}
+                                  textAnchor="middle"
+                                  fontSize="13"
+                                  fontWeight="700"
+                                  fill="var(--brand-primary-fg)"
+                                >
+                                  {keyCode}
+                                </text>
+                              </g>
+
                               <text
                                 data-cell-label={cell.id}
+                                className="hidden sm:block"
                                 x={placement ? placement.x : cell.svgX}
                                 y={placement ? placement.y : cell.svgY + 42}
                                 textAnchor={placement ? placement.anchor : "middle"}
-                                fontSize="10.5"
+                                fontSize="14"
                                 fontWeight="600"
                                 fill="var(--text-primary)"
                                 paintOrder="stroke"
                                 stroke="var(--bg-canvas)"
-                                strokeWidth="3"
+                                strokeWidth="3.5"
                                 strokeLinejoin="round"
                               >
                                 {placement ? placement.text : `${t.crops[cell.primaryCrop]}${cell.suppressed ? " (k<10)" : ` (n=${cell.farmClusterCount})`}`}
@@ -670,6 +702,61 @@ export default function CommandConsolePage() {
                           );
                         })}
                       </svg>
+                    </div>
+
+                    {/* Narrow-width keyed cell list paired with A–D markers (A3-02, >= 12 CSS px, keyboard-accessible) */}
+                    <div className="flex flex-col gap-2 sm:hidden">
+                      <p className="text-xs font-semibold text-ink-secondary">
+                        {t.command.narrowCellsHeading}
+                      </p>
+                      <div
+                        role="group"
+                        aria-label={t.command.narrowCellsAria}
+                        className="flex flex-col gap-1.5"
+                      >
+                        {derived.cells.map((cell, idx) => {
+                          const isActive = cell.id === activeCell?.id;
+                          const keyCode = String.fromCharCode(65 + idx);
+                          const valueText = cell.suppressed
+                            ? "Suppressed (k < 10)"
+                            : layerMode === "ndvi"
+                              ? `NDVI ${formatNdviDisplay(cell)}`
+                              : layerMode === "alerts"
+                                ? `${cell.activeAlerts ?? 0} ${(cell.activeAlerts ?? 0) === 1 ? "alert" : "alerts"}`
+                                : `${cell.riskLevel} risk`;
+                          return (
+                            <button
+                              key={`key-${cell.id}`}
+                              type="button"
+                              data-narrow-cell-item={cell.id}
+                              aria-pressed={isActive}
+                              onClick={() => setActiveCellId(cell.id)}
+                              className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-input border px-3 py-2 text-left text-[13px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-primary ${
+                                isActive
+                                  ? "border-brand-primary bg-subtle font-semibold text-ink-primary"
+                                  : "border-border-subtle bg-surface text-ink-primary hover:bg-subtle"
+                              }`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-primary text-xs font-bold text-brand-primary-fg"
+                              >
+                                {keyCode}
+                              </span>
+                              <span className="min-w-0 flex-1 leading-snug">
+                                <span className="font-medium text-ink-primary">{t.crops[cell.primaryCrop]}</span>
+                                <span className="text-ink-secondary">
+                                  {cell.suppressed ? "" : ` · n=${cell.farmClusterCount}`}
+                                </span>
+                                <span className="block text-xs text-ink-secondary">{cell.regionName}</span>
+                              </span>
+                              <span className="shrink-0 text-right text-xs font-semibold tabular-nums text-ink-primary">
+                                {valueText}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     {/* Layer-Specific Legend with Matching Shapes + Text */}

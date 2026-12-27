@@ -212,5 +212,24 @@ export const fr: TranslationDictionary = {
     svgReviewReject: "Rejeter",
     svgRegionCaption: "Grille illustrative (k ≥ 10) · Un foyer ne confirme pas une maladie",
     svgRegionCheck: "Vérifier (n=31)"
+  },
+  operations: {
+    orgScopeNote: "Votre rôle détermine ce à quoi vous pouvez accéder dans cette organisation.",
+    signInTitle: "Connexion Opérations",
+    signInDescription: "Connectez-vous avec un compte Opérations autorisé pour charger la file de revue. Hors connexion, des données synthétiques sont affichées.",
+    modeDemo: "Démo",
+    modeEmpty: "Vide",
+    modeLoading: "Chargement",
+    modeError: "Erreur"
+  },
+  research: {
+    licensePending: "Vérification et approbation de licence en attente",
+    licenseNotCollected: "Pas encore collecté",
+    licenseApproved: "Vérifié et approuvé",
+    licenseUnknown: "Statut de licence non vérifié — restreint"
+  },
+  command: {
+    narrowCellsHeading: "Cellules régionales (touchez pour inspecter)",
+    narrowCellsAria: "Liste indexée des cellules régionales"
   }
 };

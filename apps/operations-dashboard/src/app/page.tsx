@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslation } from "@geobal/localization";
 import {
   GeobalApiClient,
@@ -27,12 +28,12 @@ import {
   SeverityBarChart,
   SimulatedBadge
 } from "@geobal/ui";
-import { OperationsShell } from "@/components/OperationsShell";
+import { OperationsShell } from "../components/OperationsShell";
 import {
   SIMULATED_NDVI_SERIES,
   SIMULATED_OBSERVATIONS,
   SIMULATED_REGISTRY_FIELDS
-} from "@/lib/demoData";
+} from "../lib/demoData";
 
 type LiveQueueStatus =
   | "signed_out"
@@ -54,6 +55,8 @@ interface QueueItemSummary {
 export default function OperationsOverviewPage() {
   const { t } = useTranslation();
   const [viewMode, setViewMode] = useState<UiPreviewState>("ready");
+  const [demoControlsOpen, setDemoControlsOpen] = useState(false);
+  const demoToggleRef = useRef<HTMLButtonElement | null>(null);
   const sessionRef = useRef(new InMemorySessionStore());
   const [apiBaseUrl, setApiBaseUrl] = useState<string | null>(null);
   const [email, setEmail] = useState("");
@@ -70,6 +73,18 @@ export default function OperationsOverviewPage() {
       setApiBaseUrl(null);
     }
   }, []);
+
+  useEffect(() => {
+    if (!demoControlsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDemoControlsOpen(false);
+        demoToggleRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [demoControlsOpen]);
 
   const apiClient = useMemo(() => {
     if (!apiBaseUrl) return null;
@@ -142,29 +157,24 @@ export default function OperationsOverviewPage() {
     }
   };
 
-  const headerToggle = (
-    <div className="flex items-center gap-1" role="group" aria-label="View mode">
-      <Button size="sm" variant={viewMode === "ready" ? "primary" : "outline"} aria-pressed={viewMode === "ready"} onClick={() => setViewMode("ready")}>
-        Demo
-      </Button>
-      <Button size="sm" variant={viewMode === "empty" ? "primary" : "outline"} aria-pressed={viewMode === "empty"} onClick={() => setViewMode("empty")}>
-        Empty
-      </Button>
-      <Button size="sm" variant={viewMode === "loading" ? "primary" : "outline"} aria-pressed={viewMode === "loading"} onClick={() => setViewMode("loading")}>
-        Loading
-      </Button>
-      <Button size="sm" variant={viewMode === "error" ? "primary" : "outline"} aria-pressed={viewMode === "error"} onClick={() => setViewMode("error")}>
-        Error
-      </Button>
-    </div>
-  );
+  const modeLabelMap: Record<UiPreviewState, string> = {
+    ready: t.operations.modeDemo,
+    empty: t.operations.modeEmpty,
+    loading: t.operations.modeLoading,
+    error: t.operations.modeError
+  };
 
   return (
     <OperationsShell
       pageTitle={t.nav.overview}
       showSimulatedBanner={queueStatus !== "actual_data" && viewMode === "ready"}
-      headerActions={headerToggle}
+      headerActions={
+        viewMode !== "ready" ? (
+          <Badge variant="warning">{modeLabelMap[viewMode]}</Badge>
+        ) : undefined
+      }
     >
+      <div className="flex flex-col gap-6">
       {viewMode === "loading" && (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <LoadingSkeleton variant="card" />
@@ -195,7 +205,7 @@ export default function OperationsOverviewPage() {
           <Card className="border-t-2 border-t-[#10382F]">
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle>Authorized Operations API Session</CardTitle>
+                <CardTitle>{t.operations.signInTitle}</CardTitle>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge variant="neutral">Weather &amp; satellite feeds inactive</Badge>
                   <Badge variant={queueStatus === "actual_data" ? "healthy" : "info"}>
@@ -215,10 +225,7 @@ export default function OperationsOverviewPage() {
                   </Badge>
                 </div>
               </div>
-              <CardDescription>
-                Sign in with an authorized operations account to load your live review queue.
-                Signed-out views show synthetic preview data.
-              </CardDescription>
+              <CardDescription>{t.operations.signInDescription}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               {!authEmail ? (
@@ -368,6 +375,50 @@ export default function OperationsOverviewPage() {
           </Card>
         </div>
       )}
+
+        {/* Collapsible Demo Controls Disclosure (collapsed by default, Escape closes and returns focus) */}
+        <div className="rounded-card border border-border-subtle bg-surface">
+          <button
+            ref={demoToggleRef}
+            type="button"
+            aria-expanded={demoControlsOpen}
+            aria-controls="ops-demo-controls"
+            onClick={() => setDemoControlsOpen((prev) => !prev)}
+            className="flex min-h-[44px] w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-xs font-semibold text-ink-secondary hover:text-ink-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-primary"
+          >
+            <span className="flex items-center gap-2">
+              <span>{t.preview.demoControls}</span>
+              {viewMode !== "ready" && <Badge variant="warning">{modeLabelMap[viewMode]}</Badge>}
+            </span>
+            {demoControlsOpen ? (
+              <ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+          </button>
+          {demoControlsOpen && (
+            <div
+              id="ops-demo-controls"
+              role="group"
+              aria-label={t.preview.demoControls}
+              className="flex flex-wrap items-center gap-2 border-t border-border-subtle p-3 text-xs"
+            >
+              <Button size="sm" variant={viewMode === "ready" ? "primary" : "outline"} aria-pressed={viewMode === "ready"} onClick={() => setViewMode("ready")}>
+                {t.operations.modeDemo}
+              </Button>
+              <Button size="sm" variant={viewMode === "empty" ? "primary" : "outline"} aria-pressed={viewMode === "empty"} onClick={() => setViewMode("empty")}>
+                {t.operations.modeEmpty}
+              </Button>
+              <Button size="sm" variant={viewMode === "loading" ? "primary" : "outline"} aria-pressed={viewMode === "loading"} onClick={() => setViewMode("loading")}>
+                {t.operations.modeLoading}
+              </Button>
+              <Button size="sm" variant={viewMode === "error" ? "primary" : "outline"} aria-pressed={viewMode === "error"} onClick={() => setViewMode("error")}>
+                {t.operations.modeError}
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
     </OperationsShell>
   );
 }

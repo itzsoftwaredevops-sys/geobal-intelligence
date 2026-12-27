@@ -356,7 +356,7 @@ export function DiscoverExperience() {
             </div>
             <a
               href="#story"
-              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#E8F7E9] px-3 text-xs font-semibold text-[#051916] transition-colors hover:bg-[#B4E9C4] sm:min-h-[40px] sm:gap-2 sm:px-5 sm:text-sm"
+              className="hidden min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#E8F7E9] px-2.5 text-[11px] font-semibold text-[#051916] transition-colors hover:bg-[#B4E9C4] min-[375px]:inline-flex sm:min-h-[40px] sm:gap-2 sm:px-5 sm:text-sm"
             >
               <span>{d.navDemoCta}</span>
               <ArrowUpRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
@@ -400,6 +400,14 @@ export function DiscoverExperience() {
               className="flex min-h-[44px] items-center text-sm font-medium text-[#F1F4EC] hover:text-[#B4E9C4]"
             >
               {d.navScience}
+            </a>
+            <a
+              href="#story"
+              onClick={() => setMenuOpen(false)}
+              className="mt-1 inline-flex min-h-[44px] w-fit items-center gap-1.5 rounded-full bg-[#E8F7E9] px-4 text-sm font-semibold text-[#051916] hover:bg-[#B4E9C4] min-[375px]:hidden"
+            >
+              <span>{d.navDemoCta}</span>
+              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
             </a>
             <div className="pt-2 [&_label]:text-[#B1C9BD] [&_select]:border-[#CFEADB]/30 [&_select]:bg-[#082420] [&_select]:text-[#F1F4EC]">
               <LanguageSwitcher id="discover-mobile-locale" />

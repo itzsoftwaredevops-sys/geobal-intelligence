@@ -212,5 +212,24 @@ export const ha: TranslationDictionary = {
     svgReviewReject: "Ƙi",
     svgRegionCaption: "Taswirar misali (k ≥ 10) · Tari ba ya tabbatar da cuta",
     svgRegionCheck: "Duba (n=31)"
+  },
+  operations: {
+    orgScopeNote: "Matsayinka ne ke ƙayyade abin da za ka iya buɗewa a wannan ƙungiya.",
+    signInTitle: "Shigar Aiyuka",
+    signInDescription: "Shiga da asusun Aiyuka mai izini don loda jerin bincike. Idan ba a shiga ba, ana nuna bayanan gwāji.",
+    modeDemo: "Gwāji",
+    modeEmpty: "Fanko",
+    modeLoading: "Lodawa",
+    modeError: "Kuskure"
+  },
+  research: {
+    licensePending: "Ana jiran tabbatarwa da amincewar lasisi",
+    licenseNotCollected: "Ba a tattara ba tukuna",
+    licenseApproved: "An tabbatar kuma an amince",
+    licenseUnknown: "Ba a tabbatar da lasisi ba — an taƙaita"
+  },
+  command: {
+    narrowCellsHeading: "Sassan yanki (danna don dubawa)",
+    narrowCellsAria: "Jerin sassan yanki masu alama"
   }
 };

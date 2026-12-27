@@ -176,7 +176,7 @@ export default function FarmerHomePage() {
             </div>
 
             <div className="flex flex-col gap-4 lg:col-span-5">
-            <div className="grid grid-cols-1 gap-3 min-[430px]:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 min-[520px]:grid-cols-2 lg:grid-cols-1">
               <MetricCard
                 label={t.nav.farms}
                 value={SIMULATED_FIELDS.length + localFields.length}
