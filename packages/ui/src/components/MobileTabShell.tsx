@@ -60,7 +60,7 @@ export function MobileTabShell({
   const linkRenderer = renderLink ?? defaultRenderLink;
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-2xl flex-col bg-canvas text-ink-primary">
+    <div className="mx-auto flex min-h-screen w-full max-w-2xl flex-col bg-canvas text-ink-primary lg:max-w-6xl">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-input focus:bg-brand-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-brand-primary-fg"
@@ -68,19 +68,19 @@ export function MobileTabShell({
         {t.common.skipToContent}
       </a>
 
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border-subtle bg-surface px-4 py-2.5">
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface px-3 py-2 sm:px-4 lg:px-8">
         <div className="flex min-w-0 items-center gap-2.5">
           <GeobalLogo size="sm" />
           <div className="min-w-0">
-            <p className="truncate text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-secondary">
+            <p className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-secondary">
               {appName}
             </p>
-            <h1 className="truncate font-display text-base font-semibold leading-tight text-ink-primary">
+            <h1 className="font-display text-base font-semibold leading-tight text-ink-primary sm:text-lg">
               {pageTitle}
             </h1>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <Badge variant={SYNC_VARIANT[syncStatus]}>{syncLabel}</Badge>
           {headerActions}
         </div>
@@ -88,13 +88,13 @@ export function MobileTabShell({
 
       {showSimulatedBanner && <SimulatedDataBanner />}
 
-      <main id="main-content" className="flex-1 px-4 pb-24 pt-4">
+      <main id="main-content" className="flex-1 px-4 pb-24 pt-4 sm:px-6 lg:px-8 lg:pt-6">
         {children}
       </main>
 
       <nav
         aria-label={appName}
-        className="fixed bottom-0 left-0 right-0 z-40 mx-auto max-w-2xl border-t border-border-subtle bg-surface px-2 pb-[env(safe-area-inset-bottom)] pt-1.5"
+        className="fixed bottom-0 left-0 right-0 z-40 mx-auto max-w-2xl border-t border-border-subtle bg-surface px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 lg:max-w-6xl lg:px-8"
       >
         <div className="grid grid-cols-5 items-end gap-1">
           {tabs.map((tab) => {

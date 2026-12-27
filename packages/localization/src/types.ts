@@ -175,6 +175,7 @@ export interface TranslationDictionary {
     svgReviewHeadline: string;
     svgReviewModel: string;
     svgReviewCause: string;
+    svgReviewActionsHeading: string;
     svgReviewConfirm: string;
     svgReviewMorePhotos: string;
     svgReviewReject: string;

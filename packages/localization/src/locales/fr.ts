@@ -28,7 +28,7 @@ export const fr: TranslationDictionary = {
   },
   states: {
     simulatedBannerTitle: "DONNÉES DE DÉMONSTRATION SIMULÉES",
-    simulatedBannerBody: "Ces enregistrements sont des exemples synthétiques d'aperçu (is_simulated = true) — ni rapports réels ni statistiques mondiales.",
+    simulatedBannerBody: "Les enregistrements affichés sont des données d'exemple pour aperçu — ni rapports réels ni statistiques mondiales.",
     simulatedBadge: "SIMULÉ",
     offlineBannerTitle: "Hors ligne — données en cache",
     offlineBannerBody: "Affichage des données mises à jour le {{timestamp}}. La météo et le satellite en direct nécessitent une connexion.",
@@ -110,7 +110,7 @@ export const fr: TranslationDictionary = {
     reset: "Réinitialiser",
     stages: {
       field: {
-        eyebrow: "01 · Observation terrain · is_simulated = true",
+        eyebrow: "01 · Observation terrain · Données d'exemple",
         heading: "Enregistré localement",
         body: "Un agriculteur note des stries pâles sur une feuille de maïs fictive (SYN-MZ-014). Le relevé reste en file locale sans envoi, coordonnée réelle ni conseil de traitement.",
         whatChanges: "Crée un brouillon local sur l'appareil avec compression photo avant synchronisation.",
@@ -119,7 +119,7 @@ export const fr: TranslationDictionary = {
         svgAria: "Grille illustrative de maïs fictif montrant un marqueur local"
       },
       review: {
-        eyebrow: "02 · Revue d'expert · is_simulated = true",
+        eyebrow: "02 · Revue d'expert · Données d'exemple",
         heading: "En attente d'arbitrage humain",
         body: "Après synchronisation simulée, SYN-MZ-014 entre dans la file agronome avec notes terrain et qualité d'image. Sa cause reste inconnue avant revue qualifiée.",
         whatChanges: "Transfère le même dossier de maïs dans une file autorisée sans déclarer de maladie.",
@@ -128,7 +128,7 @@ export const fr: TranslationDictionary = {
         svgAria: "Dossier de revue montrant une cause inconnue en attente d'agronome"
       },
       region: {
-        eyebrow: "03 · Synthèse régionale · is_simulated = true",
+        eyebrow: "03 · Synthèse régionale · Données d'exemple",
         heading: "Une tendance à vérifier",
         body: "SYN-MZ-014 est regroupé avec des relevés anonymisés (k ≥ 10 fermes) pour orienter les inspections terrain. Un foyer seul ne confirme jamais une maladie.",
         whatChanges: "Supprime l'identité et les coordonnées des fermes pour afficher uniquement k ≥ 10.",
@@ -141,7 +141,7 @@ export const fr: TranslationDictionary = {
     workspacesTitleLead: "Une vue partagée de la ",
     workspacesTitleAccent: "santé des cultures.",
     workspacesTablistAria: "Espaces GEOBAL",
-    standaloneNote: "Application autonome dans ce monorepo (aperçu synthétique ; pilote refusé).",
+    standaloneNote: "Espace séparé de la suite GEOBAL (aperçu d'exemple ; pilote terrain non autorisé).",
     openFarmerWorkspace: "Ouvrir l'espace Agriculteur",
     workspaces: {
       farmer: {
@@ -200,12 +200,13 @@ export const fr: TranslationDictionary = {
     scienceTitle: "Là où le jugement humain compte.",
     scienceBody: "Un symptôme ou une baisse d'indice de végétation peut avoir plusieurs causes. Cet aperçu montre comment les éléments parviennent à un expert sans diagnostic automatisé.",
     coverBannerAlt: "Bannière GEOBAL INTELLIGENCE sur courbes topographiques agricoles",
-    footerNote: "Jalon d'ingénierie pré-version (0.1.0-alpha.1). CropVision NOT_TRAINED · Pilote bloqué · Non déployé.",
+    footerNote: "Aperçu pré-version (0.1.0-alpha.1). CropVision NOT_TRAINED · Pilote en pause · Non déployé.",
     backToTop: "Haut de page",
     svgReviewTag: "DOSSIER SYNTHÉTIQUE · SYN-MZ-014",
     svgReviewHeadline: "Stries foliaires pâles",
     svgReviewModel: "Statut modèle : NOT_TRAINED",
     svgReviewCause: "Cause : Inconnue — revue requise",
+    svgReviewActionsHeading: "Options de l'expert dans Opérations (illustratif, non interactif)",
     svgReviewConfirm: "Confirmer",
     svgReviewMorePhotos: "Plus de photos",
     svgReviewReject: "Rejeter",

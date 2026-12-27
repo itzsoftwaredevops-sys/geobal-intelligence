@@ -28,7 +28,7 @@ export const en: TranslationDictionary = {
   },
   states: {
     simulatedBannerTitle: "SIMULATED DEMO DATA",
-    simulatedBannerBody: "Displayed records are synthetic preview examples (is_simulated = true) — not real farm reports or global statistics.",
+    simulatedBannerBody: "Displayed records are sample data for preview only — not real farm reports or global statistics.",
     simulatedBadge: "SIMULATED",
     offlineBannerTitle: "Offline — cached data",
     offlineBannerBody: "Showing data last updated {{timestamp}}. Live weather and satellite layers require connectivity.",
@@ -110,7 +110,7 @@ export const en: TranslationDictionary = {
     reset: "Reset",
     stages: {
       field: {
-        eyebrow: "01 · Field observation · is_simulated = true",
+        eyebrow: "01 · Field observation · Sample data",
         heading: "Saved locally on device",
         body: "A grower records pale streaks on a fictional maize leaf (Case SYN-MZ-014). The observation stays queued locally with no upload, real GPS coordinate, or treatment advice.",
         whatChanges: "Creates a local draft on the grower's device with photo compression before sync.",
@@ -119,7 +119,7 @@ export const en: TranslationDictionary = {
         svgAria: "Illustrative fictional maize field grid showing a single local draft marker"
       },
       review: {
-        eyebrow: "02 · Expert review · is_simulated = true",
+        eyebrow: "02 · Expert review · Sample data",
         heading: "Awaiting human adjudication",
         body: "After simulated sync, Case SYN-MZ-014 enters an agronomist review queue with field notes and image-quality context. Its cause remains unknown pending qualified review.",
         whatChanges: "Moves the same maize record into an authorized reviewer queue without declaring a disease.",
@@ -128,7 +128,7 @@ export const en: TranslationDictionary = {
         svgAria: "Illustrative observation review record showing unknown cause awaiting agronomist"
       },
       region: {
-        eyebrow: "03 · Regional summary · is_simulated = true",
+        eyebrow: "03 · Regional summary · Sample data",
         heading: "A pattern worth checking",
         body: "Case SYN-MZ-014 is grouped with anonymized reports (k ≥ 10 distinct farms) to highlight areas for field inspection. A cluster alone never confirms crop disease.",
         whatChanges: "Removes farm identity and coordinates, displaying only coarse k ≥ 10 counts.",
@@ -141,7 +141,7 @@ export const en: TranslationDictionary = {
     workspacesTitleLead: "A shared view of ",
     workspacesTitleAccent: "crop health.",
     workspacesTablistAria: "GEOBAL workspaces",
-    standaloneNote: "Standalone workspace app in this monorepo (synthetic preview; pilot authorization denied).",
+    standaloneNote: "Separate workspace in the GEOBAL suite (sample preview; field pilot not yet authorized).",
     openFarmerWorkspace: "Open Farmer workspace",
     workspaces: {
       farmer: {
@@ -200,12 +200,13 @@ export const en: TranslationDictionary = {
     scienceTitle: "Where human judgment matters.",
     scienceBody: "A symptom or a change in vegetation index can have multiple causes. This preview illustrates how evidence reaches a qualified reviewer without automated diagnoses or unverified treatment dosages.",
     coverBannerAlt: "GEOBAL INTELLIGENCE brand banner over subtle agricultural contour lines",
-    footerNote: "Pre-release engineering checkpoint (0.1.0-alpha.1). CropVision NOT_TRAINED · Pilot blocked · Not deployed.",
+    footerNote: "Pre-release preview (0.1.0-alpha.1). CropVision is NOT_TRAINED · Field pilot paused · Not deployed.",
     backToTop: "Back to top",
     svgReviewTag: "SYNTHETIC CASE · SYN-MZ-014",
     svgReviewHeadline: "Pale leaf streaks",
     svgReviewModel: "Model status: NOT_TRAINED",
     svgReviewCause: "Cause: Unknown — review needed",
+    svgReviewActionsHeading: "Reviewer options in Operations (illustrative, non-interactive)",
     svgReviewConfirm: "Confirm",
     svgReviewMorePhotos: "More photos",
     svgReviewReject: "Reject",

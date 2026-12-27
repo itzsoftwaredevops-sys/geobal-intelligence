@@ -28,7 +28,7 @@ export const ig: TranslationDictionary = {
   },
   states: {
     simulatedBannerTitle: "DATA NNWALE (SIMULATED)",
-    simulatedBannerBody: "Ndekọ ndị a bụ nke nnwale (is_simulated = true) — ha abụghị akụkọ ugbo n'ezie.",
+    simulatedBannerBody: "Ndekọ ndị a bụ data nnwale maka nlere anya naanị — ha abụghị akụkọ ugbo n'ezie.",
     simulatedBadge: "NNWALE",
     offlineBannerTitle: "Enweghị ịntanetị — data echekwara",
     offlineBannerBody: "Na-egosi data emelitere ikpeazụ na {{timestamp}}. Ihu igwe na satịlaịtị chọrọ ịntanetị.",
@@ -110,7 +110,7 @@ export const ig: TranslationDictionary = {
     reset: "Malitegharịa",
     stages: {
       field: {
-        eyebrow: "01 · Nleba anya ugbo · is_simulated = true",
+        eyebrow: "01 · Nleba anya ugbo · Data nnwale",
         heading: "Echekwara na ngwaọrụ",
         body: "Onye ọrụ ugbo dekọrọ ahịrị ọcha n'akwụkwọ ọka nnwale (SYN-MZ-014). Ndekọ ahụ nọ na ngwaọrụ n'enweghị izipu, GPS n'ezie ma ọ bụ ndụmọdụ ọgwụ.",
         whatChanges: "Na-emepụta ndekọ n'ekwentị ma belata nha foto tupu izipu.",
@@ -119,7 +119,7 @@ export const ig: TranslationDictionary = {
         svgAria: "Ihe osise ugbo ọka nnwale nwere otu akara ndekọ"
       },
       review: {
-        eyebrow: "02 · Nyocha ọkachamara · is_simulated = true",
+        eyebrow: "02 · Nyocha ọkachamara · Data nnwale",
         heading: "Na-eche mkpebi mmadụ",
         body: "Mgbe njikọ nnwale gasịrị, SYN-MZ-014 abanye n'ahịrị nyocha ọkachamara ya na ihe odide ugbo na mma foto. A maghị ihe kpatara ya.",
         whatChanges: "Na-ebufe otu ndekọ ọka ahụ gaa n'ahịrị ọkachamara n'ekwupụtaghị ọrịa.",
@@ -128,7 +128,7 @@ export const ig: TranslationDictionary = {
         svgAria: "Ihe osise ndekọ nyocha nke a na-amaghị ihe kpatara ya"
       },
       region: {
-        eyebrow: "03 · Nchịkọta mpaghara · is_simulated = true",
+        eyebrow: "03 · Nchịkọta mpaghara · Data nnwale",
         heading: "Ụdị kwesịrị nyocha",
         body: "E jikọtara SYN-MZ-014 na akụkọ e zoro aha (k ≥ 10 ugbo) iji gosi ebe ndị otu nwere ike ịga lelee. Ìgwè naanị ya anaghị ekwenye ọrịa.",
         whatChanges: "Na-ewepụ aha ugbo na ebe kpọmkwem, na-egosi naanị ọnụ ọgụgụ k ≥ 10.",
@@ -141,7 +141,7 @@ export const ig: TranslationDictionary = {
     workspacesTitleLead: "Otu echiche banyere ",
     workspacesTitleAccent: "ahụike ihe ọkụkụ.",
     workspacesTablistAria: "Ebe ọrụ GEOBAL",
-    standaloneNote: "Ngwa ọrụ dị iche na nchekwa koodu a (nnwale naanị; a jụrụ ikike pilot).",
+    standaloneNote: "Ebe ọrụ dị iche na ngalaba GEOBAL (nnwale naanị; a nyebeghị ikike pilot).",
     openFarmerWorkspace: "Mepee ebe Ọrụ Ugbo",
     workspaces: {
       farmer: {
@@ -200,12 +200,13 @@ export const ig: TranslationDictionary = {
     scienceTitle: "Ebe ikpe mmadụ dị mkpa.",
     scienceBody: "Mgbaàmà ma ọ bụ mgbanwe ahịhịa nwere ike inwe ọtụtụ ihe kpatara ya. Ihe atụ a na-egosi otu akaebe si eru ọkachamara n'enweghị nchọpụta akpaka.",
     coverBannerAlt: "Ọkọlọtọ GEOBAL INTELLIGENCE n'elu ahịrị ugbo",
-    footerNote: "Nyocha tupu ntọhapụ (0.1.0-alpha.1). CropVision NOT_TRAINED · Pilot kwụsịrị · E tinyebeghị ya.",
+    footerNote: "Nlere tupu ntọhapụ (0.1.0-alpha.1). CropVision NOT_TRAINED · Pilot kwụsịrị · E tinyebeghị ya.",
     backToTop: "Laghachi n'elu",
     svgReviewTag: "IHE ATỤ · SYN-MZ-014",
     svgReviewHeadline: "Ahịrị ọcha n'akwụkwọ",
     svgReviewModel: "Ọnọdụ modulu: NOT_TRAINED",
     svgReviewCause: "Ihe kpatara ya: A maghị — chọrọ nyocha",
+    svgReviewActionsHeading: "Nhọrọ ọkachamara na Ọrụ (ihe atụ naanị, ọ bụghị bọtịnụ)",
     svgReviewConfirm: "Kwenye",
     svgReviewMorePhotos: "Foto ọzọ",
     svgReviewReject: "Jụ",

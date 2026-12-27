@@ -22,6 +22,7 @@ export function SimulatedDataBanner({ className }: { className?: string }) {
     <div
       role="note"
       data-simulated-banner="true"
+      data-is-simulated="true"
       className={cn(
         "flex items-center gap-2.5 border-b border-status-simulated/40 bg-subtle px-4 py-2 text-xs sm:text-sm",
         className

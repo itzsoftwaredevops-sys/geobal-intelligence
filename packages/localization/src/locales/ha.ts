@@ -28,7 +28,7 @@ export const ha: TranslationDictionary = {
   },
   states: {
     simulatedBannerTitle: "BAYANAN GWĀJI NE",
-    simulatedBannerBody: "Waɗannan bayanai na gwajin fasali ne kawai (is_simulated = true) — ba rahotannin gonaki na gaske ba ne.",
+    simulatedBannerBody: "Waɗannan bayanai misalin gwāji ne kawai — ba rahotannin gonaki na gaske ba ne.",
     simulatedBadge: "GWĀJI",
     offlineBannerTitle: "Babu intanet — bayanan da aka adana",
     offlineBannerBody: "Ana nuna bayanan da aka sabunta a {{timestamp}}. Sabon yanayi da tauraron ɗan adam suna buƙatar intanet.",
@@ -110,7 +110,7 @@ export const ha: TranslationDictionary = {
     reset: "Sake saitawa",
     stages: {
       field: {
-        eyebrow: "01 · Lura a gona · is_simulated = true",
+        eyebrow: "01 · Lura a gona · Misalin gwāji",
         heading: "An adana a kan na'ura",
         body: "Manomi ya rubuta alamun fararen layuka a ganyen masara na misali (SYN-MZ-014). Rahoton ya zauna a kan na'ura ba tare da aikawa, ainihin GPS, ko shawarar magani ba.",
         whatChanges: "Yana ƙirƙirar daftari a kan na'urar manomi tare da rage girman hoto kafin daidaitawa.",
@@ -119,7 +119,7 @@ export const ha: TranslationDictionary = {
         svgAria: "Zanen filin masara na misali mai alamar daftari ɗaya"
       },
       review: {
-        eyebrow: "02 · Binciken masani · is_simulated = true",
+        eyebrow: "02 · Binciken masani · Misalin gwāji",
         heading: "Ana jiran hukuncin ɗan adam",
         body: "Bayan daidaitawar gwaji, rahoton SYN-MZ-014 yana shiga jerin binciken masanin noma tare da bayanan gona da ingancin hoto. Ba a san musabbabin ba tukuna.",
         whatChanges: "Yana tura wannan rahoton masara zuwa jerin masani ba tare da tabbatar da cuta ba.",
@@ -128,7 +128,7 @@ export const ha: TranslationDictionary = {
         svgAria: "Zanen bayanan binciken masani mai musabbabin da ba a sani ba"
       },
       region: {
-        eyebrow: "03 · Taƙaitaccen yanki · is_simulated = true",
+        eyebrow: "03 · Taƙaitaccen yanki · Misalin gwāji",
         heading: "Tsari da ya cancanci dubawa",
         body: "An haɗa rahoton SYN-MZ-014 da wasu rahotanni masu ɓoyayyen suna (k ≥ 10 gonaki) don nuna wuraren dubawa. Tari kaɗai ba ya tabbatar da cuta.",
         whatChanges: "Yana cire sunayen gonaki da wurare, yana nuna adadi kaɗan k ≥ 10 kawai.",
@@ -141,7 +141,7 @@ export const ha: TranslationDictionary = {
     workspacesTitleLead: "Ra'ayi guda kan ",
     workspacesTitleAccent: "lafiyar amfanin gona.",
     workspacesTablistAria: "Wuraren aiki na GEOBAL",
-    standaloneNote: "Shirin aiki na daban a cikin wannan ma'ajiyar lamba (misali ne; ba a ba da izinin gwajin filin gona ba).",
+    standaloneNote: "Wurin aiki na daban a rukunin GEOBAL (misali ne; ba a ba da izinin gwajin filin gona ba).",
     openFarmerWorkspace: "Buɗe wurin Manoma",
     workspaces: {
       farmer: {
@@ -200,12 +200,13 @@ export const ha: TranslationDictionary = {
     scienceTitle: "Inda hukuncin ɗan adam ke da muhimmanci.",
     scienceBody: "Alama ko canjin shuka na iya samun musabbabai da yawa. Wannan misali yana nuna yadda shaida ke isa ga masani ba tare da hasashen na'ura ko shawarar magani mara tabbas ba.",
     coverBannerAlt: "Tutar GEOBAL INTELLIGENCE a kan layukan gonaki",
-    footerNote: "Wurin bincike kafin fitowa (0.1.0-alpha.1). CropVision NOT_TRAINED · An dakatar da gwaji · Ba a tura ba.",
+    footerNote: "Ganin gwaji kafin fitowa (0.1.0-alpha.1). CropVision NOT_TRAINED · An dakatar da gwaji · Ba a tura ba.",
     backToTop: "Koma sama",
     svgReviewTag: "MISALI · SYN-MZ-014",
     svgReviewHeadline: "Fararen layuka a ganye",
     svgReviewModel: "Matsayin samfuri: NOT_TRAINED",
     svgReviewCause: "Musabbabi: Ba a sani ba — ana buƙatar bincike",
+    svgReviewActionsHeading: "Zaɓuɓɓukan masani a Aiyuka (misali kawai, ba maballi ba)",
     svgReviewConfirm: "Tabbatar",
     svgReviewMorePhotos: "Ƙarin hotuna",
     svgReviewReject: "Ƙi",

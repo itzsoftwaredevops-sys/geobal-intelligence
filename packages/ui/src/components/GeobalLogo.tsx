@@ -24,8 +24,8 @@ export function GeobalLogo({
           "relative block shrink-0 overflow-hidden",
           boxSize,
           variant === "tile"
-            ? "rounded-input bg-[#051916] ring-1 ring-white/10 dark:bg-transparent dark:ring-0 dark:mix-blend-screen"
-            : "mix-blend-screen"
+            ? "rounded-input bg-[#051916] ring-1 ring-white/10 dark:rounded-full dark:bg-transparent dark:ring-0 dark:mix-blend-screen"
+            : "rounded-full mix-blend-screen"
         )}
       >
         <img

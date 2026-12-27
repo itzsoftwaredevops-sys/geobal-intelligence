@@ -28,7 +28,7 @@ export const yo: TranslationDictionary = {
   },
   states: {
     simulatedBannerTitle: "DÁTÀ ÀPẸẸRẸ (SIMULATED)",
-    simulatedBannerBody: "Àwọn àkọsílẹ̀ wọ̀nyí jẹ́ ti àpẹẹrẹ nìkan (is_simulated = true) — kì í ṣe ìròyìn oko gidi.",
+    simulatedBannerBody: "Àwọn àkọsílẹ̀ wọ̀nyí jẹ́ dátà àpẹẹrẹ fún ìfihàn nìkan — kì í ṣe ìròyìn oko gidi.",
     simulatedBadge: "ÀPẸẸRẸ",
     offlineBannerTitle: "Láìsí íńtánẹ́ẹ̀tì — dátà ìpamọ́",
     offlineBannerBody: "Ń fi dátà tí a ṣe àtúnṣe rẹ̀ ní {{timestamp}} hàn. Ojú ọjọ́ àti sátẹ́láìtì nílò íńtánẹ́ẹ̀tì.",
@@ -110,7 +110,7 @@ export const yo: TranslationDictionary = {
     reset: "Tún bẹ̀rẹ̀",
     stages: {
       field: {
-        eyebrow: "01 · Àkíyèsí oko · is_simulated = true",
+        eyebrow: "01 · Àkíyèsí oko · Dátà àpẹẹrẹ",
         heading: "Pamọ́ lórí ẹ̀rọ",
         body: "Àgbẹ̀ kan gba àmì ìlà funfun lórí ewé àgbàdo àpẹẹrẹ (SYN-MZ-014) sílẹ̀. Àkọsílẹ̀ wà ní ìpamọ́ láìsí ìfiránṣẹ́, GPS gidi, tàbí ìmọ̀ràn oògùn.",
         whatChanges: "Ó ń ṣẹ̀dá àkọsílẹ̀ lórí ẹ̀rọ àgbẹ̀ pẹ̀lú fífún àwòrán ní ìwọ̀n.",
@@ -119,7 +119,7 @@ export const yo: TranslationDictionary = {
         svgAria: "Àwòrán oko àgbàdo àpẹẹrẹ pẹ̀lú àmì àkọsílẹ̀ kan"
       },
       review: {
-        eyebrow: "02 · Àyẹ̀wò ògbógi · is_simulated = true",
+        eyebrow: "02 · Àyẹ̀wò ògbógi · Dátà àpẹẹrẹ",
         heading: "Ń dúró fún ìdájọ́ ènìyàn",
         body: "Lẹ́yìn ìṣàkóso àpẹẹrẹ, SYN-MZ-014 wọ inú ìlà àyẹ̀wò ògbógi pẹ̀lú àkọsílẹ̀ oko àti dídára àwòrán. A kò tí ì mọ ohun tí ó fà á.",
         whatChanges: "Ó gbé àkọsílẹ̀ kan náà sínú ìlà ògbógi láì kéde àrùn.",
@@ -128,7 +128,7 @@ export const yo: TranslationDictionary = {
         svgAria: "Àwòrán àkọsílẹ̀ àyẹ̀wò tí ohun tí ó fà á kò tí ì hàn"
       },
       region: {
-        eyebrow: "03 · Àkópọ̀ agbègbè · is_simulated = true",
+        eyebrow: "03 · Àkópọ̀ agbègbè · Dátà àpẹẹrẹ",
         heading: "Àpẹẹrẹ tí ó yẹ láti ṣàyẹ̀wò",
         body: "SYN-MZ-014 pẹ̀lú àwọn ìròyìn tí a fi orúkọ pamọ́ (k ≥ 10 oko) fi ibi tí ó yẹ fún àbẹ̀wò hàn. Àkójọ nìkan kò lè fìdí àrùn múlẹ̀.",
         whatChanges: "Ó yọ orúkọ oko àti ibi gidi kúrò, ó fi ìṣirò k ≥ 10 nìkan hàn.",
@@ -141,7 +141,7 @@ export const yo: TranslationDictionary = {
     workspacesTitleLead: "Ìwò kan fún ",
     workspacesTitleAccent: "ìlera ọ̀gbìn.",
     workspacesTablistAria: "Àwọn ibi iṣẹ́ GEOBAL",
-    standaloneNote: "Ohun èlò ibi iṣẹ́ ọ̀tọ̀ọ̀tọ̀ nínú àkójọ yìí (àpẹẹrẹ nìkan; a kò fún ní àṣẹ ìdánwò).",
+    standaloneNote: "Ibi iṣẹ́ ọ̀tọ̀ọ̀tọ̀ nínú ètò GEOBAL (àpẹẹrẹ nìkan; a kò tí ì fún ní àṣẹ ìdánwò oko).",
     openFarmerWorkspace: "Ṣí ibi iṣẹ́ Àgbẹ̀",
     workspaces: {
       farmer: {
@@ -200,12 +200,13 @@ export const yo: TranslationDictionary = {
     scienceTitle: "Níbi tí ìdájọ́ ènìyàn ṣe pàtàkì.",
     scienceBody: "Àmì tàbí ìyàtọ̀ ewéko lè ní ọ̀pọ̀lọpọ̀ okùnfà. Àpẹẹrẹ yìí fi bí ẹ̀rí ṣe ń dé ọ̀dọ̀ ògbógi hàn láìsí ìṣàtúnṣe oògùn àìfìdí múlẹ̀.",
     coverBannerAlt: "Àsìá GEOBAL INTELLIGENCE lórí àwọn ìlà oko",
-    footerNote: "Ìdánwò ṣáájú ìtújáde (0.1.0-alpha.1). CropVision NOT_TRAINED · Ìdánwò dúró · Kò tí ì gbé kalẹ̀.",
+    footerNote: "Àfihàn ṣáájú ìtújáde (0.1.0-alpha.1). CropVision NOT_TRAINED · Ìdánwò dúró · Kò tí ì gbé kalẹ̀.",
     backToTop: "Padà sókè",
     svgReviewTag: "ÀPẸẸRẸ · SYN-MZ-014",
     svgReviewHeadline: "Ìlà funfun ewé",
     svgReviewModel: "Ipò àwòkọ: NOT_TRAINED",
     svgReviewCause: "Okùnfà: Àìmọ̀ — nílò àyẹ̀wò",
+    svgReviewActionsHeading: "Àwọn àṣàyàn ògbógi ní Iṣẹ́ (àpẹẹrẹ nìkan, kì í ṣe bọtìnì)",
     svgReviewConfirm: "Fọwọ́ sí",
     svgReviewMorePhotos: "Àwòrán sí i",
     svgReviewReject: "Kọ̀",
