@@ -309,7 +309,8 @@ export class GeobalApiClient {
   constructor(options: ApiClientOptions) {
     this.baseUrl = validateApiBaseUrl(options.baseUrl);
     this.session = options.session ?? new InMemorySessionStore();
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.fetchImpl =
+      options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.defaultTimeoutMs = Math.max(100, Math.min(options.defaultTimeoutMs ?? 10_000, 60_000));
     this.maxGetRetries = Math.max(0, Math.min(options.maxGetRetries ?? 1, MAX_BOUNDED_GET_RETRIES));
     this.onSessionExpired = options.onSessionExpired;

@@ -129,6 +129,7 @@ def main() -> int:
                             country_code="NG",
                         )
                     )
+                    s.flush()
                     s.add(
                         Farm(
                             id=farm_id,
@@ -165,7 +166,7 @@ def main() -> int:
                         "postgis_farms_bbox",
                         "SELECT id, name FROM farms "
                         "WHERE centroid IS NOT NULL AND ST_Intersects("
-                        "centroid, ST_MakeEnvelope(8.0, 11.5, 9.0, 12.5, 4326)::geography)",
+                        "centroid, ST_MakeEnvelope(8.0, 11.5, 9.0, 12.5, 4326))",
                         {},
                     ),
                     _explain_select(

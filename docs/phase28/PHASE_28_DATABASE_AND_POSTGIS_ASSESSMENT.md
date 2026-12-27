@@ -11,7 +11,7 @@
 
 1. `tenant_farms_paginated` — `farms` filtered by `organization_id` + `deleted_at IS NULL`, ordered by `created_at DESC`, `LIMIT 25 OFFSET 0`.
 2. `tenant_observations_joined` — `observations` joined with `farms` scoped by `organization_id` + `deleted_at IS NULL`, `LIMIT 25 OFFSET 0`.
-3. `postgis_farms_bbox` — `ST_Intersects(centroid, ST_MakeEnvelope(8.0, 11.5, 9.0, 12.5, 4326)::geography)`.
+3. `postgis_farms_bbox` — `ST_Intersects(centroid, ST_MakeEnvelope(8.0, 11.5, 9.0, 12.5, 4326))` (`geometry(POINT, 4326)`).
 4. `review_queue_diagnoses` — `diagnoses` joined with `observations` and `farms`, scoped by `organization_id`, `LIMIT 25`.
 
 ## Planner & Scale Limitation

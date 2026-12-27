@@ -225,4 +225,20 @@ describe("Phase 27 GeobalApiClient & contract safeguards", () => {
     expect(() => resolveRuntimeApiBaseUrl("")).toThrow(/CropVision/);
     window.history.replaceState({}, "", "/");
   });
+
+  it("invokes globalThis.fetch without binding this to GeobalApiClient (avoids browser Illegal invocation)", async () => {
+    const originalFetch = globalThis.fetch;
+    let capturedThis: unknown = "UNSET";
+    globalThis.fetch = function (this: unknown) {
+      capturedThis = this;
+      return Promise.resolve(jsonRes({ default_status: "NOT_TRAINED" }, 200));
+    } as typeof fetch;
+    try {
+      const client = new GeobalApiClient({ baseUrl: "http://127.0.0.1:8000" });
+      await client.getMlStatus();
+      expect(capturedThis).toBe(globalThis);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

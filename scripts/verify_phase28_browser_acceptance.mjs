@@ -356,7 +356,7 @@ async function waitForText(cdp, needle, timeoutMs = 8_000) {
   while (Date.now() < deadline) {
     const text = String((await cdp.eval("document.body ? document.body.innerText : ''")) || "");
     if (text.toLowerCase().includes(lower)) return text;
-    lastSnippet = text.replace(/\s+/g, " ").slice(0, 600);
+    lastSnippet = text.replace(/\s+/g, " ").slice(0, 1500);
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`Timed out waiting for text "${needle}". Last body snippet: ${lastSnippet}`);
