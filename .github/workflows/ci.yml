@@ -239,6 +239,7 @@ jobs:
           assert clf.predict(np.array([[3.0]]))[0] == 1
           print(f"ML_CPU_SMOKE_OK torch={torch.__version__} torchvision={torchvision.__version__} onnx={onnx.__version__} ort={onnxruntime.__version__} sklearn={sklearn.__version__} mlflow={mlflow.__version__} pillow={PIL.__version__}")
           PY
+          /tmp/ml-venv/bin/python scripts/verify_phase26_ml_ci.py
           rm -rf /tmp/ml-venv
       # Advisory visibility step: never conceals unfixed upstream findings (e.g., Pillow GHSA-rr9w-vmjp-9cg9).
       - name: Python dependency audit (advisory, unwaived — all 4 lockfiles)

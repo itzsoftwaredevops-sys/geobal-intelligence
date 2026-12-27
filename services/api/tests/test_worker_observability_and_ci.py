@@ -966,3 +966,16 @@ def test_ci_phase25_live_durability_aof_and_infra_proxy_gates() -> None:
     infra_block = sc_block[infra_start:next_step]
     assert "continue-on-error" not in infra_block
     assert "python scripts/verify_infra_and_proxy_ci.py" in infra_block
+
+
+def test_ci_phase26_synthetic_ml_and_onnx_parity_gate() -> None:
+    """Verify mandatory Phase 26 ML CI verification runs inside the ML CPU venv step."""
+    ci_text = CI_YML.read_text(encoding="utf-8")
+    sc_block = ci_text[ci_text.index("  supply-chain-security:") :]
+    ml_header = "      - name: Validate Python 3.12 Linux ML CPU lock & smoke tests"
+    assert ml_header in sc_block
+    ml_start = sc_block.index(ml_header)
+    next_step = sc_block.index("\n      # Advisory visibility step", ml_start + len(ml_header))
+    ml_block = sc_block[ml_start:next_step]
+    assert "continue-on-error" not in ml_block
+    assert "/tmp/ml-venv/bin/python scripts/verify_phase26_ml_ci.py" in ml_block  # noqa: S108
