@@ -202,6 +202,8 @@ class CdpClient {
     this.ws = new WebSocket(wsUrl);
     this.nextId = 1;
     this.pending = new Map();
+    this.networkRequests = [];
+    this.exceptions = [];
   }
 
   async connect() {
@@ -211,6 +213,19 @@ class CdpClient {
     });
     this.ws.addEventListener("message", (evt) => {
       const msg = JSON.parse(String(evt.data));
+      if (msg.method === "Network.requestWillBeSent" && msg.params?.request) {
+        this.networkRequests.push({
+          url: String(msg.params.request.url || ""),
+          method: String(msg.params.request.method || "GET"),
+          resourceType: String(msg.params.type || "Other")
+        });
+      } else if (msg.method === "Runtime.exceptionThrown") {
+        const desc =
+          msg.params?.exceptionDetails?.exception?.description ||
+          msg.params?.exceptionDetails?.text ||
+          "Uncaught browser exception";
+        this.exceptions.push(String(desc));
+      }
       if (msg.id && this.pending.has(msg.id)) {
         const { resolve, reject } = this.pending.get(msg.id);
         this.pending.delete(msg.id);
@@ -218,6 +233,12 @@ class CdpClient {
         else resolve(msg.result);
       }
     });
+  }
+
+  getApiRequests(apiOrigin) {
+    return this.networkRequests.filter(
+      (req) => req.url.includes("/api/") || (apiOrigin && req.url.startsWith(apiOrigin))
+    );
   }
 
   send(method, params = {}) {
@@ -296,7 +317,141 @@ async function launchChrome(browserBin, userDataDir) {
   await cdp.send("Page.enable");
   await cdp.send("Runtime.enable");
   await cdp.send("DOM.enable");
+  await cdp.send("Network.enable");
   return { proc, cdp };
+}
+
+async function closeChromeSession(proc, cdp, profileDir) {
+  if (cdp) {
+    cdp.close();
+  }
+  if (proc && proc.pid && proc.exitCode === null) {
+    if (process.platform === "win32") {
+      await new Promise((resolve) => {
+        const killer = spawn("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
+        killer.once("exit", resolve);
+        killer.once("error", resolve);
+      });
+    } else {
+      const exited = new Promise((resolve) => proc.once("exit", resolve));
+      try {
+        proc.kill("SIGTERM");
+      } catch {
+        // ignore if already exited
+      }
+      await Promise.race([
+        exited,
+        new Promise((resolve) => setTimeout(resolve, 3_000))
+      ]);
+      if (proc.exitCode === null) {
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // ignore
+        }
+        await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 1_000))]);
+      }
+    }
+  }
+  if (profileDir) {
+    try {
+      fs.rmSync(profileDir, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup race on Windows
+    }
+  }
+}
+
+async function waitForCondition(cdp, jsExpression, label, timeoutMs = 8_000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastVal = undefined;
+  while (Date.now() < deadline) {
+    lastVal = await cdp.eval(jsExpression);
+    if (lastVal) return lastVal;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`Timed out waiting for condition "${label}". Last value: ${JSON.stringify(lastVal)}`);
+}
+
+const VALID_LOCALE_VALUES = new Set(["en", "ha", "yo", "ig", "fr"]);
+
+async function auditDiscoverIsolation(cdp, apiOrigin, { allowLocalePref = false, expectedLocale = null, label }) {
+  const snapshot = await cdp.eval(`(async () => {
+    if (!window.indexedDB || typeof window.indexedDB.databases !== "function") {
+      return { apiError: "indexedDB.databases() unavailable — fail closed" };
+    }
+    if (!navigator.serviceWorker || typeof navigator.serviceWorker.getRegistrations !== "function") {
+      return { apiError: "navigator.serviceWorker.getRegistrations() unavailable — fail closed" };
+    }
+    const dbs = await window.indexedDB.databases();
+    const regs = await navigator.serviceWorker.getRegistrations();
+    const perfApiCalls = performance.getEntriesByType("resource")
+      .map(r => r.name)
+      .filter(n => n.includes("/api/") || (${JSON.stringify(apiOrigin)} && n.startsWith(${JSON.stringify(apiOrigin)})));
+    const lsKeys = Object.keys(window.localStorage).sort();
+    const lsMap = {};
+    for (const k of lsKeys) {
+      lsMap[k] = window.localStorage.getItem(k);
+    }
+    return {
+      apiError: null,
+      dbCount: dbs.length,
+      dbNames: dbs.map(d => d.name || ""),
+      swCount: regs.length,
+      swScopes: regs.map(r => r.scope || ""),
+      perfApiCalls,
+      lsCount: lsKeys.length,
+      lsKeys,
+      lsMap,
+      ssCount: window.sessionStorage.length,
+      cookies: document.cookie
+    };
+  })()`);
+
+  if (snapshot.apiError) {
+    throw new Error(`Discover isolation [${label}] failed closed: ${snapshot.apiError}`);
+  }
+  const cdpApiCalls = cdp.getApiRequests(apiOrigin).map((r) => r.url);
+  const failures = [];
+  if (snapshot.dbCount !== 0) failures.push(`dbCount=${snapshot.dbCount} (${snapshot.dbNames.join(",")})`);
+  if (snapshot.swCount !== 0) failures.push(`swCount=${snapshot.swCount} (${snapshot.swScopes.join(",")})`);
+  if (cdpApiCalls.length !== 0) failures.push(`cdpApiCalls=${cdpApiCalls.length} (${cdpApiCalls.join(",")})`);
+  if (snapshot.perfApiCalls.length !== 0) failures.push(`perfApiCalls=${snapshot.perfApiCalls.length}`);
+  if (snapshot.ssCount !== 0) failures.push(`ssCount=${snapshot.ssCount}`);
+  if (snapshot.cookies !== "") failures.push(`cookies="${snapshot.cookies}"`);
+  if (cdp.exceptions.length !== 0) failures.push(`exceptions=${cdp.exceptions.length} (${cdp.exceptions.join(" | ")})`);
+
+  if (!allowLocalePref) {
+    if (snapshot.lsCount !== 0) failures.push(`lsKeys=[${snapshot.lsKeys.join(",")}]`);
+  } else {
+    const unexpectedKeys = snapshot.lsKeys.filter((k) => k !== "geobal.locale");
+    if (unexpectedKeys.length !== 0) {
+      failures.push(`unexpectedLsKeys=[${unexpectedKeys.join(",")}]`);
+    }
+    const locVal = snapshot.lsMap["geobal.locale"];
+    if (locVal !== undefined && !VALID_LOCALE_VALUES.has(locVal)) {
+      failures.push(`invalidLocaleValue="${locVal}"`);
+    }
+    if (expectedLocale !== null && locVal !== expectedLocale) {
+      failures.push(`expectedLocale="${expectedLocale}" got="${locVal}"`);
+    }
+  }
+
+  if (failures.length > 0) {
+    throw new Error(`Discover isolation [${label}] failed: ${failures.join("; ")}`);
+  }
+
+  return {
+    dbCount: snapshot.dbCount,
+    swCount: snapshot.swCount,
+    cdpApiCalls: cdpApiCalls.length,
+    perfApiCalls: snapshot.perfApiCalls.length,
+    lsKeys: snapshot.lsKeys,
+    localeValue: snapshot.lsMap["geobal.locale"] ?? null,
+    ssCount: snapshot.ssCount,
+    hasCookies: snapshot.cookies.length > 0,
+    exceptions: cdp.exceptions.length
+  };
 }
 
 function startNextApp(appDir, port) {
@@ -434,21 +589,194 @@ async function main() {
   const apiPort = apiServer.address().port;
   const apiUrl = `http://127.0.0.1:${apiPort}`;
 
-  const tmpProfile = fs.mkdtempSync(path.join(os.tmpdir(), "geobal-p28-chrome-"));
   const results = {};
   const timings = [];
-  let chromeProc = null;
-  let cdp = null;
+  let discoverIsolationEvidence = null;
+  let discoverProfileDir = null;
+  let discoverChromeProc = null;
+  let discoverCdp = null;
+  let appProfileDir = null;
+  let appChromeProc = null;
+  let appCdp = null;
 
   try {
-    const launched = await launchChrome(browserBin, tmpProfile);
-    chromeProc = launched.proc;
-    cdp = launched.cdp;
-
-    // 1. apps/farmer-web
+    // 1. apps/farmer-web — starts once, tested by TWO sequential isolated browser profiles
     const farmerPort = 3211;
     const farmerProc = startNextApp("apps/farmer-web", farmerPort);
     try {
+      await waitForHttp(`http://127.0.0.1:${farmerPort}/discover`);
+
+      // PROFILE A — dedicated clean disposable profile exclusively for public /discover (BROWSER-16 & BROWSER-17)
+      discoverProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), "geobal-p28-discover-"));
+      const launchedDiscover = await launchChrome(browserBin, discoverProfileDir);
+      discoverChromeProc = launchedDiscover.proc;
+      discoverCdp = launchedDiscover.cdp;
+
+      try {
+        await discoverCdp.navigate(`http://127.0.0.1:${farmerPort}/discover`);
+        timings.push(await getNavTiming(discoverCdp, "farmer:/discover"));
+        await waitForText(discoverCdp, "From a leaf");
+        await waitForText(discoverCdp, "CropVision is untrained.");
+        await waitForText(discoverCdp, "SYN-MZ-014");
+
+        // D01-D09: genuine clean-profile isolation BEFORE any interaction
+        const initialAudit = await auditDiscoverIsolation(discoverCdp, apiUrl, {
+          allowLocalePref: false,
+          label: "initial"
+        });
+        const initialMedia = await discoverCdp.eval(`(() => {
+          const imgs = [...document.querySelectorAll("img")];
+          const loadedImgs = imgs.filter(img => img.complete && img.naturalWidth > 0).length;
+          const overflowX = document.documentElement.scrollWidth > window.innerWidth + 1;
+          return { imgCount: imgs.length, loadedImgs, overflowX };
+        })()`);
+        if (initialMedia.loadedImgs < 2 || initialMedia.overflowX) {
+          throw new Error(`Discover media/layout check failed: ${JSON.stringify(initialMedia)}`);
+        }
+
+        // BROWSER-16: interactive synthetic maize demo (zero network, storage, IDB, SW writes)
+        await clickExactButton(discoverCdp, "Review");
+        await waitForText(discoverCdp, "Awaiting human adjudication");
+        await clickExactButton(discoverCdp, "Region");
+        await waitForText(discoverCdp, "A pattern worth checking");
+        await clickExactButton(discoverCdp, "Reset");
+        await waitForText(discoverCdp, "Saved locally on device");
+        await waitForText(discoverCdp, "SYN-MZ-014");
+
+        const postDemoAudit = await auditDiscoverIsolation(discoverCdp, apiUrl, {
+          allowLocalePref: false,
+          label: "post-demo"
+        });
+        results["BROWSER-16_discover_landing_and_synthetic_demo"] = "PASS";
+
+        // BROWSER-17: locale propagation (fr -> en) allowing only geobal.locale + strict 2-line headline geometry
+        await discoverCdp.eval(`(() => {
+          const sel = document.getElementById("discover-locale");
+          if (!sel) throw new Error("Missing discover-locale select");
+          const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+          setter.call(sel, "fr");
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        })()`);
+        await waitForText(discoverCdp, "D'une feuille");
+        await waitForText(discoverCdp, "Enregistré localement");
+        await waitForText(discoverCdp, "Huit moteurs d'intelligence");
+        await waitForText(discoverCdp, "Haut de page");
+
+        const postFrLocaleAudit = await auditDiscoverIsolation(discoverCdp, apiUrl, {
+          allowLocalePref: true,
+          expectedLocale: "fr",
+          label: "post-locale-fr"
+        });
+
+        await discoverCdp.eval(`(() => {
+          const sel = document.getElementById("discover-locale");
+          if (!sel) throw new Error("Missing discover-locale select");
+          const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+          setter.call(sel, "en");
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        })()`);
+        await waitForText(discoverCdp, "From a leaf");
+        await waitForText(discoverCdp, "to a landscape.");
+        await waitForText(discoverCdp, "Saved locally on device");
+
+        const postEnLocaleAudit = await auditDiscoverIsolation(discoverCdp, apiUrl, {
+          allowLocalePref: true,
+          expectedLocale: "en",
+          label: "post-locale-en"
+        });
+
+        let headline1440 = null;
+        let overflow320 = null;
+        try {
+          await discoverCdp.send("Emulation.setDeviceMetricsOverride", {
+            width: 1440,
+            height: 900,
+            deviceScaleFactor: 1,
+            mobile: false
+          });
+          await waitForCondition(discoverCdp, "window.innerWidth === 1440", "viewport 1440x900");
+          headline1440 = await discoverCdp.eval(`(() => {
+            const line1 = document.querySelector("h1 > span");
+            const line2 = document.querySelector("h1 > em");
+            const measure = (el) => {
+              if (!el) return null;
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              const clientRects = range.getClientRects().length;
+              const rect = el.getBoundingClientRect();
+              const cs = getComputedStyle(el);
+              const lineHeight = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) * 1.15);
+              return {
+                text: (el.textContent || "").trim(),
+                clientRects,
+                height: Math.round(rect.height * 10) / 10,
+                lineHeight: Math.round(lineHeight * 10) / 10,
+                singleLine: clientRects === 1 && rect.height <= lineHeight * 1.35
+              };
+            };
+            return {
+              line1: measure(line1),
+              line2: measure(line2),
+              overflowX: document.documentElement.scrollWidth > window.innerWidth + 1
+            };
+          })()`);
+
+          if (
+            !headline1440.line1 ||
+            !headline1440.line2 ||
+            headline1440.line1.text !== "From a leaf" ||
+            headline1440.line2.text !== "to a landscape." ||
+            !headline1440.line1.singleLine ||
+            !headline1440.line2.singleLine ||
+            headline1440.overflowX
+          ) {
+            throw new Error(`Discover 1440x900 headline check failed: ${JSON.stringify(headline1440)}`);
+          }
+
+          await discoverCdp.send("Emulation.setDeviceMetricsOverride", {
+            width: 320,
+            height: 660,
+            deviceScaleFactor: 1,
+            mobile: true
+          });
+          await waitForCondition(discoverCdp, "window.innerWidth === 320", "viewport 320x660");
+          overflow320 = await discoverCdp.eval("document.documentElement.scrollWidth > window.innerWidth + 1");
+          if (overflow320) {
+            throw new Error("Discover 320x660 horizontal overflow detected");
+          }
+        } finally {
+          await discoverCdp.send("Emulation.clearDeviceMetricsOverride");
+        }
+
+        if (discoverCdp.exceptions.length !== 0) {
+          throw new Error(`Discover browser exceptions: ${discoverCdp.exceptions.join(" | ")}`);
+        }
+
+        discoverIsolationEvidence = {
+          profile_prefix: "geobal-p28-discover-",
+          initial: initialAudit,
+          post_demo: postDemoAudit,
+          post_locale_fr: postFrLocaleAudit,
+          post_locale_en: postEnLocaleAudit,
+          media: initialMedia,
+          headline_1440: headline1440,
+          overflow_320: overflow320
+        };
+        results["BROWSER-17_discover_a1_isolation_locale_and_layout"] = "PASS";
+      } finally {
+        await closeChromeSession(discoverChromeProc, discoverCdp, discoverProfileDir);
+        discoverChromeProc = null;
+        discoverCdp = null;
+        discoverProfileDir = null;
+      }
+
+      // PROFILE B — separate clean disposable profile for all operational apps (zero /discover locale contamination)
+      appProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), "geobal-p28-app-"));
+      const launchedApp = await launchChrome(browserBin, appProfileDir);
+      appChromeProc = launchedApp.proc;
+      appCdp = launchedApp.cdp;
+      const cdp = appCdp;
+
       await waitForHttp(`http://127.0.0.1:${farmerPort}/`);
       for (const r of ["/", "/farms", "/scan", "/advisor", "/more"]) {
         await cdp.navigate(`http://127.0.0.1:${farmerPort}${r}`);
@@ -463,8 +791,8 @@ async function main() {
       results["BROWSER-05_not_trained_scan"] = "PASS";
 
       // BROWSER-13: Local client image validation, compression & offline queue only (no live multipart upload)
-      const badSvgPath = path.join(tmpProfile, "synthetic_bad.svg");
-      const validPngPath = path.join(tmpProfile, "synthetic_leaf.png");
+      const badSvgPath = path.join(appProfileDir, "synthetic_bad.svg");
+      const validPngPath = path.join(appProfileDir, "synthetic_leaf.png");
       fs.writeFileSync(
         badSvgPath,
         '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>',
@@ -562,89 +890,13 @@ async function main() {
         throw new Error(`Accessibility check failed: ${JSON.stringify(a11yInfo)}`);
       }
       results["BROWSER-11_keyboard_focus_and_labels"] = "PASS";
-
-      // BROWSER-16: Public /discover landing page & isolated synthetic demo (A2/A10)
-      await cdp.navigate(`http://127.0.0.1:${farmerPort}/discover`);
-      timings.push(await getNavTiming(cdp, "farmer:/discover"));
-      await waitForText(cdp, "From a leaf");
-      await waitForText(cdp, "CropVision is untrained.");
-      const discoverAudit = await cdp.eval(`(() => {
-        const imgs = [...document.querySelectorAll("img")];
-        const loadedImgs = imgs.filter(img => img.complete && img.naturalWidth > 0).length;
-        const overflowX = document.documentElement.scrollWidth > window.innerWidth + 1;
-        return {
-          imgCount: imgs.length,
-          loadedImgs,
-          overflowX,
-          ls: window.localStorage.length,
-          ss: window.sessionStorage.length
-        };
-      })()`);
-      if (discoverAudit.loadedImgs < 2 || discoverAudit.overflowX || discoverAudit.ls !== 0 || discoverAudit.ss !== 0) {
-        throw new Error(`Discover audit failed: ${JSON.stringify(discoverAudit)}`);
-      }
-      await clickExactButton(cdp, "Review");
-      await waitForText(cdp, "Awaiting human adjudication");
-      await clickExactButton(cdp, "Region");
-      await waitForText(cdp, "A pattern worth checking");
-      await clickExactButton(cdp, "Reset");
-      await waitForText(cdp, "Saved locally on device");
-      results["BROWSER-16_discover_landing_and_synthetic_demo"] = "PASS";
-
-      // BROWSER-17: Milestone A.1 clean-profile isolation, locale propagation & headline/overflow checks
-      const discoverA1 = await cdp.eval(`(async () => {
-        const dbs = typeof indexedDB.databases === "function" ? await indexedDB.databases() : [];
-        const regs = navigator.serviceWorker ? await navigator.serviceWorker.getRegistrations() : [];
-        const apiCalls = performance.getEntriesByType("resource").filter(r => r.name.includes("/api/")).length;
-        return {
-          dbCount: dbs.length,
-          swCount: regs.length,
-          apiCalls,
-          ls: window.localStorage.length,
-          ss: window.sessionStorage.length
-        };
-      })()`);
-      if (discoverA1.apiCalls !== 0 || discoverA1.swCount !== 0 || discoverA1.ls !== 0 || discoverA1.ss !== 0) {
-        throw new Error(`Discover A.1 isolation failed: ${JSON.stringify(discoverA1)}`);
-      }
-      // Verify locale switch propagates through hero, demo stage, engines & footer
-      await cdp.eval(`(() => {
-        const sel = document.getElementById("discover-locale");
-        if (!sel) throw new Error("Missing discover-locale select");
-        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
-        setter.call(sel, "fr");
-        sel.dispatchEvent(new Event("change", { bubbles: true }));
-      })()`);
-      await waitForText(cdp, "D'une feuille");
-      await waitForText(cdp, "Huit moteurs d'intelligence");
-      await waitForText(cdp, "Haut de page");
-      // Reset back to en and verify 2-line headline & 320px overflow
-      await cdp.eval(`(() => {
-        const sel = document.getElementById("discover-locale");
-        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
-        setter.call(sel, "en");
-        sel.dispatchEvent(new Event("change", { bubbles: true }));
-      })()`);
-      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-      await new Promise((r) => setTimeout(r, 200));
-      const h1Lines1440 = await cdp.eval(`(() => {
-        const spans = document.querySelectorAll("h1 > span, h1 > em");
-        const heights = [...spans].map(el => el.getBoundingClientRect().height);
-        return { count: spans.length, overflow: document.documentElement.scrollWidth > window.innerWidth + 1, heights };
-      })()`);
-      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 660, deviceScaleFactor: 1, mobile: true });
-      await new Promise((r) => setTimeout(r, 200));
-      const overflow320 = await cdp.eval("document.documentElement.scrollWidth > window.innerWidth + 1");
-      await cdp.send("Emulation.clearDeviceMetricsOverride");
-      if (h1Lines1440.overflow || overflow320) {
-        throw new Error(`Discover responsive check failed: ${JSON.stringify({ h1Lines1440, overflow320 })}`);
-      }
-      results["BROWSER-17_discover_a1_isolation_locale_and_layout"] = "PASS";
     } finally {
       farmerProc.kill("SIGTERM");
     }
 
-    // 2. apps/operations-dashboard
+    const cdp = appCdp;
+
+    // 2. apps/operations-dashboard (runs in Profile B)
     const opsPort = 3212;
     const opsProc = startNextApp("apps/operations-dashboard", opsPort);
     try {
@@ -799,13 +1051,33 @@ async function main() {
       resProc.kill("SIGTERM");
     }
 
+    const resultEntries = Object.entries(results);
+    const passedCount = resultEntries.filter(([, v]) => v === "PASS").length;
+    const failedCount = resultEntries.filter(([, v]) => v !== "PASS").length;
+    if (resultEntries.length !== 18 || passedCount !== 18 || failedCount !== 0) {
+      throw new Error(
+        `Expected 18/18 PASS browser scenarios, got total=${resultEntries.length} passed=${passedCount} failed=${failedCount}`
+      );
+    }
+    if (reviewsSubmitted.length !== 1) {
+      throw new Error(`Expected reviewsSubmitted=1, got ${reviewsSubmitted.length}`);
+    }
+
     console.log(
       JSON.stringify(
         {
           browser_binary: browserBin,
           mode: "HEADLESS_CHROME_CDP_WITH_SYNTHETIC_LOOPBACK_API",
+          profile_architecture: "DUAL_SEQUENTIAL_DISPOSABLE_PROFILES",
           browser_upload_scope: "LOCAL_CLIENT_VALIDATION_COMPRESSION_AND_OFFLINE_QUEUE_ONLY_API_MULTIPART_VERIFIED_SEPARATELY",
           reviews_submitted: reviewsSubmitted.length,
+          summary: {
+            total: resultEntries.length,
+            passed: passedCount,
+            failed: failedCount,
+            skipped: 0
+          },
+          discover_isolation: discoverIsolationEvidence,
           results,
           navigation_timings: timings
         },
@@ -815,14 +1087,9 @@ async function main() {
     );
     console.log("PHASE28_BROWSER_ACCEPTANCE_VERIFIED=true");
   } finally {
-    if (cdp) cdp.close();
-    if (chromeProc) chromeProc.kill("SIGTERM");
+    await closeChromeSession(discoverChromeProc, discoverCdp, discoverProfileDir);
+    await closeChromeSession(appChromeProc, appCdp, appProfileDir);
     apiServer.close();
-    try {
-      fs.rmSync(tmpProfile, { recursive: true, force: true });
-    } catch {
-      // ignore cleanup race on Windows
-    }
   }
 }
 
