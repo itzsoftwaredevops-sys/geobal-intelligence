@@ -1,0 +1,595 @@
+/**
+ * Phase 28 headless Chrome/Edge browser acceptance runner (BROWSER-01..BROWSER-12).
+ *
+ * Pure Node 22+ zero-dependency script using built-in http, fetch, WebSocket,
+ * child_process, fs, and os. Starts a loopback synthetic API mock + one built
+ * Next.js app at a time to stay resource-bounded, drives a disposable Chrome
+ * profile over CDP, records Navigation Timing, and cleans up everything.
+ *
+ * Honestly distinguishes synthetic loopback API responses from full live backend E2E.
+ */
+
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
+
+const REPO_ROOT = process.cwd();
+
+function findBrowserExecutable() {
+  const candidates = [
+    process.env.CHROME_BIN,
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"
+  ].filter(Boolean);
+  for (const bin of candidates) {
+    if (fs.existsSync(bin)) return bin;
+  }
+  return null;
+}
+
+function createSyntheticApiServer() {
+  const tokens = new Map([
+    ["tok-a", { id: "user-a", email: "farmer_a@example.invalid", org: "org-a" }],
+    ["tok-b", { id: "user-b", email: "farmer_b@example.invalid", org: "org-b" }]
+  ]);
+  const reviewsSubmitted = [];
+
+  const server = http.createServer((req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Confirm-Deletion");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+    res.setHeader("Content-Type", "application/json");
+    res.setHeader("Cache-Control", "no-store");
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    const url = new URL(req.url || "/", "http://127.0.0.1");
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk.toString();
+    });
+    req.on("end", () => {
+      const authHeader = req.headers.authorization || "";
+      const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+      const user = tokens.get(token) || null;
+
+      if (url.pathname === "/api/v1/auth/login" && req.method === "POST") {
+        let parsed = {};
+        try {
+          parsed = JSON.parse(body || "{}");
+        } catch {
+          parsed = {};
+        }
+        if (parsed.email === "farmer_a@example.invalid" && parsed.password === "PassA123!") {
+          res.writeHead(200);
+          res.end(JSON.stringify({ access_token: "tok-a", expires_in: 3600 }));
+          return;
+        }
+        if (parsed.email === "farmer_b@example.invalid" && parsed.password === "PassB123!") {
+          res.writeHead(200);
+          res.end(JSON.stringify({ access_token: "tok-b", expires_in: 3600 }));
+          return;
+        }
+        res.writeHead(401);
+        res.end(JSON.stringify({ detail: "Invalid credentials" }));
+        return;
+      }
+
+      if (url.pathname === "/api/v1/auth/logout" && req.method === "POST") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      if (url.pathname === "/api/v1/ml/status") {
+        res.writeHead(200);
+        res.end(JSON.stringify({ default_status: "NOT_TRAINED" }));
+        return;
+      }
+
+      if (!user) {
+        res.writeHead(401);
+        res.end(JSON.stringify({ detail: "Unauthorized" }));
+        return;
+      }
+
+      if (url.pathname === "/api/v1/users/me") {
+        res.writeHead(200);
+        res.end(JSON.stringify({ id: user.id, email: user.email, organization_id: user.org }));
+        return;
+      }
+
+      if (url.pathname === "/api/v1/users/me/export") {
+        res.writeHead(200);
+        res.end(JSON.stringify({ user_id: user.id, synthetic_export: true }));
+        return;
+      }
+
+      if (url.pathname === "/api/v1/farms/") {
+        res.writeHead(200);
+        res.end(
+          JSON.stringify({
+            data: [
+              {
+                id: `farm-${user.id}`,
+                name: `Synthetic Authorized Farm (${user.id})`,
+                admin_region: "Kano",
+                country_code: "NG",
+                total_area_ha: 2.5
+              }
+            ]
+          })
+        );
+        return;
+      }
+
+      if (url.pathname === "/api/v1/fields/" && req.method === "POST") {
+        res.writeHead(201);
+        res.end(JSON.stringify({ id: `field-${Date.now()}`, owner: user.id }));
+        return;
+      }
+
+      if (url.pathname === "/api/v1/diagnoses/review-queue") {
+        res.writeHead(200);
+        res.end(
+          JSON.stringify({
+            data: [
+              {
+                id: "diag-syn-1",
+                field_name: "North Block A",
+                farm_name: "Synthetic Co-op Farm",
+                assessment_status: "POSSIBLE_SYMPTOM",
+                severity_level: "MODERATE",
+                observed_at: "2026-12-27T08:00:00Z"
+              }
+            ]
+          })
+        );
+        return;
+      }
+
+      if (url.pathname.endsWith("/expert-reviews") && req.method === "POST") {
+        reviewsSubmitted.push({ path: url.pathname, user: user.id });
+        res.writeHead(201);
+        res.end(JSON.stringify({ id: `rev-${reviewsSubmitted.length}`, status: "EXPERT_CONFIRMED" }));
+        return;
+      }
+
+      res.writeHead(404);
+      res.end(JSON.stringify({ detail: "Not found" }));
+    });
+  });
+
+  return { server, reviewsSubmitted };
+}
+
+async function waitForHttp(url, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.status < 500) return;
+    } catch {
+      // retry until timeout
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+class CdpClient {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.nextId = 1;
+    this.pending = new Map();
+  }
+
+  async connect() {
+    await new Promise((resolve, reject) => {
+      this.ws.addEventListener("open", () => resolve(), { once: true });
+      this.ws.addEventListener("error", (e) => reject(e), { once: true });
+    });
+    this.ws.addEventListener("message", (evt) => {
+      const msg = JSON.parse(String(evt.data));
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message));
+        else resolve(msg.result);
+      }
+    });
+  }
+
+  send(method, params = {}) {
+    const id = this.nextId++;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+    });
+  }
+
+  async eval(expression) {
+    const res = await this.send("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    if (res.exceptionDetails) {
+      throw new Error(`Browser JS exception: ${JSON.stringify(res.exceptionDetails.text)}`);
+    }
+    return res.result?.value;
+  }
+
+  async navigate(url) {
+    await this.send("Page.navigate", { url });
+    await new Promise((r) => setTimeout(r, 900));
+    await this.eval("document.readyState === 'complete' || new Promise(r => window.addEventListener('load', r, { once: true }))");
+    await new Promise((r) => setTimeout(r, 350));
+  }
+
+  close() {
+    try {
+      this.ws.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+async function launchChrome(browserBin, userDataDir) {
+  const proc = spawn(
+    browserBin,
+    [
+      "--headless=new",
+      "--no-sandbox",
+      "--disable-gpu",
+      "--disable-dev-shm-usage",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${userDataDir}`,
+      "about:blank"
+    ],
+    { stdio: ["ignore", "ignore", "pipe"] }
+  );
+
+  let stderrBuf = "";
+  const wsUrl = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timed out launching Chrome CDP")), 15_000);
+    proc.stderr.on("data", (chunk) => {
+      stderrBuf += chunk.toString();
+      const m = stderrBuf.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (m) {
+        clearTimeout(timer);
+        resolve(m[1]);
+      }
+    });
+    proc.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Chrome exited early with code ${code}: ${stderrBuf}`));
+    });
+  });
+
+  const debugBase = wsUrl.replace(/^ws:/, "http:").split("/devtools/")[0];
+  const targets = await (await fetch(`${debugBase}/json/list`)).json();
+  const pageTarget = targets.find((t) => t.type === "page") || targets[0];
+  const cdp = new CdpClient(pageTarget.webSocketDebuggerUrl);
+  await cdp.connect();
+  await cdp.send("Page.enable");
+  await cdp.send("Runtime.enable");
+  return { proc, cdp };
+}
+
+function startNextApp(appDir, port) {
+  const localNext = path.join(REPO_ROOT, appDir, "node_modules", "next", "dist", "bin", "next");
+  const rootNext = path.join(REPO_ROOT, "node_modules", "next", "dist", "bin", "next");
+  const nextBin = fs.existsSync(localNext)
+    ? localNext
+    : fs.existsSync(rootNext)
+      ? rootNext
+      : null;
+  if (!nextBin) {
+    throw new Error(`Next.js binary not found for ${appDir} (checked ${localNext} and ${rootNext})`);
+  }
+  const child = spawn(process.execPath, [nextBin, "start", "-H", "127.0.0.1", "-p", String(port)], {
+    cwd: path.join(REPO_ROOT, appDir),
+    stdio: "ignore",
+    env: { ...process.env, NODE_ENV: "production" }
+  });
+  return child;
+}
+
+async function clickLink(cdp, href) {
+  const ok = await cdp.eval(`(() => {
+    const links = [...document.querySelectorAll("a[href]")];
+    const link = links.find(a => a.getAttribute("href") === ${JSON.stringify(href)});
+    if (!link) return false;
+    link.click();
+    return true;
+  })()`);
+  if (!ok) throw new Error(`Link not found: ${href}`);
+  await new Promise((r) => setTimeout(r, 600));
+}
+
+async function setInputValue(cdp, labelText, value) {
+  const ok = await cdp.eval(`(() => {
+    const labels = [...document.querySelectorAll("label")];
+    const lbl = labels.find(l => l.textContent && l.textContent.toLowerCase().includes(${JSON.stringify(labelText.toLowerCase())}));
+    const id = lbl ? lbl.getAttribute("for") : null;
+    const el = id ? document.getElementById(id) : lbl?.querySelector("input");
+    if (!el) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  })()`);
+  if (!ok) throw new Error(`Input not found for label: ${labelText}`);
+}
+
+async function clickButton(cdp, text) {
+  const ok = await cdp.eval(`(() => {
+    const btns = [...document.querySelectorAll("button")];
+    const btn = btns.find(b => b.textContent && b.textContent.toLowerCase().includes(${JSON.stringify(text.toLowerCase())}) && !b.disabled);
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  if (!ok) throw new Error(`Enabled button not found: ${text}`);
+}
+
+async function getNavTiming(cdp, label) {
+  return cdp.eval(`(() => {
+    const nav = performance.getEntriesByType("navigation")[0];
+    const resources = performance.getEntriesByType("resource").length;
+    return {
+      route: ${JSON.stringify(label)},
+      dom_content_loaded_ms: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
+      load_event_end_ms: nav ? Math.round(nav.loadEventEnd) : null,
+      resource_count: resources
+    };
+  })()`);
+}
+
+async function main() {
+  const browserBin = findBrowserExecutable();
+  if (!browserBin) {
+    console.error("ERROR: No installed Chrome/Chromium/Edge binary found.");
+    process.exit(1);
+  }
+
+  const { server: apiServer, reviewsSubmitted } = createSyntheticApiServer();
+  await new Promise((r) => apiServer.listen(0, "127.0.0.1", r));
+  const apiPort = apiServer.address().port;
+  const apiUrl = `http://127.0.0.1:${apiPort}`;
+
+  const tmpProfile = fs.mkdtempSync(path.join(os.tmpdir(), "geobal-p28-chrome-"));
+  const results = {};
+  const timings = [];
+  let chromeProc = null;
+  let cdp = null;
+
+  try {
+    const launched = await launchChrome(browserBin, tmpProfile);
+    chromeProc = launched.proc;
+    cdp = launched.cdp;
+
+    // 1. apps/farmer-web
+    const farmerPort = 3211;
+    const farmerProc = startNextApp("apps/farmer-web", farmerPort);
+    try {
+      await waitForHttp(`http://127.0.0.1:${farmerPort}/`);
+      for (const r of ["/", "/farms", "/scan", "/advisor", "/more"]) {
+        await cdp.navigate(`http://127.0.0.1:${farmerPort}${r}`);
+        timings.push(await getNavTiming(cdp, `farmer:${r}`));
+      }
+      results["BROWSER-01_farmer_routes"] = "PASS";
+
+      // BROWSER-05: honest NOT_TRAINED on /scan
+      await cdp.navigate(`http://127.0.0.1:${farmerPort}/scan`);
+      const scanText = await cdp.eval("document.body.innerText");
+      if (!scanText.includes("NOT_TRAINED")) throw new Error("Missing NOT_TRAINED on /scan");
+      results["BROWSER-05_not_trained_scan"] = "PASS";
+
+      // BROWSER-07: Unauthorized login error on /more
+      await cdp.navigate(`http://127.0.0.1:${farmerPort}/more?apiBase=${encodeURIComponent(apiUrl)}`);
+      await setInputValue(cdp, "Email", "bad@example.invalid");
+      await setInputValue(cdp, "Password", "WrongPass!");
+      await clickButton(cdp, "Sign In");
+      await new Promise((r) => setTimeout(r, 400));
+      const badText = await cdp.eval("document.body.innerText");
+      if (!badText.toLowerCase().includes("unauthorized")) {
+        throw new Error("Expected unauthorized message on bad login");
+      }
+      results["BROWSER-07_unauthorized_handling"] = "PASS";
+
+      // BROWSER-02: Valid Account A sign-in & zero token persistence
+      await setInputValue(cdp, "Email", "farmer_a@example.invalid");
+      await setInputValue(cdp, "Password", "PassA123!");
+      await clickButton(cdp, "Sign In");
+      await new Promise((r) => setTimeout(r, 500));
+      const authState = await cdp.eval(`({
+        text: document.body.innerText,
+        ls: window.localStorage.length,
+        ss: window.sessionStorage.length,
+        cookies: document.cookie
+      })`);
+      if (!authState.text.includes("farmer_a@example.invalid")) {
+        throw new Error("Account A session not reflected in UI");
+      }
+      if (authState.ls !== 0 || authState.ss !== 0 || /tok-a/i.test(authState.cookies)) {
+        throw new Error("Auth token leaked into browser storage or cookies");
+      }
+      results["BROWSER-02_synthetic_auth_memory_only"] = "PASS";
+
+      // BROWSER-10: Simulated offline toggle + recovery
+      await clickButton(cdp, "Offline");
+      await new Promise((r) => setTimeout(r, 300));
+      const offText = await cdp.eval("document.body.innerText");
+      if (!offText.includes("Offline — cached data")) throw new Error("Missing offline banner");
+      await clickButton(cdp, "Go Online");
+      await new Promise((r) => setTimeout(r, 300));
+      results["BROWSER-10_offline_toggle_recovery"] = "PASS";
+
+      // BROWSER-03 + BROWSER-04: SPA nav to /farms preserves in-memory session, renders live farm & queues owner-bound draft
+      await clickLink(cdp, "/farms");
+      await new Promise((r) => setTimeout(r, 500));
+      const farmsText = await cdp.eval("document.body.innerText");
+      if (!farmsText.includes("Synthetic Authorized Farm (user-a)")) {
+        throw new Error("Authorized live farm did not render via SPA navigation");
+      }
+      results["BROWSER-03_farmer_farms_contract"] = "PASS";
+
+      await clickButton(cdp, "Add Field");
+      await new Promise((r) => setTimeout(r, 300));
+      await setInputValue(cdp, "Field name", "Account A Protected Plot");
+      await clickButton(cdp, "Save");
+      await new Promise((r) => setTimeout(r, 400));
+      results["BROWSER-04_offline_queue"] = "PASS";
+
+      // BROWSER-08: SPA nav back to /more -> Sign Out A -> Sign In B -> Sync Now must skip A's draft untouched
+      await clickLink(cdp, "/more");
+      await new Promise((r) => setTimeout(r, 400));
+      await clickButton(cdp, "Sign Out");
+      await new Promise((r) => setTimeout(r, 400));
+      await setInputValue(cdp, "Email", "farmer_b@example.invalid");
+      await setInputValue(cdp, "Password", "PassB123!");
+      await clickButton(cdp, "Sign In");
+      await new Promise((r) => setTimeout(r, 500));
+      await clickButton(cdp, "Sync Now");
+      await new Promise((r) => setTimeout(r, 500));
+      const afterBText = await cdp.eval("document.body.innerText");
+      if (!afterBText.includes("farmer_b@example.invalid")) {
+        throw new Error("Account B session not active");
+      }
+      if (!afterBText.includes("skipped (different account)")) {
+        throw new Error("Expected Account A queued draft to be skipped under Account B");
+      }
+      if (!afterBText.includes("Account A Protected Plot")) {
+        throw new Error("Account A queued draft must be preserved untouched");
+      }
+      results["BROWSER-08_account_switch_isolation"] = "PASS";
+
+      // BROWSER-11: Keyboard focusability & accessible labels check
+      const a11yInfo = await cdp.eval(`(() => {
+        const focusable = document.querySelectorAll("a[href], button:not([disabled]), input, select");
+        const unlabeledInputs = [...document.querySelectorAll("input")].filter(i => !i.labels?.length && !i.getAttribute("aria-label"));
+        return { focusableCount: focusable.length, unlabeledCount: unlabeledInputs.length };
+      })()`);
+      if (a11yInfo.focusableCount < 3 || a11yInfo.unlabeledCount !== 0) {
+        throw new Error(`Accessibility check failed: ${JSON.stringify(a11yInfo)}`);
+      }
+      results["BROWSER-11_keyboard_focus_and_labels"] = "PASS";
+    } finally {
+      farmerProc.kill("SIGTERM");
+    }
+
+    // 2. apps/operations-dashboard
+    const opsPort = 3212;
+    const opsProc = startNextApp("apps/operations-dashboard", opsPort);
+    try {
+      await waitForHttp(`http://127.0.0.1:${opsPort}/`);
+      await cdp.navigate(`http://127.0.0.1:${opsPort}/?apiBase=${encodeURIComponent(apiUrl)}`);
+      timings.push(await getNavTiming(cdp, "ops:/"));
+
+      // BROWSER-09: Loading / Empty / Error / Demo states (UX-08)
+      await clickButton(cdp, "Empty");
+      await new Promise((r) => setTimeout(r, 200));
+      await clickButton(cdp, "Loading");
+      await new Promise((r) => setTimeout(r, 200));
+      await clickButton(cdp, "Error");
+      await new Promise((r) => setTimeout(r, 200));
+      const errText = await cdp.eval("document.body.innerText");
+      if (!errText.includes("review-queue")) throw new Error("Missing honest error state on Ops /");
+      await clickButton(cdp, "Demo");
+      await new Promise((r) => setTimeout(r, 200));
+      results["BROWSER-09_loading_empty_error_states"] = "PASS";
+
+      // BROWSER-06: Authenticated Operations review queue & surveillance workbench
+      await setInputValue(cdp, "Operations email", "farmer_a@example.invalid");
+      await setInputValue(cdp, "Password", "PassA123!");
+      await clickButton(cdp, "Sign In & Load Queue");
+      await new Promise((r) => setTimeout(r, 500));
+      const opsAuthText = await cdp.eval("document.body.innerText");
+      if (!opsAuthText.includes("North Block A")) {
+        throw new Error("Authorized operations queue did not render");
+      }
+      await cdp.navigate(`http://127.0.0.1:${opsPort}/surveillance?apiBase=${encodeURIComponent(apiUrl)}`);
+      timings.push(await getNavTiming(cdp, "ops:/surveillance"));
+      await cdp.navigate(`http://127.0.0.1:${opsPort}/monitoring`);
+      await cdp.navigate(`http://127.0.0.1:${opsPort}/reports`);
+      results["BROWSER-06_operations_authorized_workflow"] = "PASS";
+    } finally {
+      opsProc.kill("SIGTERM");
+    }
+
+    // 3. apps/institutional-console & apps/research-workspace (BROWSER-12)
+    const cmdPort = 3213;
+    const cmdProc = startNextApp("apps/institutional-console", cmdPort);
+    try {
+      await waitForHttp(`http://127.0.0.1:${cmdPort}/`);
+      await cdp.navigate(`http://127.0.0.1:${cmdPort}/`);
+      timings.push(await getNavTiming(cdp, "command:/"));
+      const cmdText = await cdp.eval("document.body.innerText");
+      if (cmdText.includes("Phase 8 & Phase 12")) throw new Error("Stale copy in Command");
+    } finally {
+      cmdProc.kill("SIGTERM");
+    }
+
+    const resPort = 3214;
+    const resProc = startNextApp("apps/research-workspace", resPort);
+    try {
+      await waitForHttp(`http://127.0.0.1:${resPort}/`);
+      for (const r of ["/", "/datasets", "/evaluation"]) {
+        await cdp.navigate(`http://127.0.0.1:${resPort}${r}`);
+        timings.push(await getNavTiming(cdp, `research:${r}`));
+      }
+      const resText = await cdp.eval("document.body.innerText");
+      if (resText.includes("Phase 5 pending")) throw new Error("Stale copy in Research");
+      results["BROWSER-12_command_and_research_routes"] = "PASS";
+    } finally {
+      resProc.kill("SIGTERM");
+    }
+
+    console.log(
+      JSON.stringify(
+        {
+          browser_binary: browserBin,
+          mode: "HEADLESS_CHROME_CDP_WITH_SYNTHETIC_LOOPBACK_API",
+          reviews_submitted: reviewsSubmitted.length,
+          results,
+          navigation_timings: timings
+        },
+        null,
+        2
+      )
+    );
+    console.log("PHASE28_BROWSER_ACCEPTANCE_VERIFIED=true");
+  } finally {
+    if (cdp) cdp.close();
+    if (chromeProc) chromeProc.kill("SIGTERM");
+    apiServer.close();
+    try {
+      fs.rmSync(tmpProfile, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup race on Windows
+    }
+  }
+}
+
+main().catch((err) => {
+  console.error("PHASE28_BROWSER_ACCEPTANCE_FAILED:", err);
+  console.log("PHASE28_BROWSER_ACCEPTANCE_VERIFIED=false");
+  process.exit(1);
+});

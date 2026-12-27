@@ -28,6 +28,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm -r --filter "./apps/*" build
+      - name: Run Phase 28 headless Chrome browser acceptance (BROWSER-01 to BROWSER-12)
+        run: node scripts/verify_phase28_browser_acceptance.mjs
 
   backend-static-and-unit:
     name: Backend Static Checks & Unit Tests
@@ -53,6 +55,8 @@ jobs:
       - run: mypy app
       - run: python ../../scripts/security_audit.py
       - run: pytest -v tests
+      - name: Run Phase 28 bounded synthetic performance benchmark
+        run: python ../../scripts/verify_phase28_performance_benchmark.py
 
   postgres-migrations:
     name: PostgreSQL/PostGIS Migration Lifecycle
@@ -92,6 +96,8 @@ jobs:
       - run: alembic upgrade head
       - name: Verify live populated historical 0001 -> 0002 -> 0001 -> 0002 & fresh install
         run: python scripts/verify_pg_migration_lifecycle.py
+      - name: Verify Phase 28 PostgreSQL/PostGIS query plans
+        run: python scripts/verify_phase28_pg_query_plans.py
 
   backup-restore-drill:
     name: PostgreSQL/PostGIS Encrypted Backup & Restore Drill
