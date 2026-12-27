@@ -24,6 +24,10 @@ class SampleRecord:
     group_id: str
     is_simulated: bool = False
     content_sha256: str | None = None
+    source_group: str | None = None
+    temporal_group: str | None = None
+    geo_group: str | None = None
+    explicit_partition: str | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,43 @@ class SplitManifest:
                 "Duplicate content hash leakage detected across splits: "
                 f"{sorted(h[:12] for h in hash_overlap)}"
             )
+
+        for field_name in ("source_group", "temporal_group", "geo_group"):
+            train_vals = {
+                getattr(r, field_name).strip()
+                for r in self.train
+                if getattr(r, field_name) and getattr(r, field_name).strip()
+            }
+            val_vals = {
+                getattr(r, field_name).strip()
+                for r in self.val
+                if getattr(r, field_name) and getattr(r, field_name).strip()
+            }
+            test_vals = {
+                getattr(r, field_name).strip()
+                for r in self.independent_test
+                if getattr(r, field_name) and getattr(r, field_name).strip()
+            }
+            meta_overlap = (
+                (train_vals & val_vals) | (train_vals & test_vals) | (val_vals & test_vals)
+            )
+            if meta_overlap:
+                raise ValueError(
+                    f"Protected {field_name} leakage detected across splits: "
+                    f"{sorted(meta_overlap)}"
+                )
+
+
+def assert_calibration_excludes_test(
+    calibration_ids: set[str] | list[str],
+    test_ids: set[str] | list[str],
+) -> None:
+    """Reject any overlap between calibration/threshold-tuning IDs and held-out test IDs."""
+    overlap = set(calibration_ids) & set(test_ids)
+    if overlap:
+        raise ValueError(
+            f"Held-out test partition leakage into calibration detected: {sorted(overlap)[:5]}"
+        )
 
 
 def build_grouped_splits(
