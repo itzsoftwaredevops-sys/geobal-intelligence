@@ -330,6 +330,7 @@ def run_torch_onnx_synthetic_smoke(work_dir: Path, *, seed: int = 42) -> dict[st
             input_names=["features"],
             output_names=["logits"],
             opset_version=17,
+            dynamo=False,
         )
 
     sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
