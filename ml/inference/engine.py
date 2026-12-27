@@ -177,17 +177,33 @@ class OnnxRuntimeInferenceBackend:
         expected_sha256: str,
         model_version: str,
         labels: list[str],
+        *,
+        max_artifact_bytes: int = 50 * 1024 * 1024,
     ) -> None:
         self.artifact_path = Path(artifact_path)
         self.expected_sha256 = expected_sha256.lower().strip()
         self.model_version = model_version
         self.labels = labels
+        self.max_artifact_bytes = max_artifact_bytes
 
     def verify_artifact_integrity(self) -> tuple[bool, str]:
-        if not self.artifact_path.exists():
+        if not self.artifact_path.exists() or not self.artifact_path.is_file():
             return False, "ONNX artifact file not found."
-        digest = hashlib.sha256(self.artifact_path.read_bytes()).hexdigest().lower()
-        if digest != self.expected_sha256:
+        if len(self.expected_sha256) != 64:
+            return False, "Expected ONNX SHA-256 reference is invalid."
+        h = hashlib.sha256()
+        total = 0
+        with self.artifact_path.open("rb") as fh:
+            while True:
+                chunk = fh.read(65_536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > self.max_artifact_bytes:
+                    return False, "ONNX artifact exceeds maximum allowed byte size."
+                h.update(chunk)
+        digest = h.hexdigest().lower()
+        if not hmac.compare_digest(digest, self.expected_sha256):
             return False, "ONNX artifact SHA-256 integrity check failed."
         return True, "ok"
 
