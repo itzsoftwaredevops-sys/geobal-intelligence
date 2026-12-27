@@ -43,7 +43,7 @@ export const MODEL_REGISTRY_BASELINE: ModelRegistryEntry[] = [
     independentEvalStatus: "Not yet executed",
     macroF1: null,
     accuracy: null,
-    notes: "Interpretable weather/stage heuristics scheduled for Phase 9."
+    notes: "Interpretable weather and crop-stage heuristics pending calibration."
   }
 ];
 

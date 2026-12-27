@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { Camera, Home, MapPin, MessageSquareText, MoreHorizontal } from "lucide-react";
 import { useTranslation } from "@geobal/localization";
 import type { SyncStatus } from "@geobal/shared-types";
-import { LanguageSwitcher, MobileTabShell, type MobileTabItem } from "@geobal/ui";
+import { LanguageSwitcher, MobileTabShell, ThemeToggle, type MobileTabItem } from "@geobal/ui";
 import { useOffline } from "@/components/OfflineProvider";
 
 export function FarmerShell({
@@ -40,7 +40,12 @@ export function FarmerShell({
       syncStatus={effectiveSyncStatus}
       showSimulatedBanner={showSimulatedBanner}
       tabs={tabs}
-      headerActions={<LanguageSwitcher id="farmer-header-locale" />}
+      headerActions={
+        <div className="flex items-center gap-1.5">
+          <LanguageSwitcher id="farmer-header-locale" />
+          <ThemeToggle />
+        </div>
+      }
       renderLink={(tab, className, content) => (
         <Link href={tab.href} className={className} aria-current={tab.active ? "page" : undefined}>
           {content}

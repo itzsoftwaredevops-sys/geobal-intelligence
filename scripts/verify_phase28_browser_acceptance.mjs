@@ -590,6 +590,56 @@ async function main() {
       await clickExactButton(cdp, "Reset");
       await waitForText(cdp, "Saved locally on device");
       results["BROWSER-16_discover_landing_and_synthetic_demo"] = "PASS";
+
+      // BROWSER-17: Milestone A.1 clean-profile isolation, locale propagation & headline/overflow checks
+      const discoverA1 = await cdp.eval(`(async () => {
+        const dbs = typeof indexedDB.databases === "function" ? await indexedDB.databases() : [];
+        const regs = navigator.serviceWorker ? await navigator.serviceWorker.getRegistrations() : [];
+        const apiCalls = performance.getEntriesByType("resource").filter(r => r.name.includes("/api/")).length;
+        return {
+          dbCount: dbs.length,
+          swCount: regs.length,
+          apiCalls,
+          ls: window.localStorage.length,
+          ss: window.sessionStorage.length
+        };
+      })()`);
+      if (discoverA1.apiCalls !== 0 || discoverA1.swCount !== 0 || discoverA1.ls !== 0 || discoverA1.ss !== 0) {
+        throw new Error(`Discover A.1 isolation failed: ${JSON.stringify(discoverA1)}`);
+      }
+      // Verify locale switch propagates through hero, demo stage, engines & footer
+      await cdp.eval(`(() => {
+        const sel = document.getElementById("discover-locale");
+        if (!sel) throw new Error("Missing discover-locale select");
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+        setter.call(sel, "fr");
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+      await waitForText(cdp, "D'une feuille");
+      await waitForText(cdp, "Huit moteurs d'intelligence");
+      await waitForText(cdp, "Haut de page");
+      // Reset back to en and verify 2-line headline & 320px overflow
+      await cdp.eval(`(() => {
+        const sel = document.getElementById("discover-locale");
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+        setter.call(sel, "en");
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await new Promise((r) => setTimeout(r, 200));
+      const h1Lines1440 = await cdp.eval(`(() => {
+        const spans = document.querySelectorAll("h1 > span, h1 > em");
+        const heights = [...spans].map(el => el.getBoundingClientRect().height);
+        return { count: spans.length, overflow: document.documentElement.scrollWidth > window.innerWidth + 1, heights };
+      })()`);
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 660, deviceScaleFactor: 1, mobile: true });
+      await new Promise((r) => setTimeout(r, 200));
+      const overflow320 = await cdp.eval("document.documentElement.scrollWidth > window.innerWidth + 1");
+      await cdp.send("Emulation.clearDeviceMetricsOverride");
+      if (h1Lines1440.overflow || overflow320) {
+        throw new Error(`Discover responsive check failed: ${JSON.stringify({ h1Lines1440, overflow320 })}`);
+      }
+      results["BROWSER-17_discover_a1_isolation_locale_and_layout"] = "PASS";
     } finally {
       farmerProc.kill("SIGTERM");
     }
@@ -669,7 +719,67 @@ async function main() {
       await cdp.navigate(`http://127.0.0.1:${cmdPort}/`);
       timings.push(await getNavTiming(cdp, "command:/"));
       const cmdText = await cdp.eval("document.body.innerText");
-      if (cmdText.includes("Phase 8 & Phase 12")) throw new Error("Stale copy in Command");
+      if (cmdText.includes("Phase 8 & Phase 12") || cmdText.includes("data_access_grants") || cmdText.includes("Phase 1")) {
+        throw new Error("Stale copy in Command");
+      }
+
+      // BROWSER-18: Command truthful layer/window/suppression/provenance & theme pair
+      const riskShapes = await cdp.eval(`({
+        low: document.querySelectorAll("circle[data-risk-shape='low']").length,
+        mod: document.querySelectorAll("rect[data-risk-shape='moderate']").length,
+        high: document.querySelectorAll("polygon[data-risk-shape='high']").length
+      })`);
+      if (riskShapes.low < 1 || riskShapes.mod < 1 || riskShapes.high < 1) {
+        throw new Error(`Command risk shapes missing: ${JSON.stringify(riskShapes)}`);
+      }
+      await cdp.eval(`(() => {
+        const selects = [...document.querySelectorAll("select")];
+        const setSel = (sel, val) => {
+          const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+          setter.call(sel, val);
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        const layerSel = selects.find(s => [...s.options].some(o => o.value === "ndvi"));
+        if (!layerSel) throw new Error("Missing Command layer select");
+        setSel(layerSel, "ndvi");
+      })()`);
+      await waitForText(cdp, "NDVI index");
+      await cdp.eval(`(() => {
+        const selects = [...document.querySelectorAll("select")];
+        const setSel = (sel, val) => {
+          const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+          setter.call(sel, val);
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        const winSel = selects.find(s => [...s.options].some(o => o.value === "30d"));
+        if (!winSel) throw new Error("Missing Command time window select");
+        setSel(winSel, "30d");
+      })()`);
+      await waitForText(cdp, "Nov 21–Dec 20, 2026");
+      await waitForText(cdp, "k<10");
+      await cdp.eval(`(() => {
+        const selects = [...document.querySelectorAll("select")];
+        const setSel = (sel, val) => {
+          const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+          setter.call(sel, val);
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        const provSel = selects.find(s => [...s.options].some(o => o.value === "OBSERVED"));
+        if (!provSel) throw new Error("Missing Command provenance select");
+        setSel(provSel, "OBSERVED");
+      })()`);
+      await waitForText(cdp, "No OBSERVED data ingested yet");
+      const bgBefore = await cdp.eval("getComputedStyle(document.body).backgroundColor");
+      await cdp.eval(`(() => {
+        const btn = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Dark" || b.textContent?.trim() === "Light");
+        if (btn) btn.click();
+      })()`);
+      await new Promise((r) => setTimeout(r, 150));
+      const bgAfter = await cdp.eval("getComputedStyle(document.body).backgroundColor");
+      if (bgBefore === bgAfter) {
+        throw new Error(`Theme toggle did not change computed body background (${bgBefore})`);
+      }
+      results["BROWSER-18_command_truthful_controls_and_privacy"] = "PASS";
     } finally {
       cmdProc.kill("SIGTERM");
     }

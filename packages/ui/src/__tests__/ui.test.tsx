@@ -167,4 +167,20 @@ describe("@geobal/ui scientific & accessibility components", () => {
     expect(screen.getByText("GEOBAL")).toBeInTheDocument();
     expect(screen.getByText("OPERATIONS")).toBeInTheDocument();
   });
+
+  it("removes stale Phase 1 / Phase 5 prose and blends tile logo on dark surfaces (A.1.2 / A.1.5)", () => {
+    const { container } = renderWithProviders(
+      <>
+        <SimulatedDataBanner />
+        <ConfusionMatrixView data={null} />
+        <GeobalLogo variant="tile" />
+      </>
+    );
+    expect(screen.getByText(/synthetic preview examples/i)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Phase 1|Phase 5/i);
+    expect(
+      screen.getByText("No independent evaluation has been recorded. Results will appear after an eligible model is evaluated.")
+    ).toBeInTheDocument();
+    expect(container.querySelector(".dark\\:bg-transparent")).toBeTruthy();
+  });
 });

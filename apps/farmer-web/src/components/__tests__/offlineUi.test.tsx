@@ -6,6 +6,7 @@ import { LocaleProvider } from "@geobal/localization";
 import { ThemeProvider } from "@geobal/ui";
 import { OfflineProvider } from "@/components/OfflineProvider";
 import FarmerMorePage from "@/app/more/page";
+import FarmerHomePage from "@/app/page";
 import FarmerScanPage from "@/app/scan/page";
 
 vi.mock("next/navigation", () => ({
@@ -66,5 +67,17 @@ describe("GEOBAL FARMER offline PWA UI", () => {
       expect(screen.queryByText(/Offline — cached data/i)).not.toBeInTheDocument();
     });
     expect(screen.getByRole("button", { name: "Sync Now" })).not.toBeDisabled();
+  });
+
+  it("keeps Demo controls collapsed by default on Farmer home while preserving Scan and simulated banner (A.1.5 / A1-10)", async () => {
+    renderWithProviders(<FarmerHomePage />);
+    expect(await screen.findByText(/SIMULATED DEMO DATA/i)).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: /Demo controls/i });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /Empty Baseline/i })).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /Empty Baseline/i })).toBeInTheDocument();
   });
 });

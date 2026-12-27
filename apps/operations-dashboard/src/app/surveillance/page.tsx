@@ -133,69 +133,8 @@ export default function SurveillanceWorkbenchPage() {
 
   return (
     <OperationsShell pageTitle="Expert Verification Workbench" showSimulatedBanner={!authEmail}>
-      <div className="flex flex-col gap-6">
-        <Card>
-          <CardHeader>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle>Review Queue Session</CardTitle>
-              <Badge variant={authEmail ? "healthy" : "info"}>{apiStatus}</Badge>
-            </div>
-            <CardDescription>
-              Uses shared GeobalApiClient with POST /api/v1/diagnoses/&#123;id&#125;/expert-reviews
-              when signed in.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            {!authEmail ? (
-              <form
-                onSubmit={(e) => void handleSignIn(e)}
-                className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end"
-              >
-                <Input
-                  label="Reviewer email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-                <Input
-                  label="Password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-                <Button type="submit" size="sm" disabled={!apiClient}>
-                  Sign In
-                </Button>
-              </form>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
-                <span>
-                  Authenticated reviewer: <strong className="text-ink-primary">{authEmail}</strong>
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    sessionRef.current.clear();
-                    setAuthEmail(null);
-                    setApiStatus("Preview only (signed out)");
-                  }}
-                >
-                  Sign Out
-                </Button>
-              </div>
-            )}
-            {apiError && (
-              <p role="alert" className="text-xs font-medium text-status-danger">
-                {apiError}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Filter Bar */}
+      <div className="flex flex-col gap-4">
+        {/* Filter Bar + Case Count first so the actionable queue appears immediately */}
         <div className="flex flex-wrap items-end gap-3 rounded-card border border-border-subtle bg-surface p-3.5">
           <div className="flex flex-col gap-1">
             <label htmlFor="ops-crop-filter" className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-secondary">
@@ -229,9 +168,12 @@ export default function SurveillanceWorkbenchPage() {
               <option value="high">High</option>
             </select>
           </div>
-          <span className="ml-auto text-xs font-medium text-ink-secondary tabular-nums">
-            Showing {filteredObservations.length} of {SIMULATED_OBSERVATIONS.length} records
-          </span>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Badge variant={authEmail ? "healthy" : "info"}>{apiStatus}</Badge>
+            <span className="text-xs font-medium text-ink-secondary tabular-nums">
+              Showing {filteredObservations.length} of {SIMULATED_OBSERVATIONS.length} records
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -392,7 +334,10 @@ export default function SurveillanceWorkbenchPage() {
                     </div>
                     {decisionLog[activeObs.id] && (
                       <p role="status" className="text-xs font-medium text-status-healthy">
-                        Decision recorded: <strong>{decisionLog[activeObs.id]}</strong>. Server-persisted audit reviews use POST /api/v1/diagnoses/&#123;id&#125;/expert-reviews.
+                        Decision recorded: <strong>{decisionLog[activeObs.id]}</strong>.{" "}
+                        {authEmail
+                          ? "Submitted to the authorized review log."
+                          : "Preview only — sign in below to save an official reviewer decision."}
                       </p>
                     )}
                   </div>
@@ -401,6 +346,68 @@ export default function SurveillanceWorkbenchPage() {
             </section>
           )}
         </div>
+
+        {/* Accessible Reviewer Sign-In Panel (below active case so queue stays above the fold) */}
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base">Reviewer Sign-In</CardTitle>
+              <Badge variant={authEmail ? "healthy" : "info"}>{apiStatus}</Badge>
+            </div>
+            <CardDescription>
+              Sign in as an authorized agronomist to record official review decisions. While signed
+              out, selections remain local UI previews only.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            {!authEmail ? (
+              <form
+                onSubmit={(e) => void handleSignIn(e)}
+                className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end"
+              >
+                <Input
+                  label="Reviewer email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <Button type="submit" size="sm" disabled={!apiClient}>
+                  Sign In
+                </Button>
+              </form>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
+                <span>
+                  Authenticated reviewer: <strong className="text-ink-primary">{authEmail}</strong>
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    sessionRef.current.clear();
+                    setAuthEmail(null);
+                    setApiStatus("Preview only (signed out)");
+                  }}
+                >
+                  Sign Out
+                </Button>
+              </div>
+            )}
+            {apiError && (
+              <p role="alert" className="text-xs font-medium text-status-danger">
+                {apiError}
+              </p>
+            )}
+          </CardContent>
+        </Card>
       </div>
     </OperationsShell>
   );

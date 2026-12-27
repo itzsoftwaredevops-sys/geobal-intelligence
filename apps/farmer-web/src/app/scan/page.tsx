@@ -82,8 +82,9 @@ export default function FarmerScanPage() {
               <Badge variant="neutral">NOT_TRAINED</Badge>
             </div>
             <CardDescription>
-              Saves locally on this device (never labeled uploaded until synced). Photos are resized
-              to max 1280px JPEG client-side before queueing with an Idempotency-Key.
+              Your photo stays on this device until it syncs. Automated disease screening is
+              currently turned off (<strong>NOT_TRAINED</strong>), and photos are resized locally to
+              save mobile data.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -162,73 +163,80 @@ export default function FarmerScanPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Cpu className="h-5 w-5 text-brand-primary" aria-hidden="true" />
-                <CardTitle>On-Device ONNX Gate</CardTitle>
-              </div>
-              <Badge variant="neutral">{onnxGate.status}</Badge>
-            </div>
-            <CardDescription>{onnxGate.reason}</CardDescription>
-          </CardHeader>
-          <CardContent className="text-xs text-ink-secondary tabular-nums">
-            WebAssembly: {onnxGate.webAssemblySupported ? "Supported" : "Unavailable"} · Budget:{" "}
-            {Math.round(onnxGate.maxAllowedBytes / (1024 * 1024))} MB max · Enabled:{" "}
-            {onnxGate.enabled ? "Yes" : "No"}
-          </CardContent>
-        </Card>
+        <details className="group rounded-card border border-border-subtle bg-surface">
+          <summary className="flex min-h-[46px] cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-ink-primary hover:bg-subtle">
+            <span>Technical diagnostics &amp; inference status</span>
+            <Badge variant="neutral">{onnxGate.status}</Badge>
+          </summary>
+          <div className="flex flex-col gap-4 border-t border-border-subtle p-4">
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Cpu className="h-5 w-5 text-brand-primary" aria-hidden="true" />
+                    <CardTitle className="text-base">On-Device ONNX Gate</CardTitle>
+                  </div>
+                  <Badge variant="neutral">{onnxGate.status}</Badge>
+                </div>
+                <CardDescription>{onnxGate.reason}</CardDescription>
+              </CardHeader>
+              <CardContent className="text-xs text-ink-secondary tabular-nums">
+                Browser compute: {onnxGate.webAssemblySupported ? "Supported" : "Unavailable"} ·
+                Budget: {Math.round(onnxGate.maxAllowedBytes / (1024 * 1024))} MB max · Enabled:{" "}
+                {onnxGate.enabled ? "Yes" : "No"}
+              </CardContent>
+            </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Inference Status Contract</CardTitle>
-            <CardDescription>
-              Actual baseline default is <strong>NOT_TRAINED</strong>. Preview alternate honest API
-              states below:
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div className="flex flex-wrap gap-2" role="group" aria-label="CropVision status states">
-              {(
-                [
-                  "NOT_TRAINED",
-                  "MODEL_UNAVAILABLE",
-                  "UNCERTAIN_HUMAN_REVIEW_REQUIRED"
-                ] as CropVisionStatus[]
-              ).map((st) => (
-                <Button
-                  key={st}
-                  size="sm"
-                  variant={statusPreview === st ? "primary" : "outline"}
-                  aria-pressed={statusPreview === st}
-                  onClick={() => setStatusPreview(st)}
-                >
-                  {st}
-                </Button>
-              ))}
-            </div>
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Inference Status Preview</CardTitle>
+                <CardDescription>
+                  Baseline status is <strong>NOT_TRAINED</strong>. Preview alternate honest states:
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                <div className="flex flex-wrap gap-2" role="group" aria-label="CropVision status states">
+                  {(
+                    [
+                      "NOT_TRAINED",
+                      "MODEL_UNAVAILABLE",
+                      "UNCERTAIN_HUMAN_REVIEW_REQUIRED"
+                    ] as CropVisionStatus[]
+                  ).map((st) => (
+                    <Button
+                      key={st}
+                      size="sm"
+                      variant={statusPreview === st ? "primary" : "outline"}
+                      aria-pressed={statusPreview === st}
+                      onClick={() => setStatusPreview(st)}
+                    >
+                      {st}
+                    </Button>
+                  ))}
+                </div>
 
-            <div aria-live="polite">
-              <AiStatusBanner
-                status={statusPreview}
-                onRequestReview={() => setReviewRequested(true)}
-              />
-            </div>
+                <div aria-live="polite">
+                  <AiStatusBanner
+                    status={statusPreview}
+                    onRequestReview={() => setReviewRequested(true)}
+                  />
+                </div>
 
-            <p className="text-xs text-ink-secondary">
-              Rate-limited requests (HTTP 429) and unavailable inference services (HTTP 503) fail
-              closed and never emit fabricated diagnoses or treatment recommendations.
-            </p>
+                <p className="text-xs text-ink-secondary">
+                  If the analysis service is busy or unreachable, the app never invents a disease
+                  diagnosis or treatment recommendation.
+                </p>
 
-            {reviewRequested && (
-              <p role="status" className="text-xs font-medium text-status-healthy">
-                Agronomist escalation request queued locally. Qualified review is required before
-                action.
-              </p>
-            )}
-          </CardContent>
-        </Card>
+                {reviewRequested && (
+                  <p role="status" className="text-xs font-medium text-status-healthy">
+                    Agronomist escalation request queued locally. Qualified review is required
+                    before action.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </details>
       </div>
     </FarmerShell>
   );

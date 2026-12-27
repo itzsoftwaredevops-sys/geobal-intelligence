@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Camera, CloudRain, Sprout } from "lucide-react";
+import { Camera, ChevronDown, ChevronUp, CloudRain, Sprout } from "lucide-react";
 import { useTranslation } from "@geobal/localization";
 import type { UiPreviewState } from "@geobal/shared-types";
 import {
@@ -34,6 +34,7 @@ export default function FarmerHomePage() {
     lastWeatherSyncedAt
   } = useOffline();
   const [viewMode, setViewMode] = useState<UiPreviewState>("ready");
+  const [demoControlsOpen, setDemoControlsOpen] = useState(false);
 
   const isDemo = viewMode === "ready";
   const pendingCount = mutations.filter(
@@ -43,45 +44,6 @@ export default function FarmerHomePage() {
   return (
     <FarmerShell pageTitle={t.nav.home} showSimulatedBanner={isDemo}>
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2 rounded-card border border-border-subtle bg-surface p-2.5 text-xs">
-          <span className="font-semibold text-ink-secondary">Preview:</span>
-          <Button
-            size="sm"
-            variant={viewMode === "ready" ? "primary" : "outline"}
-            onClick={() => setViewMode("ready")}
-          >
-            {t.preview.demoMode}
-          </Button>
-          <Button
-            size="sm"
-            variant={viewMode === "empty" ? "primary" : "outline"}
-            onClick={() => setViewMode("empty")}
-          >
-            {t.preview.baselineEmpty}
-          </Button>
-          <Button
-            size="sm"
-            variant={viewMode === "loading" ? "primary" : "outline"}
-            onClick={() => setViewMode("loading")}
-          >
-            {t.preview.loadingState}
-          </Button>
-          <Button
-            size="sm"
-            variant={viewMode === "error" ? "primary" : "outline"}
-            onClick={() => setViewMode("error")}
-          >
-            {t.preview.errorState}
-          </Button>
-          <Button
-            size="sm"
-            variant={simulatedOffline ? "secondary" : "outline"}
-            onClick={toggleSimulatedOffline}
-          >
-            {t.preview.offlineToggle}
-          </Button>
-        </div>
-
         {!isEffectivelyOnline && (
           <OfflineStaleBanner
             lastUpdated={lastWeatherSyncedAt ?? "No cached live weather timestamp"}
@@ -260,6 +222,71 @@ export default function FarmerHomePage() {
             </Card>
           </>
         )}
+
+        {/* Collapsible Demo Controls Disclosure (collapsed by default) */}
+        <div className="rounded-card border border-border-subtle bg-surface">
+          <button
+            type="button"
+            aria-expanded={demoControlsOpen}
+            aria-controls="farmer-demo-controls"
+            onClick={() => setDemoControlsOpen((prev) => !prev)}
+            className="flex min-h-[44px] w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-xs font-semibold text-ink-secondary hover:text-ink-primary"
+          >
+            <span>{t.preview.demoControls}</span>
+            {demoControlsOpen ? (
+              <ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+          </button>
+          {demoControlsOpen && (
+            <div
+              id="farmer-demo-controls"
+              className="flex flex-wrap items-center gap-2 border-t border-border-subtle p-3 text-xs"
+            >
+              <Button
+                size="sm"
+                variant={viewMode === "ready" ? "primary" : "outline"}
+                aria-pressed={viewMode === "ready"}
+                onClick={() => setViewMode("ready")}
+              >
+                {t.preview.demoMode}
+              </Button>
+              <Button
+                size="sm"
+                variant={viewMode === "empty" ? "primary" : "outline"}
+                aria-pressed={viewMode === "empty"}
+                onClick={() => setViewMode("empty")}
+              >
+                {t.preview.baselineEmpty}
+              </Button>
+              <Button
+                size="sm"
+                variant={viewMode === "loading" ? "primary" : "outline"}
+                aria-pressed={viewMode === "loading"}
+                onClick={() => setViewMode("loading")}
+              >
+                {t.preview.loadingState}
+              </Button>
+              <Button
+                size="sm"
+                variant={viewMode === "error" ? "primary" : "outline"}
+                aria-pressed={viewMode === "error"}
+                onClick={() => setViewMode("error")}
+              >
+                {t.preview.errorState}
+              </Button>
+              <Button
+                size="sm"
+                variant={simulatedOffline ? "secondary" : "outline"}
+                aria-pressed={simulatedOffline}
+                onClick={toggleSimulatedOffline}
+              >
+                {t.preview.offlineToggle}
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
     </FarmerShell>
   );

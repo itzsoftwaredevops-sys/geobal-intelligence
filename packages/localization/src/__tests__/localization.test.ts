@@ -76,4 +76,12 @@ describe("localization dictionaries", () => {
     expect(formatNumber(1234, "en")).toContain("1");
     expect(formatNumber(Number.NaN, "en")).toBe("—");
   });
+
+  it("removes stale Phase 1 phrasing from simulated banner copy across all 5 locales", () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      expect(DICTIONARIES[locale].states.simulatedBannerBody).not.toMatch(/Phase 1/i);
+      expect(DICTIONARIES[locale].states.simulatedBannerBody).toContain("is_simulated = true");
+      expect(DICTIONARIES[locale].discover.navDemoCta).toBe(DICTIONARIES[locale].discover.primaryCta);
+    }
+  });
 });

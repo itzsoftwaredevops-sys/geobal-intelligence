@@ -216,8 +216,8 @@ export default function OperationsOverviewPage() {
                 </div>
               </div>
               <CardDescription>
-                Connects via shared GeobalApiClient with in-memory credentials only to{" "}
-                <code>/api/v1/diagnoses/review-queue</code>.
+                Sign in with an authorized operations account to load your live review queue.
+                Signed-out views show synthetic preview data.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
