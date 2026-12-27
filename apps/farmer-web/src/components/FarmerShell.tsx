@@ -42,7 +42,9 @@ export function FarmerShell({
       tabs={tabs}
       headerActions={
         <div className="flex items-center gap-1.5">
-          <LanguageSwitcher id="farmer-header-locale" />
+          <div className="[&_select]:max-w-[104px] [&_select]:px-2 [&_select]:text-xs sm:[&_select]:max-w-none sm:[&_select]:px-3 sm:[&_select]:text-sm">
+            <LanguageSwitcher id="farmer-header-locale" />
+          </div>
           <ThemeToggle />
         </div>
       }

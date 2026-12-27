@@ -92,8 +92,9 @@ export default function FarmerHomePage() {
         )}
 
         {viewMode === "ready" && (
-          <>
-            <div className="rounded-card border border-[#10382F]/20 bg-[#051916] p-5 text-[#F1F4EC]">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start lg:gap-6">
+            <div className="flex flex-col gap-4 lg:col-span-7">
+            <div className="rounded-card border border-[#10382F]/20 bg-[#051916] p-5 text-[#F1F4EC] lg:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#B4E9C4]">
                   {t.brand.farmerApp}
@@ -134,54 +135,6 @@ export default function FarmerHomePage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 min-[430px]:grid-cols-2">
-              <MetricCard
-                label={t.nav.farms}
-                value={SIMULATED_FIELDS.length + localFields.length}
-                sublabel={
-                  localFields.length > 0
-                    ? `Includes ${localFields.length} local draft(s)`
-                    : "Fields in demo preview"
-                }
-                provenance={localFields.length > 0 ? "OBSERVED" : "SIMULATED"}
-              />
-              <MetricCard
-                label="CropVision AI"
-                value="NOT_TRAINED"
-                sublabel="No fake predictions"
-                provenance="OBSERVED"
-              />
-            </div>
-
-            <Card>
-              <CardHeader className="flex-row items-center justify-between space-y-0">
-                <div className="flex items-center gap-2">
-                  <CloudRain className="h-5 w-5 text-status-info" aria-hidden="true" />
-                  <CardTitle>AgroClimate</CardTitle>
-                </div>
-                <SimulatedBadge />
-              </CardHeader>
-              <CardContent className="flex flex-col gap-2 text-sm">
-                <p className="text-ink-primary">
-                  {isEffectivelyOnline
-                    ? "Live weather uses Open-Meteo adapter when API URL is configured. Stale cached data is never presented as live."
-                    : "Device is offline: cached weather and satellite layers are NOT current."}
-                </p>
-                {SIMULATED_ALERTS.map((alert) => (
-                  <div
-                    key={alert.id}
-                    className="rounded-input border border-status-warning/40 bg-subtle p-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-status-warning">{alert.title}</span>
-                      <Badge variant="warning">{alert.severity}</Badge>
-                    </div>
-                    <p className="mt-1 text-xs text-ink-primary">{alert.message}</p>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-
             <Card>
               <CardHeader className="flex-row items-center justify-between space-y-0">
                 <CardTitle>Active Fields</CardTitle>
@@ -220,7 +173,58 @@ export default function FarmerHomePage() {
                 ))}
               </CardContent>
             </Card>
-          </>
+            </div>
+
+            <div className="flex flex-col gap-4 lg:col-span-5">
+            <div className="grid grid-cols-1 gap-3 min-[430px]:grid-cols-2">
+              <MetricCard
+                label={t.nav.farms}
+                value={SIMULATED_FIELDS.length + localFields.length}
+                sublabel={
+                  localFields.length > 0
+                    ? `Includes ${localFields.length} local draft(s)`
+                    : "Fields in sample preview"
+                }
+                provenance={localFields.length > 0 ? "OBSERVED" : "SIMULATED"}
+              />
+              <MetricCard
+                label="CropVision AI"
+                value="NOT_TRAINED"
+                sublabel="No fake predictions"
+                provenance="OBSERVED"
+              />
+            </div>
+
+            <Card>
+              <CardHeader className="flex-row items-center justify-between space-y-0">
+                <div className="flex items-center gap-2">
+                  <CloudRain className="h-5 w-5 text-status-info" aria-hidden="true" />
+                  <CardTitle>AgroClimate</CardTitle>
+                </div>
+                <SimulatedBadge />
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2 text-sm">
+                <p className="text-ink-primary">
+                  {isEffectivelyOnline
+                    ? "Live weather feeds are currently inactive. Sample forecast shown below; stale cached weather is never shown as live."
+                    : "Device is offline: cached weather and satellite layers are NOT current."}
+                </p>
+                {SIMULATED_ALERTS.map((alert) => (
+                  <div
+                    key={alert.id}
+                    className="rounded-input border border-status-warning/40 bg-subtle p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-status-warning">{alert.title}</span>
+                      <Badge variant="warning">{alert.severity}</Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-ink-primary">{alert.message}</p>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+            </div>
+          </div>
         )}
 
         {/* Collapsible Demo Controls Disclosure (collapsed by default) */}

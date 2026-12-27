@@ -74,8 +74,8 @@ export default function FarmerScanPage() {
 
   return (
     <FarmerShell pageTitle={t.nav.scan} showSimulatedBanner={false}>
-      <div className="flex flex-col gap-4">
-        <Card>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start lg:gap-6">
+        <Card className="lg:col-span-7">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>CropVision Scanner</CardTitle>
@@ -101,7 +101,7 @@ export default function FarmerScanPage() {
 
             <label
               htmlFor="crop-photo-input"
-              className="flex min-h-[120px] cursor-pointer flex-col items-center justify-center gap-2 rounded-card border-2 border-dashed border-border-subtle bg-subtle p-4 text-center hover:border-brand-primary"
+              className="flex min-h-[140px] cursor-pointer flex-col items-center justify-center gap-2 rounded-card border-2 border-dashed border-border-subtle bg-subtle p-5 text-center hover:border-brand-primary"
             >
               <Camera className="h-8 w-8 text-brand-primary" aria-hidden="true" />
               <span className="text-sm font-medium text-ink-primary">
@@ -142,28 +142,39 @@ export default function FarmerScanPage() {
 
             {imageDrafts.length > 0 && (
               <p className="text-xs text-ink-secondary tabular-nums">
-                Local encrypted-origin drafts cached: {imageDrafts.length} photo(s).
+                Local drafts saved on device: {imageDrafts.length} photo(s).
               </p>
             )}
-
-            <ul className="flex flex-col gap-1.5 text-xs text-ink-secondary">
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-status-healthy" aria-hidden="true" />
-                Use steady daylight without harsh glare or shadows.
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-status-healthy" aria-hidden="true" />
-                Center the affected leaf and fill most of the frame.
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-status-healthy" aria-hidden="true" />
-                Include a second photo of a healthy plant for comparison.
-              </li>
-            </ul>
           </CardContent>
         </Card>
 
-        <details className="group rounded-card border border-border-subtle bg-surface">
+        <div className="flex flex-col gap-4 lg:col-span-5">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Capture tips</CardTitle>
+              <CardDescription>
+                Clear photos help a qualified agronomist review your observation.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="flex flex-col gap-2.5 text-sm text-ink-secondary">
+                <li className="flex items-start gap-2.5">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-healthy" aria-hidden="true" />
+                  <span>Use steady daylight without harsh glare or shadows.</span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-healthy" aria-hidden="true" />
+                  <span>Center the affected leaf and fill most of the frame.</span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-healthy" aria-hidden="true" />
+                  <span>Include a second photo of a healthy plant for comparison.</span>
+                </li>
+              </ul>
+            </CardContent>
+          </Card>
+
+          <details className="group rounded-card border border-border-subtle bg-surface">
           <summary className="flex min-h-[46px] cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-ink-primary hover:bg-subtle">
             <span>Technical diagnostics &amp; inference status</span>
             <Badge variant="neutral">{onnxGate.status}</Badge>
@@ -237,6 +248,7 @@ export default function FarmerScanPage() {
             </Card>
           </div>
         </details>
+        </div>
       </div>
     </FarmerShell>
   );

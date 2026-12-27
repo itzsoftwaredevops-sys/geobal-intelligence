@@ -81,7 +81,7 @@ export const SIMULATED_ALERTS: AlertRecord[] = [
     category: "WEATHER",
     severity: "moderate",
     title: "Forecast rainfall window (Demo)",
-    message: "Example AgroClimate alert: moderate rainfall forecast in next 48 hours. Live weather provider connects in Phase 7.",
+    message: "Example AgroClimate alert: moderate rainfall forecast in next 48 hours. Live weather service is currently inactive; sample forecast shown.",
     region: "Kano (Demo)",
     issuedAt: "2026-12-22 08:00 UTC",
     provenance: "SIMULATED",
@@ -94,21 +94,21 @@ export const OFFLINE_KNOWLEDGE_CARDS = [
     id: "kb-maize-1",
     crop: "maize" as const,
     title: "Scouting maize leaves safely",
-    source: "Offline Agronomy Reference (Draft — Expert review pending Phase 11)",
+    source: "Offline Agronomy Reference (Draft — Pending expert agronomy review)",
     summary: "Inspect upper and lower leaf surfaces on 10–15 plants across a W-pattern. Photograph affected and healthy leaves in even daylight before requesting agronomist review."
   },
   {
     id: "kb-rice-1",
     crop: "rice" as const,
     title: "Water stress vs biotic symptoms in rice",
-    source: "Offline Agronomy Reference (Draft — Expert review pending Phase 11)",
+    source: "Offline Agronomy Reference (Draft — Pending expert agronomy review)",
     summary: "Uniform yellowing or leaf rolling across dry spots often reflects water or nutrient stress. Record field standing-water status alongside photographs."
   },
   {
     id: "kb-sorghum-1",
     crop: "sorghum" as const,
     title: "Recording sorghum growth stages",
-    source: "Offline Agronomy Reference (Draft — Expert review pending Phase 11)",
+    source: "Offline Agronomy Reference (Draft — Pending expert agronomy review)",
     summary: "Log emergence, vegetative growth, booting, flowering, and grain fill dates to improve seasonal calendar comparisons and weather-aware advisory."
   }
 ];

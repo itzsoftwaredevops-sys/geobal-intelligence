@@ -26,6 +26,7 @@ function DemoIllustration({
     headline: string;
     model: string;
     cause: string;
+    actionsHeading: string;
     confirm: string;
     morePhotos: string;
     reject: string;
@@ -100,17 +101,12 @@ function DemoIllustration({
         <text x="188" y="154" fill="#F0C36D" fontSize="11.5" fontFamily="system-ui, sans-serif" fontWeight="600">
           {reviewLabels.cause}
         </text>
-        <rect x="44" y="182" width="102" height="30" rx="15" fill="#B4E9C4" />
-        <text x="95" y="201" fill="#051916" fontSize="10.5" fontFamily="system-ui, sans-serif" fontWeight="700" textAnchor="middle">
-          {reviewLabels.confirm}
+        <rect x="44" y="172" width="332" height="50" rx="6" fill="#07211C" stroke="#4D8070" strokeDasharray="4 3" />
+        <text x="58" y="191" fill="#A5C4B6" fontSize="9.5" fontFamily="system-ui, sans-serif" fontWeight="600">
+          {reviewLabels.actionsHeading}
         </text>
-        <rect x="156" y="182" width="110" height="30" rx="15" fill="none" stroke="#6E9E8C" />
-        <text x="211" y="201" fill="#F1F4EC" fontSize="10.5" fontFamily="system-ui, sans-serif" textAnchor="middle">
-          {reviewLabels.morePhotos}
-        </text>
-        <rect x="276" y="182" width="98" height="30" rx="15" fill="none" stroke="#6E9E8C" />
-        <text x="325" y="201" fill="#F1F4EC" fontSize="10.5" fontFamily="system-ui, sans-serif" textAnchor="middle">
-          {reviewLabels.reject}
+        <text x="58" y="210" fill="#E8F7E9" fontSize="11" fontFamily="system-ui, sans-serif">
+          {`1. ${reviewLabels.confirm}   ·   2. ${reviewLabels.morePhotos}   ·   3. ${reviewLabels.reject}`}
         </text>
       </svg>
     );
@@ -336,8 +332,8 @@ export function DiscoverExperience() {
           ))}
         </svg>
 
-        {/* Compact Hairline Header */}
-        <header className="relative z-20 flex min-h-[70px] items-center justify-between gap-2 border-b border-[#CFEADB]/20 px-4 py-2.5 sm:gap-3 sm:px-[6vw]">
+        {/* Compact Hairline Header (no isolated z-index stacking context so mix-blend-screen blends onto hero canvas) */}
+        <header className="relative flex min-h-[70px] items-center justify-between gap-2 border-b border-[#CFEADB]/20 px-4 py-2.5 sm:gap-3 sm:px-[6vw]">
           <a href="#top" className="min-w-0 shrink-0 text-[#F1F4EC] hover:text-[#B4E9C4]">
             <GeobalLogo showWordmark variant="blend" size="sm" className="[&_span:last-child]:max-[359px]:tracking-[0.14em]" />
           </a>
@@ -571,7 +567,7 @@ export function DiscoverExperience() {
             </div>
 
             <div className="lg:col-span-7">
-              <div className="overflow-hidden rounded-[8px] bg-[#051916] text-[#F1F4EC]">
+              <div data-is-simulated="true" className="overflow-hidden rounded-[8px] bg-[#051916] text-[#F1F4EC]">
                 <DemoIllustration
                   stage={stageId}
                   copy={stageCopy}
@@ -580,6 +576,7 @@ export function DiscoverExperience() {
                     headline: d.svgReviewHeadline,
                     model: d.svgReviewModel,
                     cause: d.svgReviewCause,
+                    actionsHeading: d.svgReviewActionsHeading,
                     confirm: d.svgReviewConfirm,
                     morePhotos: d.svgReviewMorePhotos,
                     reject: d.svgReviewReject
