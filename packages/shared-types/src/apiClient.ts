@@ -187,6 +187,60 @@ export interface RequestOptions {
 
 const MAX_BOUNDED_GET_RETRIES = 2;
 
+const SENSITIVE_KEY_PATTERN =
+  /(access_token|refresh_token|authorization|password|service_token|x-cropvision-service-token)/i;
+
+/**
+ * Rejects sensitive credential keys anywhere inside an offline mutation payload
+ * so bearer tokens, passwords, or internal service secrets are never queued.
+ */
+export function assertNoSensitivePayloadKeys(payload: unknown, path = "payload"): void {
+  if (!payload || typeof payload !== "object") return;
+  if (Array.isArray(payload)) {
+    payload.forEach((item, idx) => assertNoSensitivePayloadKeys(item, `${path}[${idx}]`));
+    return;
+  }
+  for (const [key, value] of Object.entries(payload as Record<string, unknown>)) {
+    if (SENSITIVE_KEY_PATTERN.test(key)) {
+      throw new Error(`Sensitive credential key "${key}" is prohibited in ${path}.`);
+    }
+    assertNoSensitivePayloadKeys(value, `${path}.${key}`);
+  }
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
+}
+
+/**
+ * Resolves the authorized API base URL from build-time env configuration or,
+ * strictly inside a browser session, an explicit loopback override for local
+ * synthetic verification (never permitting external origins or CropVision).
+ */
+export function resolveRuntimeApiBaseUrl(envUrl?: string): string | null {
+  const configured = (envUrl ?? "").trim();
+  if (configured) {
+    return validateApiBaseUrl(configured);
+  }
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const win = window as unknown as { __GEOBAL_API_URL__?: unknown };
+  const candidateFromWindow =
+    typeof win.__GEOBAL_API_URL__ === "string" ? win.__GEOBAL_API_URL__.trim() : "";
+  const candidateFromQuery = new URLSearchParams(window.location.search).get("apiBase")?.trim() ?? "";
+  const candidate = candidateFromWindow || candidateFromQuery;
+  if (!candidate) {
+    return null;
+  }
+  const validated = validateApiBaseUrl(candidate);
+  const parsed = new URL(validated);
+  if (!isLoopbackHostname(parsed.hostname)) {
+    throw new Error("Runtime API base override is restricted to loopback hosts only.");
+  }
+  return validated;
+}
+
 export function validateApiBaseUrl(rawUrl: string): string {
   if (!rawUrl || typeof rawUrl !== "string") {
     throw new Error("API baseUrl must be a non-empty string.");
@@ -319,6 +373,7 @@ export class GeobalApiClient {
           method,
           headers,
           body: encodedBody,
+          redirect: opts?.skipAuth ? "follow" : "error",
           signal: controller.signal
         });
         if (res.status === 401 && !opts?.skipAuth) {
@@ -527,10 +582,19 @@ export class GeobalApiClient {
     );
   }
 
+  listReviewQueue(page = 1, pageSize = 25, opts?: RequestOptions) {
+    return this.request<Record<string, unknown>>(
+      "GET",
+      `/api/v1/diagnoses/review-queue?page=${page}&page_size=${pageSize}`,
+      undefined,
+      opts
+    );
+  }
+
   reviewDiagnosis(diagnosisId: string, payload: Record<string, unknown>) {
     return this.request<Record<string, unknown>>(
       "POST",
-      `/api/v1/diagnoses/${encodeURIComponent(diagnosisId)}/review`,
+      `/api/v1/diagnoses/${encodeURIComponent(diagnosisId)}/expert-reviews`,
       payload
     );
   }

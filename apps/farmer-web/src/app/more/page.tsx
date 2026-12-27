@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useTranslation } from "@geobal/localization";
-import type { OfflineMutationState } from "@geobal/shared-types";
+import { GeobalApiError, type OfflineMutationState } from "@geobal/shared-types";
 import {
   Badge,
   Button,
@@ -12,6 +12,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Input,
   LanguageSwitcher,
   OfflineStaleBanner,
   ThemeToggle
@@ -52,11 +53,25 @@ export default function FarmerMorePage() {
     onnxGate,
     lastSyncSummary,
     lastWeatherSyncedAt,
+    apiConfigured,
+    apiClient,
+    isAuthenticated,
+    sessionEmail,
+    sessionAccountId,
+    sessionLoading,
+    sessionError,
+    signIn,
+    signOut,
     runSyncNow,
     resolveConflict,
     injectDemoConflict
   } = useOffline();
   const [syncing, setSyncing] = useState(false);
+  const [emailInput, setEmailInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
+  const [privacyStatus, setPrivacyStatus] = useState<string | null>(null);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState("");
 
   const handleSync = async () => {
     setSyncing(true);
@@ -64,6 +79,48 @@ export default function FarmerMorePage() {
       await runSyncNow();
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPrivacyStatus(null);
+    setPrivacyError(null);
+    const ok = await signIn(emailInput, passwordInput);
+    if (ok) {
+      setPasswordInput("");
+    }
+  };
+
+  const handleExport = async () => {
+    if (!apiClient || !isAuthenticated) return;
+    setPrivacyStatus("Exporting account data...");
+    setPrivacyError(null);
+    try {
+      const res = await apiClient.exportMe();
+      setPrivacyStatus(
+        `Account export received (no-store): ${Object.keys(res).length} top-level field(s).`
+      );
+    } catch (err) {
+      setPrivacyStatus(null);
+      setPrivacyError(
+        err instanceof GeobalApiError ? err.message : "Unable to export account data."
+      );
+    }
+  };
+
+  const handleDeletion = async () => {
+    if (!apiClient || !isAuthenticated) return;
+    setPrivacyStatus(null);
+    setPrivacyError(null);
+    try {
+      await apiClient.requestAccountDeletion(deleteConfirm.trim());
+      setPrivacyStatus("Account deletion request submitted.");
+      setDeleteConfirm("");
+    } catch (err) {
+      setPrivacyError(
+        err instanceof Error ? err.message : "Unable to submit deletion request."
+      );
     }
   };
 
@@ -125,8 +182,8 @@ export default function FarmerMorePage() {
               </div>
             </div>
             <CardDescription>
-              Persisted in {storageBackend} with per-mutation Idempotency-Key and manual conflict
-              resolution.
+              Persisted in {storageBackend} with per-mutation Idempotency-Key, owner-account binding,
+              and manual conflict resolution.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -134,6 +191,9 @@ export default function FarmerMorePage() {
               <p role="status" className="text-xs text-ink-secondary tabular-nums">
                 Last sync: {lastSyncSummary.synced} synced · {lastSyncSummary.conflicts} conflicts ·{" "}
                 {lastSyncSummary.failed} failed
+                {lastSyncSummary.skippedForeignAccount > 0
+                  ? ` · ${lastSyncSummary.skippedForeignAccount} skipped (different account)`
+                  : ""}
                 {lastSyncSummary.skippedOffline ? " (skipped while offline)." : "."}
               </p>
             )}
@@ -154,6 +214,7 @@ export default function FarmerMorePage() {
                       <p className="text-xs text-ink-secondary tabular-nums">
                         {item.endpoint} · Attempts: {item.attempts}/{item.maxAttempts} · Key:{" "}
                         {item.idempotencyKey.slice(0, 18)}…
+                        {item.ownerAccountId ? ` · Owner: ${item.ownerAccountId}` : ""}
                       </p>
                     </div>
                     <Badge variant={stateBadgeVariant(item.state)}>{item.state}</Badge>
@@ -201,34 +262,118 @@ export default function FarmerMorePage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Account &amp; Privacy Lifecycle</CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle>Account &amp; Privacy Lifecycle</CardTitle>
+              <Badge variant={isAuthenticated ? "healthy" : "info"}>
+                {isAuthenticated
+                  ? "Actual authorized data"
+                  : sessionLoading
+                    ? "Loading"
+                    : apiConfigured
+                      ? "Signed out"
+                      : "Preview only"}
+              </Badge>
+            </div>
             <CardDescription>
-              Server-enforced account access, export, and request-based deletion controls require
-              an active authenticated API session.
+              Server-enforced account access, export, and request-based deletion controls keep
+              bearer credentials strictly in memory (never in localStorage or Service Worker caches).
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3 text-xs text-ink-secondary">
+            {!isAuthenticated ? (
+              <form onSubmit={(e) => void handleSignIn(e)} className="flex flex-col gap-2">
+                <Input
+                  label="Email"
+                  type="email"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="farmer@example.invalid"
+                  required
+                />
+                <Input
+                  label="Password"
+                  type="password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  required
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    type="submit"
+                    disabled={sessionLoading || !apiConfigured}
+                  >
+                    {sessionLoading ? "Signing in..." : "Sign In"}
+                  </Button>
+                  {!apiConfigured && (
+                    <span>Preview only — configure API URL to authenticate.</span>
+                  )}
+                </div>
+              </form>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-border-subtle bg-canvas p-2.5">
+                <span>
+                  Authenticated as <strong className="text-ink-primary">{sessionEmail}</strong> (
+                  {sessionAccountId})
+                </span>
+                <Button size="sm" variant="outline" onClick={() => void signOut()}>
+                  Sign Out
+                </Button>
+              </div>
+            )}
+
+            {sessionError && (
+              <p role="alert" className="text-xs font-medium text-status-danger">
+                {sessionError}
+              </p>
+            )}
+            {privacyStatus && (
+              <p role="status" className="text-xs font-medium text-status-healthy">
+                {privacyStatus}
+              </p>
+            )}
+            {privacyError && (
+              <p role="alert" className="text-xs font-medium text-status-danger">
+                {privacyError}
+              </p>
+            )}
+
             <p>
               <strong className="text-ink-primary">Profile:</strong>{" "}
-              <code>GET/PATCH /api/v1/users/me</code> — Bearer credentials remain in memory only
-              (never stored in <code>localStorage</code> or Service Worker caches).
-            </p>
-            <p>
+              <code>GET/PATCH /api/v1/users/me</code> ·{" "}
               <strong className="text-ink-primary">Data Export:</strong>{" "}
-              <code>GET /api/v1/users/me/export</code> — Returned with{" "}
-              <code>Cache-Control: no-store</code>.
+              <code>GET /api/v1/users/me/export</code> (<code>Cache-Control: no-store</code>) ·{" "}
+              <strong className="text-ink-primary">Deletion:</strong>{" "}
+              <code>DELETE /api/v1/users/me</code> (<code>X-Confirm-Deletion: CONFIRM_DELETE_ACCOUNT</code>)
             </p>
-            <p>
-              <strong className="text-ink-primary">Deletion Request:</strong>{" "}
-              <code>DELETE /api/v1/users/me</code> — Request-based privacy erasure requiring
-              explicit <code>X-Confirm-Deletion: CONFIRM_DELETE_ACCOUNT</code> confirmation.
-            </p>
+
+            {isAuthenticated && (
+              <Input
+                label="Deletion confirmation token (type CONFIRM_DELETE_ACCOUNT)"
+                value={deleteConfirm}
+                onChange={(e) => setDeleteConfirm(e.target.value)}
+                placeholder="CONFIRM_DELETE_ACCOUNT"
+              />
+            )}
+
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled>
-                Export Account Data (Sign In Required)
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!isAuthenticated}
+                onClick={() => void handleExport()}
+              >
+                {isAuthenticated ? "Export Account Data" : "Export Account Data (Sign In Required)"}
               </Button>
-              <Button size="sm" variant="danger" disabled>
-                Request Account Deletion (Sign In Required)
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={!isAuthenticated || deleteConfirm.trim() !== "CONFIRM_DELETE_ACCOUNT"}
+                onClick={() => void handleDeletion()}
+              >
+                {isAuthenticated
+                  ? "Request Account Deletion"
+                  : "Request Account Deletion (Sign In Required)"}
               </Button>
             </div>
           </CardContent>

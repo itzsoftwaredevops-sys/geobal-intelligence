@@ -1,7 +1,8 @@
-/* GEOBAL FARMER Service Worker (Phase 13 — Offline-First & Scientific Honesty) */
+/* GEOBAL FARMER Service Worker (Phase 28 — Hardened Cache Isolation & Scientific Honesty) */
 
-const SHELL_CACHE = "geobal-farmer-shell-v1";
-const KB_CACHE = "geobal-farmer-kb-v1";
+const CACHE_PREFIX = "geobal-farmer-";
+const SHELL_CACHE = "geobal-farmer-shell-v2";
+const KB_CACHE = "geobal-farmer-kb-v2";
 const SHELL_ASSETS = [
   "/",
   "/farms",
@@ -11,6 +12,27 @@ const SHELL_ASSETS = [
   "/manifest.json",
   "/icons/geobal-icon.svg"
 ];
+
+function isCacheablePublicResponse(res) {
+  if (!res || !res.ok) return false;
+  const cc = (res.headers.get("cache-control") || "").toLowerCase();
+  if (cc.includes("no-store") || cc.includes("private")) return false;
+  const vary = (res.headers.get("vary") || "").toLowerCase();
+  if (vary.includes("authorization")) return false;
+  if (res.headers.has("set-cookie")) return false;
+  return true;
+}
+
+async function clearGeobalRuntimeCaches() {
+  const keys = await caches.keys();
+  await Promise.all(
+    keys
+      .filter((key) => key.startsWith(CACHE_PREFIX))
+      .map((key) => caches.delete(key))
+  );
+  const shell = await caches.open(SHELL_CACHE);
+  await shell.addAll(SHELL_ASSETS).catch(() => undefined);
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -28,7 +50,10 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== SHELL_CACHE && key !== KB_CACHE)
+            .filter(
+              (key) =>
+                key.startsWith(CACHE_PREFIX) && key !== SHELL_CACHE && key !== KB_CACHE
+            )
             .map((key) => caches.delete(key))
         )
       )
@@ -74,12 +99,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first with cache fallback ONLY for the public offline knowledge pack.
+  // Network-first with cache fallback ONLY for genuinely public offline knowledge packs.
   if (url.pathname.startsWith("/api/v1/advisor/knowledge-base/offline-pack")) {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          if (!req.headers.has("authorization") && isCacheablePublicResponse(res)) {
             const copy = res.clone();
             caches.open(KB_CACHE).then((cache) => cache.put(req, copy));
           }
@@ -100,7 +125,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          if (!req.headers.has("authorization") && isCacheablePublicResponse(res)) {
             const copy = res.clone();
             caches.open(SHELL_CACHE).then((cache) => cache.put(req, copy));
           }
@@ -121,7 +146,7 @@ self.addEventListener("fetch", (event) => {
       caches.match(req).then((cached) => {
         const networkPromise = fetch(req)
           .then((res) => {
-            if (res.ok) {
+            if (!req.headers.has("authorization") && isCacheablePublicResponse(res)) {
               const copy = res.clone();
               caches.open(SHELL_CACHE).then((cache) => cache.put(req, copy));
             }
@@ -147,7 +172,13 @@ self.addEventListener("sync", (event) => {
 });
 
 self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "SKIP_WAITING") {
+  if (!event.data || typeof event.data !== "object") {
+    return;
+  }
+  if (event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
+  }
+  if (event.data.type === "GEOBAL_LOGOUT" || event.data.type === "GEOBAL_CLEAR_PRIVATE_STATE") {
+    event.waitUntil(clearGeobalRuntimeCaches());
   }
 });

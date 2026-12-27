@@ -30,7 +30,7 @@ export default function ResearchModelsPage() {
           <MetricCard
             label="Trained Models"
             value={0}
-            sublabel="Honest baseline — Phase 5 pending"
+            sublabel="Honest baseline — NOT_TRAINED"
             provenance="OBSERVED"
           />
           <MetricCard
@@ -86,7 +86,7 @@ export default function ResearchModelsPage() {
           <CardContent>
             <EmptyState
               title="No training experiments logged"
-              description="MLflow-tracked training runs will appear here once dataset licenses are verified and Phase 5 training pipelines execute on approved compute."
+              description="MLflow-tracked training runs will appear here once dataset licenses are verified, operational holds are lifted, and authorized training pipelines execute on approved compute."
             />
           </CardContent>
         </Card>

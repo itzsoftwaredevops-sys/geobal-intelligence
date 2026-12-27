@@ -1,18 +1,26 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "@geobal/localization";
-import type { UiPreviewState } from "@geobal/shared-types";
+import {
+  GeobalApiClient,
+  GeobalApiError,
+  InMemorySessionStore,
+  resolveRuntimeApiBaseUrl,
+  type UiPreviewState
+} from "@geobal/shared-types";
 import {
   Badge,
   Button,
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
   EmptyState,
   ErrorState,
+  Input,
   LoadingSkeleton,
   MetricCard,
   NdviTrendChart,
@@ -26,9 +34,113 @@ import {
   SIMULATED_REGISTRY_FIELDS
 } from "@/lib/demoData";
 
+type LiveQueueStatus =
+  | "signed_out"
+  | "loading"
+  | "no_records"
+  | "unauthorized"
+  | "unavailable"
+  | "actual_data";
+
+interface QueueItemSummary {
+  id: string;
+  field_name?: string;
+  farm_name?: string;
+  assessment_status?: string;
+  severity_level?: string;
+  observed_at?: string;
+}
+
 export default function OperationsOverviewPage() {
   const { t } = useTranslation();
   const [viewMode, setViewMode] = useState<UiPreviewState>("ready");
+  const sessionRef = useRef(new InMemorySessionStore());
+  const [apiBaseUrl, setApiBaseUrl] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authEmail, setAuthEmail] = useState<string | null>(null);
+  const [queueStatus, setQueueStatus] = useState<LiveQueueStatus>("signed_out");
+  const [queueError, setQueueError] = useState<string | null>(null);
+  const [liveQueue, setLiveQueue] = useState<QueueItemSummary[]>([]);
+
+  useEffect(() => {
+    try {
+      setApiBaseUrl(resolveRuntimeApiBaseUrl(process.env.NEXT_PUBLIC_API_URL));
+    } catch {
+      setApiBaseUrl(null);
+    }
+  }, []);
+
+  const apiClient = useMemo(() => {
+    if (!apiBaseUrl) return null;
+    try {
+      return new GeobalApiClient({
+        baseUrl: apiBaseUrl,
+        session: sessionRef.current,
+        onSessionExpired: () => {
+          setAuthEmail(null);
+          setQueueStatus("unauthorized");
+          setQueueError("Session expired. Sign in again to access authorized queue data.");
+        }
+      });
+    } catch {
+      return null;
+    }
+  }, [apiBaseUrl]);
+
+  const loadAuthorizedQueue = async (client: GeobalApiClient) => {
+    setQueueStatus("loading");
+    setQueueError(null);
+    try {
+      const res = await client.listReviewQueue(1, 25);
+      const items = Array.isArray(res.data) ? (res.data as QueueItemSummary[]) : [];
+      setLiveQueue(items);
+      setQueueStatus(items.length === 0 ? "no_records" : "actual_data");
+    } catch (err) {
+      if (err instanceof GeobalApiError && (err.status === 401 || err.status === 403)) {
+        setQueueStatus("unauthorized");
+        setQueueError("Unauthorized: agronomist, extension officer, or org admin role required.");
+        return;
+      }
+      setQueueStatus("unavailable");
+      setQueueError(err instanceof Error ? err.message : "Operations API unavailable.");
+    }
+  };
+
+  const handleSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!apiClient) return;
+    setQueueStatus("loading");
+    setQueueError(null);
+    try {
+      await apiClient.login({ email: email.trim(), password });
+      setAuthEmail(email.trim());
+      setPassword("");
+      await loadAuthorizedQueue(apiClient);
+    } catch (err) {
+      setAuthEmail(null);
+      setQueueStatus(
+        err instanceof GeobalApiError && (err.status === 401 || err.status === 403)
+          ? "unauthorized"
+          : "unavailable"
+      );
+      setQueueError(err instanceof Error ? err.message : "Unable to authenticate.");
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      if (apiClient && sessionRef.current.isAuthenticated()) {
+        await apiClient.logout();
+      }
+    } finally {
+      sessionRef.current.clear();
+      setAuthEmail(null);
+      setLiveQueue([]);
+      setQueueStatus("signed_out");
+      setQueueError(null);
+    }
+  };
 
   const headerToggle = (
     <div className="flex items-center gap-1" role="group" aria-label="View mode">
@@ -50,7 +162,7 @@ export default function OperationsOverviewPage() {
   return (
     <OperationsShell
       pageTitle={t.nav.overview}
-      showSimulatedBanner={viewMode === "ready"}
+      showSimulatedBanner={queueStatus !== "actual_data" && viewMode === "ready"}
       headerActions={headerToggle}
     >
       {viewMode === "loading" && (
@@ -65,7 +177,7 @@ export default function OperationsOverviewPage() {
 
       {viewMode === "error" && (
         <ErrorState
-          message="Operations API (/api/v1/diagnoses) is unreachable or unauthenticated in offline preview mode."
+          message="Operations API (/api/v1/diagnoses/review-queue) is unreachable or unauthenticated in offline preview mode."
           requestId="req-ops-preview-402"
           onRetry={() => setViewMode("ready")}
         />
@@ -80,18 +192,115 @@ export default function OperationsOverviewPage() {
 
       {viewMode === "ready" && (
         <div className="flex flex-col gap-6">
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>Authorized Operations API Session</CardTitle>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant="neutral">Provider inactive (weather/satellite)</Badge>
+                  <Badge variant={queueStatus === "actual_data" ? "healthy" : "info"}>
+                    {queueStatus === "actual_data"
+                      ? "Actual authorized data"
+                      : queueStatus === "loading"
+                        ? "Loading"
+                        : queueStatus === "no_records"
+                          ? "No records"
+                          : queueStatus === "unauthorized"
+                            ? "Unauthorized"
+                            : queueStatus === "unavailable"
+                              ? "Service unavailable"
+                              : apiClient
+                                ? "Signed out"
+                                : "Preview only"}
+                  </Badge>
+                </div>
+              </div>
+              <CardDescription>
+                Connects via shared GeobalApiClient with in-memory credentials only to{" "}
+                <code>/api/v1/diagnoses/review-queue</code>.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {!authEmail ? (
+                <form
+                  onSubmit={(e) => void handleSignIn(e)}
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end"
+                >
+                  <Input
+                    label="Operations email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="agronomist@example.invalid"
+                    required
+                  />
+                  <Input
+                    label="Password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <Button type="submit" size="sm" disabled={!apiClient || queueStatus === "loading"}>
+                    {queueStatus === "loading" ? "Loading..." : "Sign In & Load Queue"}
+                  </Button>
+                </form>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
+                  <span>
+                    Signed in as <strong className="text-ink-primary">{authEmail}</strong>
+                  </span>
+                  <Button size="sm" variant="outline" onClick={() => void handleSignOut()}>
+                    Sign Out
+                  </Button>
+                </div>
+              )}
+              {queueError && (
+                <p role="alert" className="text-xs font-medium text-status-danger">
+                  {queueError}
+                </p>
+              )}
+              {queueStatus === "actual_data" && (
+                <div className="flex flex-col gap-2">
+                  {liveQueue.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-border-subtle p-3 text-sm"
+                    >
+                      <div>
+                        <p className="font-semibold text-ink-primary">
+                          {item.field_name ?? "Field"} — {item.farm_name ?? "Farm"}
+                        </p>
+                        <p className="text-xs text-ink-secondary">
+                          {item.severity_level ?? "—"} · {item.observed_at ?? ""}
+                        </p>
+                      </div>
+                      <Badge variant="healthy">{item.assessment_status ?? "AUTHORIZED"}</Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {queueStatus === "no_records" && (
+                <EmptyState
+                  title="No pending review records"
+                  description="Your authorized tenant queue returned zero unconfirmed diagnoses."
+                />
+              )}
+            </CardContent>
+          </Card>
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
               label="Registered Fields"
-              value={SIMULATED_REGISTRY_FIELDS.length}
-              sublabel="Demo cooperative fixtures"
-              provenance="SIMULATED"
+              value={queueStatus === "actual_data" ? "—" : SIMULATED_REGISTRY_FIELDS.length}
+              sublabel={queueStatus === "actual_data" ? "See Farms tab" : "Preview only (demo fixture)"}
+              provenance={queueStatus === "actual_data" ? "OBSERVED" : "SIMULATED"}
             />
             <MetricCard
               label="Pending Expert Reviews"
-              value={SIMULATED_OBSERVATIONS.length}
-              sublabel="Requires agronomist sign-off"
-              provenance="SIMULATED"
+              value={queueStatus === "actual_data" ? liveQueue.length : SIMULATED_OBSERVATIONS.length}
+              sublabel={queueStatus === "actual_data" ? "Actual authorized data" : "Preview only (demo fixture)"}
+              provenance={queueStatus === "actual_data" ? "OBSERVED" : "SIMULATED"}
             />
             <MetricCard
               label="CropVision Status"
@@ -102,7 +311,7 @@ export default function OperationsOverviewPage() {
             <MetricCard
               label="Cloud-Masked Scenes"
               value={SIMULATED_NDVI_SERIES.filter((p) => p.cloudMasked).length}
-              sublabel="SCL quality gate (< 70%)"
+              sublabel="Provider inactive (demo series)"
               provenance="SIMULATED"
             />
           </div>
@@ -111,7 +320,7 @@ export default function OperationsOverviewPage() {
             <div className="xl:col-span-2">
               <NdviTrendChart
                 title="Mean Field NDVI (Demo Series)"
-                subtitle="Sentinel-2 SCL cloud-masked preview — simulated fixture"
+                subtitle="Sentinel-2 provider inactive — simulated fixture"
                 points={SIMULATED_NDVI_SERIES}
                 isSimulated
               />
@@ -130,7 +339,7 @@ export default function OperationsOverviewPage() {
 
           <Card>
             <CardHeader className="flex-row items-center justify-between space-y-0">
-              <CardTitle>Recent Surveillance Queue</CardTitle>
+              <CardTitle>Recent Surveillance Queue (Preview only)</CardTitle>
               <Link href="/surveillance" className="text-sm font-medium text-brand-primary hover:underline">
                 Open Workbench
               </Link>

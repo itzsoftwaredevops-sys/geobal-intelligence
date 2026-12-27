@@ -1,8 +1,9 @@
-import type {
-  ConflictResolutionStrategy,
-  OfflineMutationKind,
-  QueuedMutationRecord,
-  SyncStatus
+import {
+  assertNoSensitivePayloadKeys,
+  type ConflictResolutionStrategy,
+  type OfflineMutationKind,
+  type QueuedMutationRecord,
+  type SyncStatus
 } from "@geobal/shared-types";
 import type { OfflineStore } from "./indexedDbStore";
 
@@ -18,6 +19,7 @@ export interface OfflineSyncTransport {
 
 export interface SyncRunSummary {
   skippedOffline: boolean;
+  skippedForeignAccount: number;
   attempted: number;
   synced: number;
   conflicts: number;
@@ -40,9 +42,12 @@ export async function enqueueOfflineMutation(
     method?: "POST" | "PATCH";
     label: string;
     payload: Record<string, unknown>;
+    ownerAccountId?: string | null;
+    ownerTenantId?: string | null;
     maxAttempts?: number;
   }
 ): Promise<QueuedMutationRecord> {
+  assertNoSensitivePayloadKeys(input.payload);
   const now = new Date().toISOString();
   const id =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -57,6 +62,8 @@ export async function enqueueOfflineMutation(
     method: input.method ?? "POST",
     label: input.label,
     payload: input.payload,
+    ownerAccountId: input.ownerAccountId ?? null,
+    ownerTenantId: input.ownerTenantId ?? null,
     state: "PENDING",
     attempts: 0,
     maxAttempts: input.maxAttempts ?? 5,
@@ -94,6 +101,7 @@ export function createFetchSyncTransport(
         const res = await fetch(`${base}${mutation.endpoint}`, {
           method: mutation.method,
           headers,
+          redirect: token ? "error" : "follow",
           body: JSON.stringify(mutation.payload),
           signal: controller.signal
         });
@@ -143,29 +151,61 @@ export async function syncPendingMutations(
     isOnline: boolean;
     requireAuth?: boolean;
     hasAuthSession?: boolean;
+    activeAccountId?: string | null;
+    activeTenantId?: string | null;
     onSessionExpired?: () => void;
   }
 ): Promise<SyncRunSummary> {
   if (!options.isOnline) {
-    return { skippedOffline: true, attempted: 0, synced: 0, conflicts: 0, failed: 0 };
+    return {
+      skippedOffline: true,
+      skippedForeignAccount: 0,
+      attempted: 0,
+      synced: 0,
+      conflicts: 0,
+      failed: 0
+    };
   }
   if (options.requireAuth && !options.hasAuthSession) {
     options.onSessionExpired?.();
-    return { skippedOffline: false, attempted: 0, synced: 0, conflicts: 0, failed: 0 };
+    return {
+      skippedOffline: false,
+      skippedForeignAccount: 0,
+      attempted: 0,
+      synced: 0,
+      conflicts: 0,
+      failed: 0
+    };
   }
 
   const all = await store.listMutations();
-  const candidates = all.filter(
+  const eligible = all.filter(
     (m) =>
       m.state === "PENDING" ||
       (m.state === "FAILED" && m.attempts < m.maxAttempts)
   );
 
+  let attempted = 0;
+  let skippedForeignAccount = 0;
   let synced = 0;
   let conflicts = 0;
   let failed = 0;
 
-  for (const item of candidates) {
+  for (const item of eligible) {
+    const accountMismatch =
+      Boolean(item.ownerAccountId) &&
+      Boolean(options.activeAccountId || options.requireAuth) &&
+      item.ownerAccountId !== (options.activeAccountId ?? null);
+    const tenantMismatch =
+      Boolean(item.ownerTenantId) &&
+      Boolean(options.activeTenantId) &&
+      item.ownerTenantId !== options.activeTenantId;
+    if (accountMismatch || tenantMismatch) {
+      skippedForeignAccount += 1;
+      continue;
+    }
+
+    attempted += 1;
     const now = new Date().toISOString();
     const syncing: QueuedMutationRecord = {
       ...item,
@@ -223,7 +263,8 @@ export async function syncPendingMutations(
       continue;
     }
 
-    // Non-retryable client errors (except 408/429).
+    // Ambiguous network/timeout errors (status 0) preserve the original idempotencyKey
+    // and stop without auto-looping retries in the same sync run.
     const isNonRetryableClientError =
       result.status >= 400 &&
       result.status < 500 &&
@@ -241,7 +282,8 @@ export async function syncPendingMutations(
 
   return {
     skippedOffline: false,
-    attempted: candidates.length,
+    skippedForeignAccount,
+    attempted,
     synced,
     conflicts,
     failed

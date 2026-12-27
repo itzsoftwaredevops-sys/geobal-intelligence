@@ -135,7 +135,7 @@ export default function CommandConsolePage() {
                 value={provenanceFilter}
                 onChange={(e) => setProvenanceFilter(e.target.value)}
                 options={[
-                  { value: "SIMULATED", label: "SIMULATED (Phase 1 preview)" },
+                  { value: "SIMULATED", label: "SIMULATED (preview fixture)" },
                   { value: "OBSERVED", label: "OBSERVED (0 live records)" },
                   { value: "MODEL_ESTIMATE", label: "MODEL_ESTIMATE (0 live records)" },
                   { value: "FORECAST", label: "FORECAST (0 live records)" }
@@ -151,7 +151,7 @@ export default function CommandConsolePage() {
             <CardContent className="flex items-start gap-2.5 p-4 text-xs text-ink-secondary">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" aria-hidden="true" />
               <p>
-                MapLibre GL JS vector-tile layers bind to live PostGIS aggregates in Phase 8 &amp; Phase 12. No real-world national statistics are displayed here.
+                Live vector-tile layers and PostGIS aggregates are inactive pending external map-provider licensing and authorized cohort activation. No real-world national statistics are displayed here.
               </p>
             </CardContent>
           </Card>
@@ -174,7 +174,7 @@ export default function CommandConsolePage() {
                     No {provenanceFilter} data ingested yet
                   </p>
                   <p className="mt-1 max-w-sm text-sm text-ink-secondary">
-                    Real regional indicators remain empty until Phase 8–12 data pipelines and authorized farm cohorts are active.
+                    Real regional indicators remain empty until authorized data pipelines and approved farm cohorts are activated.
                   </p>
                 </div>
               ) : (

@@ -203,6 +203,8 @@ export interface QueuedMutationRecord {
   method: "POST" | "PATCH";
   label: string;
   payload: Record<string, unknown>;
+  ownerAccountId?: string | null;
+  ownerTenantId?: string | null;
   state: OfflineMutationState;
   attempts: number;
   maxAttempts: number;

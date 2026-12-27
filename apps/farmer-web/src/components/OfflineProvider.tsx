@@ -2,16 +2,20 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@geobal/localization";
-import type {
-  ConflictResolutionStrategy,
-  CropCode,
-  FieldRecord,
-  LocalImageDraftRecord,
-  OfflineKnowledgePackCache,
-  OnDeviceOnnxGateStatus,
-  QueuedMutationRecord,
-  SupportedLocale,
-  SyncStatus
+import {
+  GeobalApiClient,
+  GeobalApiError,
+  InMemorySessionStore,
+  resolveRuntimeApiBaseUrl,
+  type ConflictResolutionStrategy,
+  type CropCode,
+  type FieldRecord,
+  type LocalImageDraftRecord,
+  type OfflineKnowledgePackCache,
+  type OnDeviceOnnxGateStatus,
+  type QueuedMutationRecord,
+  type SupportedLocale,
+  type SyncStatus
 } from "@geobal/shared-types";
 import { buildBundledOfflinePack } from "@/lib/offline/defaultOfflinePack";
 import { createOfflineStore, type OfflineStore } from "@/lib/offline/indexedDbStore";
@@ -41,6 +45,17 @@ interface OfflineContextValue {
   onnxGate: OnDeviceOnnxGateStatus;
   lastSyncSummary: SyncRunSummary | null;
   lastWeatherSyncedAt: string | null;
+  apiConfigured: boolean;
+  apiBaseUrl: string | null;
+  apiClient: GeobalApiClient | null;
+  isAuthenticated: boolean;
+  sessionAccountId: string | null;
+  sessionTenantId: string | null;
+  sessionEmail: string | null;
+  sessionLoading: boolean;
+  sessionError: string | null;
+  signIn: (email: string, password: string) => Promise<boolean>;
+  signOut: () => Promise<void>;
   toggleSimulatedOffline: () => void;
   queueFieldDraft: (input: { name: string; crop: CropCode; areaHa?: number }) => Promise<void>;
   queueObservationCapture: (draft: LocalImageDraftRecord) => Promise<void>;
@@ -65,9 +80,16 @@ const DEFAULT_ONNX_GATE: OnDeviceOnnxGateStatus = evaluateOnDeviceOnnxGate({
   validatedManifest: null
 });
 
+function notifySwClearPrivateState(): void {
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    navigator.serviceWorker.controller?.postMessage({ type: "GEOBAL_LOGOUT" });
+  }
+}
+
 export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const { locale } = useTranslation();
   const storeRef = useRef<OfflineStore | null>(null);
+  const sessionStoreRef = useRef<InMemorySessionStore>(new InMemorySessionStore());
 
   const [storageBackend, setStorageBackend] = useState<"indexeddb" | "memory">("memory");
   const [browserOnline, setBrowserOnline] = useState(true);
@@ -83,7 +105,37 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const [lastSyncSummary, setLastSyncSummary] = useState<SyncRunSummary | null>(null);
   const [lastWeatherSyncedAt, setLastWeatherSyncedAt] = useState<string | null>(null);
 
+  const [apiBaseUrl, setApiBaseUrl] = useState<string | null>(null);
+  const [sessionAccountId, setSessionAccountId] = useState<string | null>(null);
+  const [sessionTenantId, setSessionTenantId] = useState<string | null>(null);
+  const [sessionEmail, setSessionEmail] = useState<string | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+
   const isEffectivelyOnline = browserOnline && !simulatedOffline;
+
+  const clearLocalSession = useCallback(() => {
+    sessionStoreRef.current.clear();
+    setIsAuthenticated(false);
+    setSessionAccountId(null);
+    setSessionTenantId(null);
+    setSessionEmail(null);
+    notifySwClearPrivateState();
+  }, []);
+
+  const apiClient = useMemo(() => {
+    if (!apiBaseUrl) return null;
+    try {
+      return new GeobalApiClient({
+        baseUrl: apiBaseUrl,
+        session: sessionStoreRef.current,
+        onSessionExpired: clearLocalSession
+      });
+    } catch {
+      return null;
+    }
+  }, [apiBaseUrl, clearLocalSession]);
 
   const reloadFromStore = useCallback(
     async (store: OfflineStore, activeLocale: SupportedLocale) => {
@@ -111,15 +163,86 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const signIn = useCallback(
+    async (email: string, password: string): Promise<boolean> => {
+      if (!apiClient) {
+        setSessionError("API base URL is not configured; preview mode remains active.");
+        return false;
+      }
+      setSessionLoading(true);
+      setSessionError(null);
+      try {
+        const loginRes = await apiClient.login({ email: email.trim(), password });
+        let accountId =
+          typeof loginRes.user_id === "string"
+            ? loginRes.user_id
+            : null;
+        let tenantId =
+          typeof loginRes.organization_id === "string"
+            ? loginRes.organization_id
+            : null;
+        let resolvedEmail = email.trim();
+        try {
+          const me = await apiClient.getMe();
+          if (typeof me.id === "string") accountId = me.id;
+          if (typeof me.email === "string") resolvedEmail = me.email;
+          if (typeof me.organization_id === "string") tenantId = me.organization_id;
+        } catch {
+          // If /users/me fails right after login, keep verified token subject fallback if present.
+        }
+        setSessionAccountId(accountId ?? resolvedEmail);
+        setSessionTenantId(tenantId);
+        setSessionEmail(resolvedEmail);
+        setIsAuthenticated(sessionStoreRef.current.isAuthenticated());
+        return true;
+      } catch (err) {
+        clearLocalSession();
+        if (err instanceof GeobalApiError) {
+          setSessionError(
+            err.status === 401 || err.status === 403
+              ? "Unauthorized: invalid credentials or access denied."
+              : err.message
+          );
+        } else {
+          setSessionError("Unable to sign in right now. Service may be unavailable.");
+        }
+        return false;
+      } finally {
+        setSessionLoading(false);
+      }
+    },
+    [apiClient, clearLocalSession]
+  );
+
+  const signOut = useCallback(async (): Promise<void> => {
+    try {
+      if (apiClient && sessionStoreRef.current.isAuthenticated()) {
+        await apiClient.logout();
+      }
+    } catch {
+      // Always clear in-memory session and notify SW even if server logout fails.
+    } finally {
+      clearLocalSession();
+      setSessionError(null);
+    }
+  }, [apiClient, clearLocalSession]);
+
   const runSyncNow = useCallback(async (): Promise<SyncRunSummary> => {
     const store = storeRef.current;
     if (!store) {
-      return { skippedOffline: true, attempted: 0, synced: 0, conflicts: 0, failed: 0 };
+      return {
+        skippedOffline: true,
+        skippedForeignAccount: 0,
+        attempted: 0,
+        synced: 0,
+        conflicts: 0,
+        failed: 0
+      };
     }
-    const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "";
-    if (!apiBase) {
+    if (!apiBaseUrl) {
       const summary: SyncRunSummary = {
         skippedOffline: !isEffectivelyOnline,
+        skippedForeignAccount: 0,
         attempted: 0,
         synced: 0,
         conflicts: 0,
@@ -128,14 +251,38 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       setLastSyncSummary(summary);
       return summary;
     }
-    const transport = createFetchSyncTransport(apiBase);
+    const transport = createFetchSyncTransport(apiBaseUrl, () =>
+      sessionStoreRef.current.getToken()
+    );
     const summary = await syncPendingMutations(store, transport, {
-      isOnline: isEffectivelyOnline
+      isOnline: isEffectivelyOnline,
+      requireAuth: true,
+      hasAuthSession: sessionStoreRef.current.isAuthenticated(),
+      activeAccountId: sessionAccountId,
+      activeTenantId: sessionTenantId,
+      onSessionExpired: clearLocalSession
     });
     setLastSyncSummary(summary);
     await reloadFromStore(store, locale);
     return summary;
-  }, [isEffectivelyOnline, locale, reloadFromStore]);
+  }, [
+    apiBaseUrl,
+    clearLocalSession,
+    isEffectivelyOnline,
+    locale,
+    reloadFromStore,
+    sessionAccountId,
+    sessionTenantId
+  ]);
+
+  useEffect(() => {
+    try {
+      setApiBaseUrl(resolveRuntimeApiBaseUrl(process.env.NEXT_PUBLIC_API_URL));
+    } catch (err) {
+      setApiBaseUrl(null);
+      setSessionError(err instanceof Error ? err.message : "Invalid API base URL.");
+    }
+  }, []);
 
   useEffect(() => {
     const store = createOfflineStore();
@@ -151,7 +298,9 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
 
     void reloadFromStore(store, locale);
     void registerServiceWorkerAndBackgroundSync().then((res) => setSwStatus(res));
+  }, [locale, reloadFromStore]);
 
+  useEffect(() => {
     const handleOnline = () => {
       setBrowserOnline(true);
       void runSyncNow();
@@ -181,7 +330,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         navigator.serviceWorker.removeEventListener("message", handleSwMessage);
       }
     };
-  }, [locale, reloadFromStore, runSyncNow]);
+  }, [runSyncNow]);
 
   const queueFieldDraft = useCallback(
     async (input: { name: string; crop: CropCode; areaHa?: number }) => {
@@ -209,6 +358,8 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         kind: "FIELD_DRAFT_CREATE",
         endpoint: "/api/v1/fields/",
         label: `New field draft: ${fieldRecord.name} (${fieldRecord.crop})`,
+        ownerAccountId: sessionAccountId,
+        ownerTenantId: sessionTenantId,
         payload: {
           name: fieldRecord.name,
           crop_code: fieldRecord.crop,
@@ -217,7 +368,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       });
       await reloadFromStore(store, locale);
     },
-    [locale, reloadFromStore]
+    [locale, reloadFromStore, sessionAccountId, sessionTenantId]
   );
 
   const queueObservationCapture = useCallback(
@@ -229,6 +380,8 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         kind: "OBSERVATION_CREATE",
         endpoint: "/api/v1/crop-health/observations",
         label: `Crop photo draft: ${draft.fileName} (${Math.max(1, Math.round(draft.compressedBytes / 1024))} KB)`,
+        ownerAccountId: sessionAccountId,
+        ownerTenantId: sessionTenantId,
         payload: {
           crop_code: draft.cropCode,
           file_name: draft.fileName,
@@ -239,7 +392,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       });
       await reloadFromStore(store, locale);
     },
-    [locale, reloadFromStore]
+    [locale, reloadFromStore, sessionAccountId, sessionTenantId]
   );
 
   const queueAdvisorQuestion = useCallback(
@@ -250,6 +403,8 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
         kind: "ADVISOR_MESSAGE",
         endpoint: "/api/v1/advisor/sessions",
         label: `Advisory question (${cropCode}): ${question.slice(0, 48)}`,
+        ownerAccountId: sessionAccountId,
+        ownerTenantId: sessionTenantId,
         payload: {
           message: question.trim(),
           crop_code: cropCode,
@@ -258,7 +413,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       });
       await reloadFromStore(store, locale);
     },
-    [locale, reloadFromStore]
+    [locale, reloadFromStore, sessionAccountId, sessionTenantId]
   );
 
   const resolveConflict = useCallback(
@@ -279,6 +434,8 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       kind: "FIELD_DRAFT_CREATE",
       endpoint: "/api/v1/fields/",
       label: "SIMULATED conflict: East Ridge Maize Block area update",
+      ownerAccountId: sessionAccountId,
+      ownerTenantId: sessionTenantId,
       payload: { name: "East Ridge Maize Block", area_ha: 2.4, simulated_demo: true }
     });
     await store.putMutation({
@@ -291,7 +448,7 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       serverSnapshot: { name: "East Ridge Maize Block", area_ha: 2.1, updated_at: now }
     });
     await reloadFromStore(store, locale);
-  }, [locale, reloadFromStore]);
+  }, [locale, reloadFromStore, sessionAccountId, sessionTenantId]);
 
   const refreshKnowledgePack = useCallback(
     async (targetLocale: SupportedLocale) => {
@@ -328,6 +485,17 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       onnxGate,
       lastSyncSummary,
       lastWeatherSyncedAt,
+      apiConfigured: Boolean(apiBaseUrl && apiClient),
+      apiBaseUrl,
+      apiClient,
+      isAuthenticated,
+      sessionAccountId,
+      sessionTenantId,
+      sessionEmail,
+      sessionLoading,
+      sessionError,
+      signIn,
+      signOut,
       toggleSimulatedOffline,
       queueFieldDraft,
       queueObservationCapture,
@@ -351,6 +519,16 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
       onnxGate,
       lastSyncSummary,
       lastWeatherSyncedAt,
+      apiBaseUrl,
+      apiClient,
+      isAuthenticated,
+      sessionAccountId,
+      sessionTenantId,
+      sessionEmail,
+      sessionLoading,
+      sessionError,
+      signIn,
+      signOut,
       toggleSimulatedOffline,
       queueFieldDraft,
       queueObservationCapture,
