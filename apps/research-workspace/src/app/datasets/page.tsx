@@ -35,34 +35,55 @@ export default function ResearchDatasetsPage() {
           </CardContent>
         </Card>
 
-        <TableContainer>
-          <TableHead>
-            <tr>
-              <TableHeaderCell>Dataset</TableHeaderCell>
-              <TableHeaderCell>Crops</TableHeaderCell>
-              <TableHeaderCell>Capture Type</TableHeaderCell>
-              <TableHeaderCell>License Gate</TableHeaderCell>
-              <TableHeaderCell>Downloaded</TableHeaderCell>
-              <TableHeaderCell>Bias / Domain Shift Notes</TableHeaderCell>
-            </tr>
-          </TableHead>
-          <TableBody>
-            {DATASET_CANDIDATES.map((ds) => (
-              <tr key={ds.id}>
-                <TableCell className="font-semibold">{ds.name}</TableCell>
-                <TableCell>{ds.cropsCovered}</TableCell>
-                <TableCell>{ds.captureType}</TableCell>
-                <TableCell>
+        <div className="flex flex-col gap-3 md:hidden" aria-label="Dataset candidates list">
+          {DATASET_CANDIDATES.map((ds) => (
+            <Card key={`mob-${ds.id}`}>
+              <CardContent className="flex flex-col gap-2 p-4 text-sm">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <p className="font-semibold text-ink-primary">{ds.name}</p>
                   <Badge variant={ds.licenseStatus === "VERIFIED_APPROVED" ? "healthy" : "warning"}>
                     {ds.licenseStatus}
                   </Badge>
-                </TableCell>
-                <TableCell className="tabular-nums">{ds.downloadedBytes} B</TableCell>
-                <TableCell className="max-w-xs text-xs text-ink-secondary">{ds.domainShiftNotes}</TableCell>
+                </div>
+                <p className="text-xs text-ink-secondary">
+                  {ds.cropsCovered} · {ds.captureType} · <span className="tabular-nums">{ds.downloadedBytes} B</span>
+                </p>
+                <p className="text-xs leading-relaxed text-ink-secondary">{ds.domainShiftNotes}</p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+
+        <div className="hidden md:block">
+          <TableContainer ariaLabel="Dataset candidates comparison table">
+            <TableHead>
+              <tr>
+                <TableHeaderCell>Dataset</TableHeaderCell>
+                <TableHeaderCell>Crops</TableHeaderCell>
+                <TableHeaderCell>Capture Type</TableHeaderCell>
+                <TableHeaderCell>License Gate</TableHeaderCell>
+                <TableHeaderCell>Downloaded</TableHeaderCell>
+                <TableHeaderCell>Bias / Domain Shift Notes</TableHeaderCell>
               </tr>
-            ))}
-          </TableBody>
-        </TableContainer>
+            </TableHead>
+            <TableBody>
+              {DATASET_CANDIDATES.map((ds) => (
+                <tr key={ds.id}>
+                  <TableCell className="font-semibold">{ds.name}</TableCell>
+                  <TableCell>{ds.cropsCovered}</TableCell>
+                  <TableCell>{ds.captureType}</TableCell>
+                  <TableCell>
+                    <Badge variant={ds.licenseStatus === "VERIFIED_APPROVED" ? "healthy" : "warning"}>
+                      {ds.licenseStatus}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="tabular-nums">{ds.downloadedBytes} B</TableCell>
+                  <TableCell className="max-w-xs text-xs text-ink-secondary">{ds.domainShiftNotes}</TableCell>
+                </tr>
+              ))}
+            </TableBody>
+          </TableContainer>
+        </div>
       </div>
     </ResearchShell>
   );

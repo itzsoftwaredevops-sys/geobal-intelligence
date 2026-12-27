@@ -77,6 +77,106 @@ function renderDiamondPoints(cx: number, cy: number, r: number): string {
   return `${cx},${cy - r} ${cx + r},${cy} ${cx},${cy + r} ${cx - r},${cy}`;
 }
 
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+function boxesOverlap(a: Box, b: Box, pad = 2): boolean {
+  return (
+    a.left < b.right + pad &&
+    a.right + pad > b.left &&
+    a.top < b.bottom + pad &&
+    a.bottom + pad > b.top
+  );
+}
+
+function getMarkerRadius(cell: DerivedCommandCell, layer: CommandLayer, isActive: boolean): number {
+  if (cell.suppressed) return isActive ? 30 : 25;
+  if (layer === "alerts") return 22 + Math.min(14, (cell.activeAlerts ?? 0) * 3.5) + (isActive ? 3 : 0);
+  if (layer === "ndvi") return isActive ? 33 : 28;
+  if (cell.riskLevel === "high") return isActive ? 34 : 28;
+  if (cell.riskLevel === "moderate") return isActive ? 28 : 23;
+  return isActive ? 32 : 26;
+}
+
+interface LabelPlacement {
+  x: number;
+  y: number;
+  anchor: "middle" | "start" | "end";
+  text: string;
+  box: Box;
+}
+
+function computeLabelPlacements(
+  cells: DerivedCommandCell[],
+  layer: CommandLayer,
+  activeCellId: string | undefined,
+  cropNames: Record<string, string>
+): Map<string, LabelPlacement> {
+  const markerBoxes: Array<{ id: string; box: Box; r: number }> = cells.map((cell) => {
+    const r = getMarkerRadius(cell, layer, cell.id === activeCellId);
+    return {
+      id: cell.id,
+      r,
+      box: { left: cell.svgX - r, right: cell.svgX + r, top: cell.svgY - r, bottom: cell.svgY + r }
+    };
+  });
+  const placedLabels: Box[] = [];
+  const result = new Map<string, LabelPlacement>();
+
+  // Deterministic order: place largest markers' labels first so crowded neighbors yield cleanly.
+  const ordered = [...cells].sort((a, b) => {
+    const ra = getMarkerRadius(a, layer, a.id === activeCellId);
+    const rb = getMarkerRadius(b, layer, b.id === activeCellId);
+    return rb - ra || a.id.localeCompare(b.id);
+  });
+
+  for (const cell of ordered) {
+    const text = `${cropNames[cell.primaryCrop] ?? cell.primaryCrop}${cell.suppressed ? " (k<10)" : ` (n=${cell.farmClusterCount})`}`;
+    const r = getMarkerRadius(cell, layer, cell.id === activeCellId);
+    const w = Math.max(54, text.length * 6.4 + 8);
+    const h = 14;
+    const gap = 8;
+
+    const candidates: Array<{ x: number; y: number; anchor: "middle" | "start" | "end"; box: Box }> = [
+      // Below
+      { x: cell.svgX, y: cell.svgY + r + gap + 9, anchor: "middle", box: { left: cell.svgX - w / 2, right: cell.svgX + w / 2, top: cell.svgY + r + gap - 1, bottom: cell.svgY + r + gap + h - 1 } },
+      // Above
+      { x: cell.svgX, y: cell.svgY - r - gap, anchor: "middle", box: { left: cell.svgX - w / 2, right: cell.svgX + w / 2, top: cell.svgY - r - gap - h + 2, bottom: cell.svgY - r - gap + 2 } },
+      // Right
+      { x: cell.svgX + r + gap, y: cell.svgY + 4, anchor: "start", box: { left: cell.svgX + r + gap, right: cell.svgX + r + gap + w, top: cell.svgY - h / 2 + 2, bottom: cell.svgY + h / 2 + 2 } },
+      // Left
+      { x: cell.svgX - r - gap, y: cell.svgY + 4, anchor: "end", box: { left: cell.svgX - r - gap - w, right: cell.svgX - r - gap, top: cell.svgY - h / 2 + 2, bottom: cell.svgY + h / 2 + 2 } },
+      // Bottom-right
+      { x: cell.svgX + r * 0.65, y: cell.svgY + r + gap + 9, anchor: "start", box: { left: cell.svgX + r * 0.65, right: cell.svgX + r * 0.65 + w, top: cell.svgY + r + gap - 1, bottom: cell.svgY + r + gap + h - 1 } },
+      // Top-left
+      { x: cell.svgX - r * 0.65, y: cell.svgY - r - gap, anchor: "end", box: { left: cell.svgX - r * 0.65 - w, right: cell.svgX - r * 0.65, top: cell.svgY - r - gap - h + 2, bottom: cell.svgY - r - gap + 2 } },
+      // Bottom-left
+      { x: cell.svgX - r * 0.4, y: cell.svgY + r + gap + 9, anchor: "end", box: { left: cell.svgX - r * 0.4 - w, right: cell.svgX - r * 0.4, top: cell.svgY + r + gap - 1, bottom: cell.svgY + r + gap + h - 1 } },
+      // Top-right
+      { x: cell.svgX + r * 0.4, y: cell.svgY - r - gap, anchor: "start", box: { left: cell.svgX + r * 0.4, right: cell.svgX + r * 0.4 + w, top: cell.svgY - r - gap - h + 2, bottom: cell.svgY - r - gap + 2 } }
+    ];
+
+    const chosen =
+      candidates.find(
+        (c) =>
+          c.box.left >= 6 &&
+          c.box.right <= 414 &&
+          c.box.top >= 10 &&
+          c.box.bottom <= 302 &&
+          !markerBoxes.some((mb) => boxesOverlap(c.box, mb.box, 4)) &&
+          !placedLabels.some((lb) => boxesOverlap(c.box, lb, 4))
+      ) ?? candidates[0]!;
+
+    placedLabels.push(chosen.box);
+    result.set(cell.id, { ...chosen, text });
+  }
+  return result;
+}
+
 export default function CommandConsolePage() {
   const { t } = useTranslation();
   const [selectedCrop, setSelectedCrop] = useState("all");
@@ -103,6 +203,16 @@ export default function CommandConsolePage() {
   const activeCell = derived.activeCell;
   const layerMeta = COMMAND_LAYERS[layerMode];
   const isTable = viewFormat === "table";
+
+  const labelPlacements = useMemo(
+    () =>
+      computeLabelPlacements(derived.cells, layerMode, activeCell?.id, {
+        maize: t.crops.maize,
+        rice: t.crops.rice,
+        sorghum: t.crops.sorghum
+      }),
+    [derived.cells, layerMode, activeCell?.id, t.crops.maize, t.crops.rice, t.crops.sorghum]
+  );
 
   const cropSummary =
     selectedCrop === "all"
@@ -184,10 +294,10 @@ export default function CommandConsolePage() {
                   value={provenanceFilter}
                   onChange={(e) => setProvenanceFilter(e.target.value as ProvenanceClass)}
                   options={[
-                    { value: "SIMULATED", label: "SIMULATED (synthetic preview)" },
-                    { value: "OBSERVED", label: "OBSERVED (0 live records)" },
-                    { value: "MODEL_ESTIMATE", label: "MODEL_ESTIMATE (0 live records)" },
-                    { value: "FORECAST", label: "FORECAST (0 live records)" }
+                    { value: "SIMULATED", label: "Sample data" },
+                    { value: "OBSERVED", label: "Observed (0 live)" },
+                    { value: "MODEL_ESTIMATE", label: "Model estimate (0)" },
+                    { value: "FORECAST", label: "Forecast (0)" }
                   ]}
                 />
                 <Select
@@ -195,9 +305,9 @@ export default function CommandConsolePage() {
                   value={layerMode}
                   onChange={(e) => setLayerMode(e.target.value as CommandLayer)}
                   options={[
-                    { value: "risk", label: COMMAND_LAYERS.risk.label },
-                    { value: "ndvi", label: COMMAND_LAYERS.ndvi.label },
-                    { value: "alerts", label: COMMAND_LAYERS.alerts.label }
+                    { value: "risk", label: COMMAND_LAYERS.risk.optionLabel },
+                    { value: "ndvi", label: COMMAND_LAYERS.ndvi.optionLabel },
+                    { value: "alerts", label: COMMAND_LAYERS.alerts.optionLabel }
                   ]}
                 />
                 <Select
@@ -205,11 +315,16 @@ export default function CommandConsolePage() {
                   value={timeRange}
                   onChange={(e) => setTimeRange(e.target.value as CommandWindowId)}
                   options={[
-                    { value: "30d", label: COMMAND_WINDOWS["30d"].label },
-                    { value: "90d", label: COMMAND_WINDOWS["90d"].label },
-                    { value: "season", label: COMMAND_WINDOWS.season.label }
+                    { value: "30d", label: COMMAND_WINDOWS["30d"].optionLabel },
+                    { value: "90d", label: COMMAND_WINDOWS["90d"].optionLabel },
+                    { value: "season", label: COMMAND_WINDOWS.season.optionLabel }
                   ]}
                 />
+                <div className="rounded-input border border-border-subtle bg-subtle px-3 py-2 text-[11px] leading-relaxed text-ink-secondary">
+                  <p className="font-semibold text-ink-primary">Active selection</p>
+                  <p className="mt-0.5 break-words">{derived.window.label}</p>
+                  <p className="break-words">Units: {layerMeta.unitLabel} · Clear pixels ≥ 70% · k ≥ 10 farms</p>
+                </div>
                 <div className="flex flex-col gap-1.5 pt-1">
                   <Button variant="outline" size="sm" disabled>
                     Export Regional Summary (Approval required)
@@ -381,13 +496,8 @@ export default function CommandConsolePage() {
                         {derived.cells.map((cell) => {
                           const isActive = cell.id === activeCell?.id;
                           const isFocused = focusedCellId === cell.id;
-                          const alertRadius = 22 + Math.min(14, (cell.activeAlerts ?? 0) * 3.5) + (isActive ? 3 : 0);
-                          const labelOffset =
-                            layerMode === "alerts" && !cell.suppressed
-                              ? alertRadius + 14
-                              : isActive
-                                ? 47
-                                : 41;
+                          const alertRadius = getMarkerRadius(cell, "alerts", isActive);
+                          const placement = labelPlacements.get(cell.id);
                           const ariaLabel = buildCellAriaLabel(
                             cell,
                             layerMode,
@@ -542,15 +652,19 @@ export default function CommandConsolePage() {
                               )}
 
                               <text
-                                x={cell.svgX}
-                                y={cell.svgY + labelOffset}
-                                textAnchor="middle"
+                                data-cell-label={cell.id}
+                                x={placement ? placement.x : cell.svgX}
+                                y={placement ? placement.y : cell.svgY + 42}
+                                textAnchor={placement ? placement.anchor : "middle"}
                                 fontSize="10.5"
                                 fontWeight="600"
                                 fill="var(--text-primary)"
+                                paintOrder="stroke"
+                                stroke="var(--bg-canvas)"
+                                strokeWidth="3"
+                                strokeLinejoin="round"
                               >
-                                {t.crops[cell.primaryCrop]}
-                                {cell.suppressed ? " (k<10)" : ` (n=${cell.farmClusterCount})`}
+                                {placement ? placement.text : `${t.crops[cell.primaryCrop]}${cell.suppressed ? " (k<10)" : ` (n=${cell.farmClusterCount})`}`}
                               </text>
                             </g>
                           );

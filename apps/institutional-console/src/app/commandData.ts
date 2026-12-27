@@ -13,6 +13,7 @@ export interface CommandWindowMeta {
   start: string;
   end: string;
   shortLabel: string;
+  optionLabel: string;
   label: string;
 }
 
@@ -22,42 +23,48 @@ export const COMMAND_WINDOWS: Record<CommandWindowId, CommandWindowMeta> = {
     start: "2026-11-21",
     end: "2026-12-20",
     shortLabel: "30d",
-    label: "Last 30 days (Nov 21–Dec 20, 2026 · Synthetic)"
+    optionLabel: "Last 30 days",
+    label: "Last 30 days (Nov 21–Dec 20, 2026 · Sample data)"
   },
   "90d": {
     id: "90d",
     start: "2026-09-22",
     end: "2026-12-20",
     shortLabel: "90d",
-    label: "Last 90 days (Sep 22–Dec 20, 2026 · Synthetic)"
+    optionLabel: "Last 90 days",
+    label: "Last 90 days (Sep 22–Dec 20, 2026 · Sample data)"
   },
   season: {
     id: "season",
     start: "2026-06-01",
     end: "2026-12-20",
     shortLabel: "Season",
-    label: "2026 Season (Jun 1–Dec 20, 2026 · Synthetic)"
+    optionLabel: "2026 Season",
+    label: "2026 Season (Jun 1–Dec 20, 2026 · Sample data)"
   }
 };
 
 export const COMMAND_LAYERS: Record<
   CommandLayer,
-  { id: CommandLayer; label: string; shortLabel: string; unitLabel: string }
+  { id: CommandLayer; optionLabel: string; label: string; shortLabel: string; unitLabel: string }
 > = {
   risk: {
     id: "risk",
+    optionLabel: "Risk clusters",
     label: "Risk clusters (heuristic)",
     shortLabel: "Risk",
     unitLabel: "heuristic risk tier"
   },
   ndvi: {
     id: "ndvi",
+    optionLabel: "Mean NDVI",
     label: "Mean NDVI (clear pixels ≥ 70%)",
     shortLabel: "NDVI",
     unitLabel: "NDVI index (0.00–1.00)"
   },
   alerts: {
     id: "alerts",
+    optionLabel: "Active alerts",
     label: "Active alert count",
     shortLabel: "Alerts",
     unitLabel: "active alerts"

@@ -25,11 +25,11 @@ export default function OperationsReportsPage() {
               <SimulatedBadge />
             </div>
             <CardDescription id="report-export-note-1">
-              CSV / PDF export requires an authenticated API session with server-side RBAC.
+              CSV and PDF exports require an authorized reviewer sign-in.
             </CardDescription>
           </CardHeader>
-          <CardContent className="flex items-center justify-between gap-3">
-            <Badge variant="info">contains_simulated: true</Badge>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3">
+            <Badge variant="info">Includes sample data</Badge>
             <Button size="sm" variant="outline" disabled aria-describedby="report-export-note-1">
               <FileDown className="h-4 w-4" aria-hidden="true" />
               Export Unavailable (Sign In Required)
@@ -44,11 +44,11 @@ export default function OperationsReportsPage() {
               <SimulatedBadge />
             </div>
             <CardDescription id="report-export-note-2">
-              GeoJSON export guarded by RBAC, tenant isolation &amp; audit_logs.
+              Exports are protected by account permissions, organization privacy checks, and an audit record.
             </CardDescription>
           </CardHeader>
-          <CardContent className="flex items-center justify-between gap-3">
-            <Badge variant="info">k-anonymity checked</Badge>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3">
+            <Badge variant="info">Privacy gate (k ≥ 10)</Badge>
             <Button size="sm" variant="outline" disabled aria-describedby="report-export-note-2">
               <FileDown className="h-4 w-4" aria-hidden="true" />
               Export Unavailable (Sign In Required)

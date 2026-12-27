@@ -197,7 +197,7 @@ export default function OperationsOverviewPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle>Authorized Operations API Session</CardTitle>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant="neutral">Provider inactive (weather/satellite)</Badge>
+                  <Badge variant="neutral">Weather &amp; satellite feeds inactive</Badge>
                   <Badge variant={queueStatus === "actual_data" ? "healthy" : "info"}>
                     {queueStatus === "actual_data"
                       ? "Actual authorized data"
@@ -293,13 +293,13 @@ export default function OperationsOverviewPage() {
             <MetricCard
               label="Registered Fields"
               value={queueStatus === "actual_data" ? "—" : SIMULATED_REGISTRY_FIELDS.length}
-              sublabel={queueStatus === "actual_data" ? "See Farms tab" : "Preview only (demo fixture)"}
+              sublabel={queueStatus === "actual_data" ? "See Farms tab" : "Sample data preview"}
               provenance={queueStatus === "actual_data" ? "OBSERVED" : "SIMULATED"}
             />
             <MetricCard
               label="Pending Expert Reviews"
               value={queueStatus === "actual_data" ? liveQueue.length : SIMULATED_OBSERVATIONS.length}
-              sublabel={queueStatus === "actual_data" ? "Actual authorized data" : "Preview only (demo fixture)"}
+              sublabel={queueStatus === "actual_data" ? "Actual authorized data" : "Sample data preview"}
               provenance={queueStatus === "actual_data" ? "OBSERVED" : "SIMULATED"}
             />
             <MetricCard
@@ -311,7 +311,7 @@ export default function OperationsOverviewPage() {
             <MetricCard
               label="Cloud-Masked Scenes"
               value={SIMULATED_NDVI_SERIES.filter((p) => p.cloudMasked).length}
-              sublabel="Provider inactive (demo series)"
+              sublabel="Satellite feed inactive (sample)"
               provenance="SIMULATED"
             />
           </div>
@@ -319,15 +319,15 @@ export default function OperationsOverviewPage() {
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
             <div className="xl:col-span-2">
               <NdviTrendChart
-                title="Mean Field NDVI (Demo Series)"
-                subtitle="Sentinel-2 provider inactive — simulated fixture"
+                title="Mean Field NDVI (Sample Series)"
+                subtitle="Satellite feed inactive — sample series"
                 points={SIMULATED_NDVI_SERIES}
                 isSimulated
               />
             </div>
             <SeverityBarChart
               title="Observation Triage Severity"
-              subtitle="Synthetic preview queue distribution"
+              subtitle="Sample preview queue distribution"
               isSimulated
               data={[
                 { label: "Low", count: 1, tone: "healthy" },
