@@ -228,15 +228,27 @@ describe("Phase 27 GeobalApiClient & contract safeguards", () => {
 
   it("invokes globalThis.fetch without binding this to GeobalApiClient (avoids browser Illegal invocation)", async () => {
     const originalFetch = globalThis.fetch;
-    let capturedThis: unknown = "UNSET";
-    globalThis.fetch = function (this: unknown) {
-      capturedThis = this;
+    let calls = 0;
+    const receiverSensitiveFetch: typeof fetch = function (this: unknown) {
+      if (this !== globalThis) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
+      calls += 1;
       return Promise.resolve(jsonRes({ default_status: "NOT_TRAINED" }, 200));
-    } as typeof fetch;
+    };
+
+    // Negative control: calling a captured receiver-sensitive fetch via an object holder fails.
+    const legacyHolder = { fetchImpl: receiverSensitiveFetch };
+    expect(() =>
+      legacyHolder.fetchImpl("http://127.0.0.1:8000/api/v1/ml/status")
+    ).toThrow(/Illegal invocation/);
+
+    globalThis.fetch = receiverSensitiveFetch;
     try {
       const client = new GeobalApiClient({ baseUrl: "http://127.0.0.1:8000" });
-      await client.getMlStatus();
-      expect(capturedThis).toBe(globalThis);
+      const res = await client.getMlStatus();
+      expect(res.default_status).toBe("NOT_TRAINED");
+      expect(calls).toBe(1);
     } finally {
       globalThis.fetch = originalFetch;
     }
