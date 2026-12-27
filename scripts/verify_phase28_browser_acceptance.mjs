@@ -1,12 +1,14 @@
 /**
- * Phase 28 headless Chrome/Edge browser acceptance runner (BROWSER-01..BROWSER-12).
+ * Phase 28/29 headless Chrome/Edge browser acceptance runner (BROWSER-01..BROWSER-15).
  *
  * Pure Node 22+ zero-dependency script using built-in http, fetch, WebSocket,
  * child_process, fs, and os. Starts a loopback synthetic API mock + one built
  * Next.js app at a time to stay resource-bounded, drives a disposable Chrome
  * profile over CDP, records Navigation Timing, and cleans up everything.
  *
- * Honestly distinguishes synthetic loopback API responses from full live backend E2E.
+ * Honestly distinguishes synthetic loopback API responses from full live backend E2E,
+ * and distinguishes BROWSER-13 client-side validation/compression/offline queueing
+ * from API multipart upload verification (covered in backend pytest).
  */
 
 import { spawn } from "node:child_process";
@@ -162,6 +164,11 @@ function createSyntheticApiServer() {
       }
 
       if (url.pathname.endsWith("/expert-reviews") && req.method === "POST") {
+        if (user.id !== "user-a") {
+          res.writeHead(403);
+          res.end(JSON.stringify({ detail: "Forbidden: agronomist role required" }));
+          return;
+        }
         reviewsSubmitted.push({ path: url.pathname, user: user.id });
         res.writeHead(201);
         res.end(JSON.stringify({ id: `rev-${reviewsSubmitted.length}`, status: "EXPERT_CONFIRMED" }));
@@ -288,6 +295,7 @@ async function launchChrome(browserBin, userDataDir) {
   await cdp.connect();
   await cdp.send("Page.enable");
   await cdp.send("Runtime.enable");
+  await cdp.send("DOM.enable");
   return { proc, cdp };
 }
 
@@ -388,6 +396,21 @@ async function getNavTiming(cdp, label) {
   })()`);
 }
 
+async function setFileInput(cdp, selector, filePath) {
+  const { root } = await cdp.send("DOM.getDocument", { depth: 1 });
+  const { nodeId } = await cdp.send("DOM.querySelector", {
+    nodeId: root.nodeId,
+    selector
+  });
+  if (!nodeId) {
+    throw new Error(`File input not found for selector: ${selector}`);
+  }
+  await cdp.send("DOM.setFileInputFiles", {
+    nodeId,
+    files: [filePath]
+  });
+}
+
 async function main() {
   const browserBin = findBrowserExecutable();
   if (!browserBin) {
@@ -427,6 +450,35 @@ async function main() {
       const scanText = await cdp.eval("document.body.innerText");
       if (!scanText.includes("NOT_TRAINED")) throw new Error("Missing NOT_TRAINED on /scan");
       results["BROWSER-05_not_trained_scan"] = "PASS";
+
+      // BROWSER-13: Local client image validation, compression & offline queue only (no live multipart upload)
+      const badSvgPath = path.join(tmpProfile, "synthetic_bad.svg");
+      const validPngPath = path.join(tmpProfile, "synthetic_leaf.png");
+      fs.writeFileSync(
+        badSvgPath,
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>',
+        "utf8"
+      );
+      fs.writeFileSync(
+        validPngPath,
+        Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+          "base64"
+        )
+      );
+      await setFileInput(cdp, "#crop-photo-input", badSvgPath);
+      await waitForText(cdp, "Unsupported image format");
+      await setFileInput(cdp, "#crop-photo-input", validPngPath);
+      await waitForText(cdp, "Selected: synthetic_leaf.png");
+      await waitForText(cdp, "Saved locally");
+      const previewPresent = await cdp.eval(`(() => {
+        const img = document.querySelector('img[alt="Selected crop leaf preview"]');
+        return Boolean(img && typeof img.src === "string" && img.src.startsWith("data:image/"));
+      })()`);
+      if (!previewPresent) {
+        throw new Error("Missing compressed crop leaf preview after valid PNG selection");
+      }
+      results["BROWSER-13_farmer_scan_image_upload"] = "PASS";
 
       // BROWSER-07: Unauthorized login error on /more
       await cdp.navigate(`http://127.0.0.1:${farmerPort}/more?apiBase=${encodeURIComponent(apiUrl)}`);
@@ -532,6 +584,37 @@ async function main() {
       await waitForText(cdp, "North Block A");
       await cdp.navigate(`http://127.0.0.1:${opsPort}/surveillance?apiBase=${encodeURIComponent(apiUrl)}`);
       timings.push(await getNavTiming(cdp, "ops:/surveillance"));
+
+      // BROWSER-14: Authorized agronomist review submission (201)
+      await waitForEnabledButton(cdp, "Sign In");
+      await setInputValue(cdp, "Reviewer email", "farmer_a@example.invalid");
+      await setInputValue(cdp, "Password", "PassA123!");
+      await clickButton(cdp, "Sign In");
+      await waitForText(cdp, "Authorized queue loaded");
+      await setInputValue(cdp, "Clinical / field review notes", "Phase 29 synthetic agronomist confirmation");
+      await clickButton(cdp, "Confirm");
+      await waitForText(cdp, "Persisted review decision: CONFIRM");
+      if (reviewsSubmitted.length !== 1 || reviewsSubmitted[0].user !== "user-a") {
+        throw new Error(`Expected 1 review from user-a, got: ${JSON.stringify(reviewsSubmitted)}`);
+      }
+      results["BROWSER-14_operations_authorized_review_submit"] = "PASS";
+
+      // BROWSER-15: Unauthorized review submission rejected with 403
+      await waitForEnabledButton(cdp, "Sign Out");
+      await clickButton(cdp, "Sign Out");
+      await waitForEnabledButton(cdp, "Sign In");
+      await setInputValue(cdp, "Reviewer email", "farmer_b@example.invalid");
+      await setInputValue(cdp, "Password", "PassB123!");
+      await clickButton(cdp, "Sign In");
+      await waitForText(cdp, "Authorized queue loaded");
+      await setInputValue(cdp, "Clinical / field review notes", "Unauthorized review attempt");
+      await clickButton(cdp, "Confirm");
+      await waitForText(cdp, "Forbidden");
+      if (reviewsSubmitted.length !== 1) {
+        throw new Error(`Unauthorized user-b review must not persist, got: ${JSON.stringify(reviewsSubmitted)}`);
+      }
+      results["BROWSER-15_operations_unauthorized_review_rejected"] = "PASS";
+
       await cdp.navigate(`http://127.0.0.1:${opsPort}/monitoring`);
       await cdp.navigate(`http://127.0.0.1:${opsPort}/reports`);
       results["BROWSER-06_operations_authorized_workflow"] = "PASS";
@@ -572,6 +655,7 @@ async function main() {
         {
           browser_binary: browserBin,
           mode: "HEADLESS_CHROME_CDP_WITH_SYNTHETIC_LOOPBACK_API",
+          browser_upload_scope: "LOCAL_CLIENT_VALIDATION_COMPRESSION_AND_OFFLINE_QUEUE_ONLY_API_MULTIPART_VERIFIED_SEPARATELY",
           reviews_submitted: reviewsSubmitted.length,
           results,
           navigation_timings: timings
