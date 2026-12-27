@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { DICTIONARIES, SUPPORTED_LOCALES, interpolate } from "../index";
+import {
+  DICTIONARIES,
+  SUPPORTED_LOCALES,
+  TRANSLATION_REVIEW_STATUS,
+  formatDate,
+  formatNumber,
+  interpolate,
+  resolveLocale
+} from "../index";
 
 function flattenKeys(obj: Record<string, unknown>, prefix = ""): string[] {
   const keys: string[] = [];
@@ -48,5 +56,24 @@ describe("localization dictionaries", () => {
     expect(
       interpolate(DICTIONARIES.fr.states.predictedBody, { version: "v0.1", confidence: 72 })
     ).toContain("72%");
+  });
+
+  it("falls back deterministically for unsupported locales and exposes review status", () => {
+    expect(resolveLocale("ha")).toBe("ha");
+    expect(resolveLocale("  FR  ")).toBe("fr");
+    expect(resolveLocale("klingon")).toBe("en");
+    expect(resolveLocale(null)).toBe("en");
+    expect(resolveLocale(undefined)).toBe("en");
+
+    expect(TRANSLATION_REVIEW_STATUS.en).toBe("AUTHORED_PRIMARY");
+    expect(TRANSLATION_REVIEW_STATUS.ha).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+    expect(TRANSLATION_REVIEW_STATUS.yo).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+    expect(TRANSLATION_REVIEW_STATUS.ig).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+    expect(TRANSLATION_REVIEW_STATUS.fr).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+
+    expect(formatDate("not-a-date", "en")).toBe("not-a-date");
+    expect(formatDate("2026-12-27T00:00:00Z", "en")).toContain("2026");
+    expect(formatNumber(1234, "en")).toContain("1");
+    expect(formatNumber(Number.NaN, "en")).toBe("—");
   });
 });

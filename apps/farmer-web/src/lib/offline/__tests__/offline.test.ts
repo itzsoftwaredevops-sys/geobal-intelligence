@@ -155,4 +155,63 @@ describe("Phase 13 offline sync engine, compression & ONNX gate", () => {
     expect(first?.title.ha.length ?? 0).toBeGreaterThan(5);
     expect(first?.voiceScript.fr.length ?? 0).toBeGreaterThan(5);
   });
+
+  it("halts mutation replay without auth session or on HTTP 401 expiry (NET-07/NET-08)", async () => {
+    const store = new InMemoryOfflineStore();
+    const m1 = await enqueueOfflineMutation(store, {
+      kind: "OBSERVATION_CREATE",
+      endpoint: "/api/v1/crop-health/observations",
+      label: "Obs 1",
+      payload: { n: 1 }
+    });
+    await enqueueOfflineMutation(store, {
+      kind: "OBSERVATION_CREATE",
+      endpoint: "/api/v1/crop-health/observations",
+      label: "Obs 2",
+      payload: { n: 2 }
+    });
+
+    let expiredCount = 0;
+    const noAuth = await syncPendingMutations(
+      store,
+      {
+        async send() {
+          throw new Error("Must not replay without auth session");
+        }
+      },
+      {
+        isOnline: true,
+        requireAuth: true,
+        hasAuthSession: false,
+        onSessionExpired: () => {
+          expiredCount += 1;
+        }
+      }
+    );
+    expect(noAuth.attempted).toBe(0);
+    expect(expiredCount).toBe(1);
+
+    let calls = 0;
+    const on401 = await syncPendingMutations(
+      store,
+      {
+        async send() {
+          calls += 1;
+          return { status: 401, errorMessage: "HTTP 401" };
+        }
+      },
+      {
+        isOnline: true,
+        requireAuth: true,
+        hasAuthSession: true,
+        onSessionExpired: () => {
+          expiredCount += 1;
+        }
+      }
+    );
+    expect(calls).toBe(1); // Halts immediately after first 401; does not replay Obs 2
+    expect(on401.failed).toBe(1);
+    expect(expiredCount).toBe(2);
+    expect((await store.getMutation(m1.id))?.lastError).toContain("SESSION_EXPIRED");
+  });
 });
