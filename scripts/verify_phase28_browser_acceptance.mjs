@@ -562,6 +562,34 @@ async function main() {
         throw new Error(`Accessibility check failed: ${JSON.stringify(a11yInfo)}`);
       }
       results["BROWSER-11_keyboard_focus_and_labels"] = "PASS";
+
+      // BROWSER-16: Public /discover landing page & isolated synthetic demo (A2/A10)
+      await cdp.navigate(`http://127.0.0.1:${farmerPort}/discover`);
+      timings.push(await getNavTiming(cdp, "farmer:/discover"));
+      await waitForText(cdp, "From a leaf");
+      await waitForText(cdp, "CropVision is untrained.");
+      const discoverAudit = await cdp.eval(`(() => {
+        const imgs = [...document.querySelectorAll("img")];
+        const loadedImgs = imgs.filter(img => img.complete && img.naturalWidth > 0).length;
+        const overflowX = document.documentElement.scrollWidth > window.innerWidth + 1;
+        return {
+          imgCount: imgs.length,
+          loadedImgs,
+          overflowX,
+          ls: window.localStorage.length,
+          ss: window.sessionStorage.length
+        };
+      })()`);
+      if (discoverAudit.loadedImgs < 2 || discoverAudit.overflowX || discoverAudit.ls !== 0 || discoverAudit.ss !== 0) {
+        throw new Error(`Discover audit failed: ${JSON.stringify(discoverAudit)}`);
+      }
+      await clickExactButton(cdp, "Review");
+      await waitForText(cdp, "Awaiting human adjudication");
+      await clickExactButton(cdp, "Region");
+      await waitForText(cdp, "A pattern worth checking");
+      await clickExactButton(cdp, "Reset");
+      await waitForText(cdp, "Saved locally on device");
+      results["BROWSER-16_discover_landing_and_synthetic_demo"] = "PASS";
     } finally {
       farmerProc.kill("SIGTERM");
     }

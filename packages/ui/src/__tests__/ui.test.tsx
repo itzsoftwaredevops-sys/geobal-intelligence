@@ -8,6 +8,7 @@ import {
   AppShell,
   ConfusionMatrixView,
   ErrorState,
+  GeobalLogo,
   LanguageSwitcher,
   MobileTabShell,
   NdviDisclaimer,
@@ -147,5 +148,23 @@ describe("@geobal/ui scientific & accessibility components", () => {
       </MobileTabShell>
     );
     expect(screen.getByRole("link", { name: "Scan" }).className).toContain("min-h-[48px]");
+  });
+
+  it("renders official GEOBAL icon asset with accessible fallback label (A1)", () => {
+    const { rerender } = renderWithProviders(<GeobalLogo />);
+    expect(screen.getByAltText("GEOBAL INTELLIGENCE")).toHaveAttribute(
+      "src",
+      "/brand/geobal-icon.webp"
+    );
+
+    rerender(
+      <ThemeProvider defaultTheme="dark">
+        <LocaleProvider defaultLocale="en">
+          <GeobalLogo showWordmark variant="blend" subtitle="OPERATIONS" />
+        </LocaleProvider>
+      </ThemeProvider>
+    );
+    expect(screen.getByText("GEOBAL")).toBeInTheDocument();
+    expect(screen.getByText("OPERATIONS")).toBeInTheDocument();
   });
 });
