@@ -75,13 +75,13 @@ def main() -> int:
 
     engine = sa.create_engine(db_url, pool_pre_ping=True)
     try:
-        with engine.connect() as conn:
-            rev = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
+        with engine.connect() as meta_conn:
+            rev = meta_conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
             assert rev == "20261226_0003", f"Unexpected Alembic head: {rev}"
 
             tables = [
                 r[0]
-                for r in conn.execute(
+                for r in meta_conn.execute(
                     sa.text(
                         "SELECT tablename FROM pg_tables "
                         "WHERE schemaname='public' AND tablename <> 'alembic_version'"
@@ -92,7 +92,7 @@ def main() -> int:
             assert len(app_tables) == 43, f"Expected 43 app tables, got {len(app_tables)}"
 
             gist_count = int(
-                conn.execute(
+                meta_conn.execute(
                     sa.text(
                         "SELECT COUNT(*) FROM pg_indexes "
                         "WHERE schemaname='public' AND indexdef ILIKE '%USING gist%'"
@@ -100,7 +100,9 @@ def main() -> int:
                 ).scalar_one()
             )
             assert gist_count == 8, f"Expected 8 GiST indexes, got {gist_count}"
+            meta_conn.rollback()
 
+        with engine.connect() as conn:
             # Seed tiny synthetic rows inside a rolled-back transaction (zero persistent mutation).
             trans = conn.begin()
             try:

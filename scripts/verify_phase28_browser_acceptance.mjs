@@ -349,6 +349,32 @@ async function clickButton(cdp, text) {
   if (!ok) throw new Error(`Enabled button not found: ${text}`);
 }
 
+async function waitForText(cdp, needle, timeoutMs = 8_000) {
+  const lower = needle.toLowerCase();
+  const deadline = Date.now() + timeoutMs;
+  let lastSnippet = "";
+  while (Date.now() < deadline) {
+    const text = String((await cdp.eval("document.body ? document.body.innerText : ''")) || "");
+    if (text.toLowerCase().includes(lower)) return text;
+    lastSnippet = text.replace(/\s+/g, " ").slice(0, 600);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`Timed out waiting for text "${needle}". Last body snippet: ${lastSnippet}`);
+}
+
+async function waitForEnabledButton(cdp, text, timeoutMs = 8_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const found = await cdp.eval(`(() => {
+      const btns = [...document.querySelectorAll("button")];
+      return Boolean(btns.find(b => b.textContent && b.textContent.toLowerCase().includes(${JSON.stringify(text.toLowerCase())}) && !b.disabled));
+    })()`);
+    if (found) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`Timed out waiting for enabled button: ${text}`);
+}
+
 async function getNavTiming(cdp, label) {
   return cdp.eval(`(() => {
     const nav = performance.getEntriesByType("navigation")[0];
@@ -404,30 +430,25 @@ async function main() {
 
       // BROWSER-07: Unauthorized login error on /more
       await cdp.navigate(`http://127.0.0.1:${farmerPort}/more?apiBase=${encodeURIComponent(apiUrl)}`);
+      await waitForEnabledButton(cdp, "Sign In");
       await setInputValue(cdp, "Email", "bad@example.invalid");
       await setInputValue(cdp, "Password", "WrongPass!");
       await clickButton(cdp, "Sign In");
-      await new Promise((r) => setTimeout(r, 400));
-      const badText = await cdp.eval("document.body.innerText");
-      if (!badText.toLowerCase().includes("unauthorized")) {
-        throw new Error("Expected unauthorized message on bad login");
-      }
+      await waitForText(cdp, "unauthorized");
       results["BROWSER-07_unauthorized_handling"] = "PASS";
 
       // BROWSER-02: Valid Account A sign-in & zero token persistence
+      await waitForEnabledButton(cdp, "Sign In");
       await setInputValue(cdp, "Email", "farmer_a@example.invalid");
       await setInputValue(cdp, "Password", "PassA123!");
       await clickButton(cdp, "Sign In");
-      await new Promise((r) => setTimeout(r, 500));
+      await waitForText(cdp, "farmer_a@example.invalid");
       const authState = await cdp.eval(`({
         text: document.body.innerText,
         ls: window.localStorage.length,
         ss: window.sessionStorage.length,
         cookies: document.cookie
       })`);
-      if (!authState.text.includes("farmer_a@example.invalid")) {
-        throw new Error("Account A session not reflected in UI");
-      }
       if (authState.ls !== 0 || authState.ss !== 0 || /tok-a/i.test(authState.cookies)) {
         throw new Error("Auth token leaked into browser storage or cookies");
       }
@@ -435,47 +456,34 @@ async function main() {
 
       // BROWSER-10: Simulated offline toggle + recovery
       await clickButton(cdp, "Offline");
-      await new Promise((r) => setTimeout(r, 300));
-      const offText = await cdp.eval("document.body.innerText");
-      if (!offText.includes("Offline — cached data")) throw new Error("Missing offline banner");
+      await waitForText(cdp, "Offline — cached data");
       await clickButton(cdp, "Go Online");
       await new Promise((r) => setTimeout(r, 300));
       results["BROWSER-10_offline_toggle_recovery"] = "PASS";
 
       // BROWSER-03 + BROWSER-04: SPA nav to /farms preserves in-memory session, renders live farm & queues owner-bound draft
       await clickLink(cdp, "/farms");
-      await new Promise((r) => setTimeout(r, 500));
-      const farmsText = await cdp.eval("document.body.innerText");
-      if (!farmsText.includes("Synthetic Authorized Farm (user-a)")) {
-        throw new Error("Authorized live farm did not render via SPA navigation");
-      }
+      await waitForText(cdp, "Synthetic Authorized Farm (user-a)");
       results["BROWSER-03_farmer_farms_contract"] = "PASS";
 
       await clickButton(cdp, "Add Field");
       await new Promise((r) => setTimeout(r, 300));
       await setInputValue(cdp, "Field name", "Account A Protected Plot");
       await clickButton(cdp, "Save");
-      await new Promise((r) => setTimeout(r, 400));
+      await waitForText(cdp, "Account A Protected Plot");
       results["BROWSER-04_offline_queue"] = "PASS";
 
       // BROWSER-08: SPA nav back to /more -> Sign Out A -> Sign In B -> Sync Now must skip A's draft untouched
       await clickLink(cdp, "/more");
-      await new Promise((r) => setTimeout(r, 400));
+      await waitForEnabledButton(cdp, "Sign Out");
       await clickButton(cdp, "Sign Out");
-      await new Promise((r) => setTimeout(r, 400));
+      await waitForEnabledButton(cdp, "Sign In");
       await setInputValue(cdp, "Email", "farmer_b@example.invalid");
       await setInputValue(cdp, "Password", "PassB123!");
       await clickButton(cdp, "Sign In");
-      await new Promise((r) => setTimeout(r, 500));
+      await waitForText(cdp, "farmer_b@example.invalid");
       await clickButton(cdp, "Sync Now");
-      await new Promise((r) => setTimeout(r, 500));
-      const afterBText = await cdp.eval("document.body.innerText");
-      if (!afterBText.includes("farmer_b@example.invalid")) {
-        throw new Error("Account B session not active");
-      }
-      if (!afterBText.includes("skipped (different account)")) {
-        throw new Error("Expected Account A queued draft to be skipped under Account B");
-      }
+      const afterBText = await waitForText(cdp, "skipped (different account)");
       if (!afterBText.includes("Account A Protected Plot")) {
         throw new Error("Account A queued draft must be preserved untouched");
       }
@@ -517,14 +525,11 @@ async function main() {
       results["BROWSER-09_loading_empty_error_states"] = "PASS";
 
       // BROWSER-06: Authenticated Operations review queue & surveillance workbench
+      await waitForEnabledButton(cdp, "Sign In & Load Queue");
       await setInputValue(cdp, "Operations email", "farmer_a@example.invalid");
       await setInputValue(cdp, "Password", "PassA123!");
       await clickButton(cdp, "Sign In & Load Queue");
-      await new Promise((r) => setTimeout(r, 500));
-      const opsAuthText = await cdp.eval("document.body.innerText");
-      if (!opsAuthText.includes("North Block A")) {
-        throw new Error("Authorized operations queue did not render");
-      }
+      await waitForText(cdp, "North Block A");
       await cdp.navigate(`http://127.0.0.1:${opsPort}/surveillance?apiBase=${encodeURIComponent(apiUrl)}`);
       timings.push(await getNavTiming(cdp, "ops:/surveillance"));
       await cdp.navigate(`http://127.0.0.1:${opsPort}/monitoring`);
