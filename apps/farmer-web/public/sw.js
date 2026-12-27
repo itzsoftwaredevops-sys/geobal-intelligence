@@ -44,8 +44,8 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
 
-  // Never cache authentication endpoints.
-  if (url.pathname.startsWith("/api/v1/auth/")) {
+  // Never cache authentication endpoints or requests carrying Authorization credentials.
+  if (url.pathname.startsWith("/api/v1/auth/") || req.headers.has("authorization")) {
     return;
   }
 
@@ -74,7 +74,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first with cache fallback for offline knowledge pack.
+  // Network-first with cache fallback ONLY for the public offline knowledge pack.
   if (url.pathname.startsWith("/api/v1/advisor/knowledge-base/offline-pack")) {
     event.respondWith(
       fetch(req)
@@ -87,6 +87,11 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(() => caches.match(req).then((hit) => hit || Response.error()))
     );
+    return;
+  }
+
+  // Never cache any other /api/ endpoint in shell or runtime caches (NET-08 / privacy safety).
+  if (url.pathname.startsWith("/api/")) {
     return;
   }
 

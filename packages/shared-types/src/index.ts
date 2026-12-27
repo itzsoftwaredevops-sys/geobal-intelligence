@@ -248,6 +248,8 @@ export interface OfflineKnowledgePackCache {
   articles: OfflineKnowledgeArticle[];
 }
 
+export * from "./apiClient";
+
 export interface CachedWeatherSnapshot {
   id: string;
   locationLabel: string;

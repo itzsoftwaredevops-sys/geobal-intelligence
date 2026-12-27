@@ -19,7 +19,50 @@ export const DICTIONARIES: Record<SupportedLocale, TranslationDictionary> = {
 
 export const SUPPORTED_LOCALES: SupportedLocale[] = ["en", "ha", "yo", "ig", "fr"];
 
+export const TRANSLATION_REVIEW_STATUS: Record<SupportedLocale, string> = {
+  en: "AUTHORED_PRIMARY",
+  ha: "UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW",
+  yo: "UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW",
+  ig: "UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW",
+  fr: "UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW"
+};
+
 export { LOCALE_LABELS, type TranslationDictionary };
+
+export function resolveLocale(candidate: unknown): SupportedLocale {
+  if (typeof candidate === "string") {
+    const normalized = candidate.trim().toLowerCase();
+    if (SUPPORTED_LOCALES.includes(normalized as SupportedLocale)) {
+      return normalized as SupportedLocale;
+    }
+  }
+  return "en";
+}
+
+export function formatDate(isoString: string, locale: SupportedLocale = "en"): string {
+  const safeLocale = resolveLocale(locale);
+  const parsed = new Date(isoString);
+  if (Number.isNaN(parsed.getTime())) return isoString;
+  try {
+    return new Intl.DateTimeFormat(safeLocale, {
+      year: "numeric",
+      month: "short",
+      day: "2-digit"
+    }).format(parsed);
+  } catch {
+    return parsed.toISOString().slice(0, 10);
+  }
+}
+
+export function formatNumber(value: number, locale: SupportedLocale = "en"): string {
+  const safeLocale = resolveLocale(locale);
+  if (!Number.isFinite(value)) return "—";
+  try {
+    return new Intl.NumberFormat(safeLocale).format(value);
+  } catch {
+    return String(value);
+  }
+}
 
 export function interpolate(
   template: string,
@@ -54,7 +97,7 @@ export function LocaleProvider({
   children: React.ReactNode;
   defaultLocale?: SupportedLocale;
 }) {
-  const [locale, setLocaleState] = useState<SupportedLocale>(defaultLocale);
+  const [locale, setLocaleState] = useState<SupportedLocale>(() => resolveLocale(defaultLocale));
 
   useEffect(() => {
     try {
@@ -74,9 +117,10 @@ export function LocaleProvider({
   }, [locale]);
 
   const setLocale = (next: SupportedLocale) => {
-    setLocaleState(next);
+    const safeNext = resolveLocale(next);
+    setLocaleState(safeNext);
     try {
-      window.localStorage.setItem(STORAGE_KEY, next);
+      window.localStorage.setItem(STORAGE_KEY, safeNext);
     } catch {
       // ignore storage errors
     }

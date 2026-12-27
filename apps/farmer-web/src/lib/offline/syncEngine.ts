@@ -73,9 +73,11 @@ export async function enqueueOfflineMutation(
 
 export function createFetchSyncTransport(
   apiBaseUrl: string,
-  getAccessToken?: () => string | null
+  getAccessToken?: () => string | null,
+  timeoutMs = 10_000
 ): OfflineSyncTransport {
   const base = apiBaseUrl.replace(/\/+$/, "");
+  const boundedTimeout = Math.max(100, Math.min(timeoutMs, 60_000));
   return {
     async send(mutation: QueuedMutationRecord): Promise<SyncTransportResult> {
       const headers: Record<string, string> = {
@@ -86,11 +88,14 @@ export function createFetchSyncTransport(
       if (token) {
         headers.Authorization = `Bearer ${token}`;
       }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), boundedTimeout);
       try {
         const res = await fetch(`${base}${mutation.endpoint}`, {
           method: mutation.method,
           headers,
-          body: JSON.stringify(mutation.payload)
+          body: JSON.stringify(mutation.payload),
+          signal: controller.signal
         });
         let parsed: Record<string, unknown> | null = null;
         try {
@@ -101,17 +106,31 @@ export function createFetchSyncTransport(
         } catch {
           parsed = null;
         }
+        const retryAfter = res.status === 429 ? res.headers.get("retry-after") : null;
         return {
           status: res.status,
           body: parsed,
-          errorMessage: res.ok ? undefined : `HTTP ${res.status}`
+          errorMessage: res.ok
+            ? undefined
+            : retryAfter
+              ? `HTTP 429 (Retry-After: ${retryAfter}s)`
+              : `HTTP ${res.status}`
         };
       } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return {
+            status: 0,
+            body: null,
+            errorMessage: `Request timed out after ${boundedTimeout} ms`
+          };
+        }
         return {
           status: 0,
           body: null,
           errorMessage: err instanceof Error ? err.message : "Network error"
         };
+      } finally {
+        clearTimeout(timer);
       }
     }
   };
@@ -120,10 +139,19 @@ export function createFetchSyncTransport(
 export async function syncPendingMutations(
   store: OfflineStore,
   transport: OfflineSyncTransport,
-  options: { isOnline: boolean }
+  options: {
+    isOnline: boolean;
+    requireAuth?: boolean;
+    hasAuthSession?: boolean;
+    onSessionExpired?: () => void;
+  }
 ): Promise<SyncRunSummary> {
   if (!options.isOnline) {
     return { skippedOffline: true, attempted: 0, synced: 0, conflicts: 0, failed: 0 };
+  }
+  if (options.requireAuth && !options.hasAuthSession) {
+    options.onSessionExpired?.();
+    return { skippedOffline: false, attempted: 0, synced: 0, conflicts: 0, failed: 0 };
   }
 
   const all = await store.listMutations();
@@ -160,6 +188,22 @@ export async function syncPendingMutations(
       });
       synced += 1;
       continue;
+    }
+
+    if (result.status === 401 || result.status === 403) {
+      await store.putMutation({
+        ...syncing,
+        state: "FAILED",
+        attempts: syncing.maxAttempts,
+        updatedAt: doneAt,
+        lastError:
+          result.status === 401
+            ? "SESSION_EXPIRED: Sign in again before retrying queued changes."
+            : "FORBIDDEN: You are not authorized to replay this mutation."
+      });
+      failed += 1;
+      options.onSessionExpired?.();
+      break;
     }
 
     if (result.status === 409) {
