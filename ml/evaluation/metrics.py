@@ -94,6 +94,15 @@ def compute_classification_metrics(
     if y_probs is not None:
         if len(y_probs) != n_samples or any(len(p) != n_classes for p in y_probs):
             raise ValueError("y_probs must have shape (len(y_true), len(labels)).")
+        for row in y_probs:
+            for val in row:
+                if not math.isfinite(val) or val < 0.0 or val > 1.0:
+                    raise ValueError(f"Invalid probability value encountered: {val!r}")
+            prob_sum = math.fsum(row)
+            if abs(prob_sum - 1.0) > 1e-2:
+                raise ValueError(
+                    f"Probability row must sum to 1.0 within tolerance; got {prob_sum:.4f}"
+                )
         ece = _compute_ece(y_true, y_pred, y_probs, num_bins=num_ece_bins)
         brier = _compute_brier(y_true, y_probs, label_to_idx)
 
@@ -159,7 +168,10 @@ def apply_confidence_policy(
     if not probabilities or len(probabilities) != len(labels):
         raise ValueError("probabilities and labels must be non-empty lists of equal length.")
 
-    total = sum(max(0.0, p) for p in probabilities)
+    if any((not math.isfinite(p) or p < 0.0) for p in probabilities):
+        raise ValueError("probabilities must be finite non-negative floats.")
+
+    total = sum(probabilities)
     if total <= 0:
         return ConfidenceDecision(
             status="UNCERTAIN_HUMAN_REVIEW_REQUIRED",
