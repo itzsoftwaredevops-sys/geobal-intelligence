@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
-import { Globe2, Lock, ShieldAlert } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Filter, Globe2, Lock, ShieldAlert } from "lucide-react";
 import { useTranslation } from "@geobal/localization";
-import type { NdviPoint, RegionalRiskCell } from "@geobal/shared-types";
+import type { ProvenanceClass } from "@geobal/shared-types";
 import {
   AppShell,
   Badge,
@@ -23,84 +23,98 @@ import {
   TableHead,
   TableHeaderCell
 } from "@geobal/ui";
+import {
+  COMMAND_LAYERS,
+  COMMAND_WINDOWS,
+  deriveCommandView,
+  formatNdviDisplay,
+  getNdviShortBadge,
+  type CommandLayer,
+  type CommandWindowId,
+  type DerivedCommandCell
+} from "./commandData";
 
-const SIMULATED_CELLS: RegionalRiskCell[] = [
-  {
-    id: "cell-ng-nw",
-    regionName: "Northwest Savannah (Demo Cell)",
-    countryCode: "NG",
-    farmClusterCount: 48,
-    kAnonymityThreshold: 10,
-    primaryCrop: "sorghum",
-    riskLevel: "moderate",
-    meanNdvi: 0.52,
-    activeAlerts: 2,
-    provenance: "SIMULATED",
-    svgX: 165,
-    svgY: 110,
-    isSimulated: true
-  },
-  {
-    id: "cell-ng-nc",
-    regionName: "North Central Belt (Demo Cell)",
-    countryCode: "NG",
-    farmClusterCount: 64,
-    kAnonymityThreshold: 10,
-    primaryCrop: "maize",
-    riskLevel: "low",
-    meanNdvi: 0.67,
-    activeAlerts: 0,
-    provenance: "SIMULATED",
-    svgX: 255,
-    svgY: 165,
-    isSimulated: true
-  },
-  {
-    id: "cell-ng-river",
-    regionName: "Fadama Lowland Basin (Demo Cell)",
-    countryCode: "NG",
-    farmClusterCount: 31,
-    kAnonymityThreshold: 10,
-    primaryCrop: "rice",
-    riskLevel: "high",
-    meanNdvi: 0.44,
-    activeAlerts: 3,
-    provenance: "SIMULATED",
-    svgX: 195,
-    svgY: 225,
-    isSimulated: true
+function riskColor(risk: DerivedCommandCell["riskLevel"]): string {
+  if (risk === "high") return "var(--status-danger)";
+  if (risk === "moderate") return "var(--status-warning)";
+  return "var(--status-healthy)";
+}
+
+function ndviColor(cell: DerivedCommandCell): string {
+  if (cell.ndviStatus === "CLOUD_EXCLUDED") return "var(--status-warning)";
+  if (cell.ndviStatus === "MISSING" || cell.meanNdvi === null) return "var(--text-secondary)";
+  if (cell.meanNdvi >= 0.62) return "var(--status-healthy)";
+  if (cell.meanNdvi >= 0.5) return "var(--brand-accent)";
+  return "var(--status-warning)";
+}
+
+function alertColor(count: number | null): string {
+  if (count === null) return "var(--text-secondary)";
+  if (count >= 3) return "var(--status-danger)";
+  if (count >= 1) return "var(--status-warning)";
+  return "var(--status-healthy)";
+}
+
+function buildCellAriaLabel(
+  cell: DerivedCommandCell,
+  layer: CommandLayer,
+  cropLabel: string
+): string {
+  if (cell.suppressed) {
+    return `${cell.regionName}, ${cropLabel}, Suppressed (k < 10)`;
   }
-];
+  if (layer === "ndvi") {
+    return `${cell.regionName}, ${cropLabel}, Mean NDVI ${formatNdviDisplay(cell)}, ${cell.farmClusterCount} farms`;
+  }
+  if (layer === "alerts") {
+    const count = cell.activeAlerts ?? 0;
+    return `${cell.regionName}, ${cropLabel}, ${count} active ${count === 1 ? "alert" : "alerts"}, ${cell.farmClusterCount} farms`;
+  }
+  return `${cell.regionName}, ${cropLabel}, ${cell.riskLevel} risk, ${cell.farmClusterCount} farms`;
+}
 
-const SIMULATED_REGION_NDVI: NdviPoint[] = [
-  { date: "2026-10-05", ndvi: 0.49, cloudMasked: false, validPixelPct: 89 },
-  { date: "2026-10-20", ndvi: 0.56, cloudMasked: false, validPixelPct: 84 },
-  { date: "2026-11-04", ndvi: null, cloudMasked: true, validPixelPct: 41 },
-  { date: "2026-11-19", ndvi: 0.54, cloudMasked: false, validPixelPct: 82 },
-  { date: "2026-12-04", ndvi: 0.52, cloudMasked: false, validPixelPct: 90 }
-];
+function renderDiamondPoints(cx: number, cy: number, r: number): string {
+  return `${cx},${cy - r} ${cx + r},${cy} ${cx},${cy + r} ${cx - r},${cy}`;
+}
 
 export default function CommandConsolePage() {
   const { t } = useTranslation();
   const [selectedCrop, setSelectedCrop] = useState("all");
-  const [provenanceFilter, setProvenanceFilter] = useState("SIMULATED");
-  const [layerMode, setLayerMode] = useState<"risk" | "ndvi" | "alerts">("risk");
-  const [timeRange, setTimeRange] = useState<"30d" | "90d" | "season">("90d");
+  const [provenanceFilter, setProvenanceFilter] = useState<ProvenanceClass>("SIMULATED");
+  const [layerMode, setLayerMode] = useState<CommandLayer>("risk");
+  const [timeRange, setTimeRange] = useState<CommandWindowId>("90d");
   const [viewFormat, setViewFormat] = useState<"map" | "table">("map");
-  const [activeCellId, setActiveCellId] = useState(SIMULATED_CELLS[0]?.id ?? "");
+  const [activeCellId, setActiveCellId] = useState("cell-ng-nw");
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [focusedCellId, setFocusedCellId] = useState<string | null>(null);
 
-  const visibleCells = SIMULATED_CELLS.filter((cell) =>
-    selectedCrop === "all" ? true : cell.primaryCrop === selectedCrop
+  const derived = useMemo(
+    () =>
+      deriveCommandView({
+        crop: selectedCrop,
+        provenance: provenanceFilter,
+        layer: layerMode,
+        timeWindow: timeRange,
+        activeCellId
+      }),
+    [selectedCrop, provenanceFilter, layerMode, timeRange, activeCellId]
   );
-  const activeCell =
-    visibleCells.find((c) => c.id === activeCellId) ?? visibleCells[0] ?? null;
+
+  const activeCell = derived.activeCell;
+  const layerMeta = COMMAND_LAYERS[layerMode];
+  const isTable = viewFormat === "table";
+
+  const cropSummary =
+    selectedCrop === "all"
+      ? "All crops"
+      : t.crops[selectedCrop as keyof typeof t.crops] ?? selectedCrop;
 
   return (
     <AppShell
       appName={t.brand.commandApp}
       pageTitle={t.nav.commandConsole}
       scopeLabel="Privacy Gate: k ≥ 10 distinct farms per spatial cell"
-      showSimulatedBanner
+      showSimulatedBanner={!derived.unavailable}
       navItems={[
         {
           href: "/",
@@ -116,288 +130,590 @@ export default function CommandConsolePage() {
         </Badge>
       }
     >
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* Left Filter Rail */}
-        <aside className="flex flex-col gap-4 xl:col-span-3">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Geographic &amp; Data Filters</CardTitle>
-              <CardDescription>
-                Macro console exposes only anonymized, aggregated cells.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <Select
-                label="Crop focus"
-                value={selectedCrop}
-                onChange={(e) => setSelectedCrop(e.target.value)}
-                options={[
-                  { value: "all", label: "All crops" },
-                  { value: "maize", label: t.crops.maize },
-                  { value: "rice", label: t.crops.rice },
-                  { value: "sorghum", label: t.crops.sorghum }
-                ]}
-              />
-              <Select
-                label="Data provenance class"
-                value={provenanceFilter}
-                onChange={(e) => setProvenanceFilter(e.target.value)}
-                options={[
-                  { value: "SIMULATED", label: "SIMULATED (preview fixture)" },
-                  { value: "OBSERVED", label: "OBSERVED (0 live records)" },
-                  { value: "MODEL_ESTIMATE", label: "MODEL_ESTIMATE (0 live records)" },
-                  { value: "FORECAST", label: "FORECAST (0 live records)" }
-                ]}
-              />
-              <Select
-                label="Active layer"
-                value={layerMode}
-                onChange={(e) => setLayerMode(e.target.value as "risk" | "ndvi" | "alerts")}
-                options={[
-                  { value: "risk", label: "Risk clusters (heuristic)" },
-                  { value: "ndvi", label: "Mean NDVI (SCL >= 70%)" },
-                  { value: "alerts", label: "Active alert count" }
-                ]}
-              />
-              <Select
-                label="Time range"
-                value={timeRange}
-                onChange={(e) => setTimeRange(e.target.value as "30d" | "90d" | "season")}
-                options={[
-                  { value: "30d", label: "Last 30 days (fixture)" },
-                  { value: "90d", label: "Last 90 days (fixture)" },
-                  { value: "season", label: "Current season (fixture)" }
-                ]}
-              />
-              <Button variant="outline" size="sm" disabled>
-                Authorized Export (data_access_grants)
-              </Button>
-            </CardContent>
-          </Card>
+      <div className="flex flex-col gap-4">
+        {/* Compact mobile filter summary bar so map/table renders above the fold at 390px */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-border-subtle bg-surface px-3.5 py-2.5 text-xs xl:hidden">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-ink-secondary">
+            <span className="font-semibold text-ink-primary">{layerMeta.shortLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span>{derived.window.shortLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span>{cropSummary}</span>
+            <span aria-hidden="true">·</span>
+            <span>{provenanceFilter}</span>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            aria-expanded={mobileFiltersOpen}
+            aria-controls="command-filter-rail"
+            onClick={() => setMobileFiltersOpen((prev) => !prev)}
+          >
+            <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+            {mobileFiltersOpen ? "Hide filters" : "Filters"}
+          </Button>
+        </div>
 
-          <Card>
-            <CardContent className="flex items-start gap-2.5 p-4 text-xs text-ink-secondary">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" aria-hidden="true" />
-              <p>
-                Live vector-tile layers and PostGIS aggregates are inactive pending external map-provider licensing and authorized cohort activation. No real-world national statistics are displayed here.
-              </p>
-            </CardContent>
-          </Card>
-        </aside>
-
-        {/* Central Spatial Aggregation Canvas */}
-        <section className="flex flex-col gap-4 xl:col-span-5" aria-label="Regional risk grid">
-          <Card className="h-full">
-            <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-              <div>
-                <CardTitle>Regional Risk Grid ({layerMode.toUpperCase()} · {timeRange})</CardTitle>
-                <CardDescription>Coarsened k ≥ 10 cells — select a cell or switch to accessible table view</CardDescription>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="inline-flex rounded-input border border-border-subtle p-0.5" role="group" aria-label="Grid view format">
-                  <Button size="sm" variant={viewFormat === "map" ? "primary" : "ghost"} aria-pressed={viewFormat === "map"} onClick={() => setViewFormat("map")}>
-                    Map
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          {/* Left Filter Rail */}
+          <aside
+            id="command-filter-rail"
+            className={`${mobileFiltersOpen ? "flex" : "hidden"} flex-col gap-4 xl:col-span-3 xl:flex`}
+          >
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Geographic &amp; Data Filters</CardTitle>
+                <CardDescription>
+                  Aggregated, privacy-suppressed cells only. No individual farm locations.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3.5">
+                <Select
+                  label="Crop focus"
+                  value={selectedCrop}
+                  onChange={(e) => setSelectedCrop(e.target.value)}
+                  options={[
+                    { value: "all", label: "All crops" },
+                    { value: "maize", label: t.crops.maize },
+                    { value: "rice", label: t.crops.rice },
+                    { value: "sorghum", label: t.crops.sorghum }
+                  ]}
+                />
+                <Select
+                  label="Data provenance class"
+                  value={provenanceFilter}
+                  onChange={(e) => setProvenanceFilter(e.target.value as ProvenanceClass)}
+                  options={[
+                    { value: "SIMULATED", label: "SIMULATED (synthetic preview)" },
+                    { value: "OBSERVED", label: "OBSERVED (0 live records)" },
+                    { value: "MODEL_ESTIMATE", label: "MODEL_ESTIMATE (0 live records)" },
+                    { value: "FORECAST", label: "FORECAST (0 live records)" }
+                  ]}
+                />
+                <Select
+                  label="Active layer"
+                  value={layerMode}
+                  onChange={(e) => setLayerMode(e.target.value as CommandLayer)}
+                  options={[
+                    { value: "risk", label: COMMAND_LAYERS.risk.label },
+                    { value: "ndvi", label: COMMAND_LAYERS.ndvi.label },
+                    { value: "alerts", label: COMMAND_LAYERS.alerts.label }
+                  ]}
+                />
+                <Select
+                  label="Time range"
+                  value={timeRange}
+                  onChange={(e) => setTimeRange(e.target.value as CommandWindowId)}
+                  options={[
+                    { value: "30d", label: COMMAND_WINDOWS["30d"].label },
+                    { value: "90d", label: COMMAND_WINDOWS["90d"].label },
+                    { value: "season", label: COMMAND_WINDOWS.season.label }
+                  ]}
+                />
+                <div className="flex flex-col gap-1.5 pt-1">
+                  <Button variant="outline" size="sm" disabled>
+                    Export Regional Summary (Approval required)
                   </Button>
-                  <Button size="sm" variant={viewFormat === "table" ? "primary" : "ghost"} aria-pressed={viewFormat === "table"} onClick={() => setViewFormat("table")}>
-                    Table
-                  </Button>
-                </div>
-                <SimulatedBadge />
-              </div>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              {provenanceFilter !== "SIMULATED" ? (
-                <div className="flex min-h-[280px] flex-col items-center justify-center rounded-card border border-dashed border-border-subtle bg-subtle p-6 text-center">
-                  <p className="font-display text-base font-semibold text-ink-primary">
-                    No {provenanceFilter} data ingested yet
-                  </p>
-                  <p className="mt-1 max-w-sm text-sm text-ink-secondary">
-                    Real regional indicators remain empty (distinct from zero) until authorized data pipelines and approved farm cohorts are activated.
+                  <p className="text-[11px] leading-snug text-ink-secondary">
+                    Exports require approved institutional access and active data pipelines.
                   </p>
                 </div>
-              ) : viewFormat === "table" ? (
-                <TableContainer>
-                  <TableHead>
-                    <tr>
-                      <TableHeaderCell>Cell</TableHeaderCell>
-                      <TableHeaderCell>Crop</TableHeaderCell>
-                      <TableHeaderCell>Farms (k ≥ 10)</TableHeaderCell>
-                      <TableHeaderCell>Risk</TableHeaderCell>
-                      <TableHeaderCell>Mean NDVI</TableHeaderCell>
-                      <TableHeaderCell>Alerts</TableHeaderCell>
-                      <TableHeaderCell>Provenance</TableHeaderCell>
-                    </tr>
-                  </TableHead>
-                  <TableBody>
-                    {visibleCells.map((cell) => (
-                      <tr key={cell.id}>
-                        <TableCell className="font-medium">{cell.regionName}</TableCell>
-                        <TableCell>{t.crops[cell.primaryCrop]}</TableCell>
-                        <TableCell className="tabular-nums">{cell.farmClusterCount}</TableCell>
-                        <TableCell>{cell.riskLevel}</TableCell>
-                        <TableCell className="tabular-nums">{cell.meanNdvi?.toFixed(2) ?? "Suppressed"}</TableCell>
-                        <TableCell className="tabular-nums">{cell.activeAlerts}</TableCell>
-                        <TableCell><SimulatedBadge /></TableCell>
-                      </tr>
-                    ))}
-                  </TableBody>
-                </TableContainer>
-              ) : (
-                <>
-                <div className="overflow-hidden rounded-card border border-border-subtle bg-canvas p-3">
-                  <svg
-                    viewBox="0 0 420 310"
-                    role="img"
-                    aria-label="Simulated aggregated regional agricultural grid"
-                    className="h-auto w-full"
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="flex items-start gap-2.5 p-4 text-xs text-ink-secondary">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" aria-hidden="true" />
+                <p>
+                  Live vector-tile layers and satellite feeds are inactive pending licensing and cohort activation. Synthetic preview dates are fixed for reproducibility.
+                </p>
+              </CardContent>
+            </Card>
+          </aside>
+
+          {/* Central Spatial Aggregation Canvas */}
+          <section
+            className={`flex flex-col gap-4 ${isTable ? "xl:col-span-6" : "xl:col-span-5"}`}
+            aria-label="Regional risk grid"
+          >
+            <Card className="h-full">
+              <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 space-y-0">
+                <div className="min-w-0">
+                  <CardTitle className="text-base sm:text-lg">
+                    Regional Grid · {layerMeta.shortLabel}
+                  </CardTitle>
+                  <CardDescription className="mt-0.5 break-words">
+                    {derived.window.label} · Units: {layerMeta.unitLabel}
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    className="inline-flex rounded-input border border-border-subtle p-0.5"
+                    role="group"
+                    aria-label="Grid view format"
                   >
-                    {/* Abstract background graticule */}
-                    {[60, 120, 180, 240].map((y) => (
-                      <line
-                        key={`h-${y}`}
-                        x1="0"
-                        y1={y}
-                        x2="420"
-                        y2={y}
-                        stroke="var(--border-subtle)"
-                        strokeDasharray="4 4"
-                      />
-                    ))}
-                    {[84, 168, 252, 336].map((x) => (
-                      <line
-                        key={`v-${x}`}
-                        x1={x}
-                        y1="0"
-                        x2={x}
-                        y2="310"
-                        stroke="var(--border-subtle)"
-                        strokeDasharray="4 4"
-                      />
-                    ))}
-                    {/* Abstract regional perimeter */}
-                    <path
-                      d="M70 85 L180 45 L335 75 L360 190 L285 270 L145 265 L65 180 Z"
-                      fill="var(--bg-subtle)"
-                      stroke="var(--border-subtle)"
-                      strokeWidth="2"
-                    />
-                    {visibleCells.map((cell) => {
-                      const isActive = cell.id === activeCell?.id;
-                      const fill =
-                        cell.riskLevel === "high"
-                          ? "var(--status-danger)"
-                          : cell.riskLevel === "moderate"
-                            ? "var(--status-warning)"
-                            : "var(--status-healthy)";
-                      return (
-                        <g
-                          key={cell.id}
-                          role="button"
-                          tabIndex={0}
-                          aria-label={`${cell.regionName}, ${cell.riskLevel} risk`}
-                          onClick={() => setActiveCellId(cell.id)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              setActiveCellId(cell.id);
-                            }
-                          }}
-                          className="cursor-pointer focus:outline-none"
-                        >
-                          <circle
-                            cx={cell.svgX}
-                            cy={cell.svgY}
-                            r={isActive ? 34 : 26}
-                            fill={fill}
-                            fillOpacity={isActive ? 0.42 : 0.25}
-                            stroke={fill}
-                            strokeWidth={isActive ? 3 : 1.5}
-                          />
-                          <circle cx={cell.svgX} cy={cell.svgY} r="5" fill={fill} />
-                          <text
-                            x={cell.svgX}
-                            y={cell.svgY + (isActive ? 48 : 40)}
-                            textAnchor="middle"
-                            fontSize="11"
-                            fontWeight="600"
-                            fill="var(--text-primary)"
-                          >
-                            {t.crops[cell.primaryCrop]} (n={cell.farmClusterCount})
-                          </text>
-                        </g>
-                      );
-                    })}
-                  </svg>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-border-subtle bg-subtle px-3 py-2 text-xs text-ink-secondary">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-status-healthy" />
-                      Low risk
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-sm bg-status-warning" />
-                      Moderate risk
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rotate-45 bg-status-danger" />
-                      High risk
-                    </span>
+                    <Button
+                      size="sm"
+                      variant={viewFormat === "map" ? "primary" : "ghost"}
+                      aria-pressed={viewFormat === "map"}
+                      onClick={() => setViewFormat("map")}
+                    >
+                      Map
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={viewFormat === "table" ? "primary" : "ghost"}
+                      aria-pressed={viewFormat === "table"}
+                      onClick={() => setViewFormat("table")}
+                    >
+                      Table
+                    </Button>
                   </div>
-                  <span>Illustrative coarse grid · Suppressed if k &lt; 10 · No private coordinates</span>
+                  {!derived.unavailable && <SimulatedBadge />}
                 </div>
-                </>
-              )}
-            </CardContent>
-          </Card>
-        </section>
+              </CardHeader>
 
-        {/* Right Contextual Drawer */}
-        <section className="flex flex-col gap-4 xl:col-span-4" aria-label="Selected cell analytics">
-          {activeCell && provenanceFilter === "SIMULATED" ? (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                <MetricCard
-                  label="Farms in Cell (k ≥ 10)"
-                  value={activeCell.farmClusterCount}
-                  provenance="SIMULATED"
-                />
-                <MetricCard
-                  label="Active Alerts"
-                  value={activeCell.activeAlerts}
-                  provenance="SIMULATED"
-                />
-              </div>
+              <CardContent className="flex flex-col gap-3">
+                {derived.unavailable ? (
+                  <div className="flex min-h-[280px] flex-col items-center justify-center rounded-card border border-dashed border-border-subtle bg-subtle p-6 text-center">
+                    <p className="font-display text-base font-semibold text-ink-primary">
+                      No {derived.provenance} data ingested yet
+                    </p>
+                    <p className="mt-1.5 max-w-sm text-sm text-ink-secondary">
+                      Real regional indicators stay unavailable (distinct from zero) until authorized pipelines and approved farm cohorts are activated.
+                    </p>
+                  </div>
+                ) : isTable ? (
+                  <TableContainer ariaLabel="Aggregated regional cells table">
+                    <TableHead>
+                      <tr>
+                        <TableHeaderCell className="px-2.5 py-2.5 text-[11px]">Cell</TableHeaderCell>
+                        <TableHeaderCell className="px-2.5 py-2.5 text-[11px]">Crop</TableHeaderCell>
+                        <TableHeaderCell className="px-2.5 py-2.5 text-[11px]">Farms</TableHeaderCell>
+                        <TableHeaderCell className={`px-2.5 py-2.5 text-[11px] ${layerMode === "risk" ? "bg-subtle text-brand-primary" : ""}`}>
+                          Risk
+                        </TableHeaderCell>
+                        <TableHeaderCell className={`px-2.5 py-2.5 text-[11px] ${layerMode === "ndvi" ? "bg-subtle text-brand-primary" : ""}`}>
+                          Mean NDVI
+                        </TableHeaderCell>
+                        <TableHeaderCell className={`px-2.5 py-2.5 text-[11px] ${layerMode === "alerts" ? "bg-subtle text-brand-primary" : ""}`}>
+                          Alerts
+                        </TableHeaderCell>
+                      </tr>
+                    </TableHead>
+                    <TableBody>
+                      {derived.cells.map((cell) => {
+                        const isActive = cell.id === activeCell?.id;
+                        return (
+                          <tr
+                            key={cell.id}
+                            className={isActive ? "bg-subtle/70" : undefined}
+                          >
+                            <TableCell className="px-2.5 py-2.5 text-xs font-medium">
+                              <button
+                                type="button"
+                                aria-pressed={isActive}
+                                onClick={() => setActiveCellId(cell.id)}
+                                className={`text-left text-xs leading-snug hover:text-brand-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-primary ${
+                                  isActive ? "font-semibold text-brand-primary" : "text-ink-primary"
+                                }`}
+                              >
+                                {cell.regionName}
+                              </button>
+                            </TableCell>
+                            <TableCell className="px-2.5 py-2.5 text-xs">{t.crops[cell.primaryCrop]}</TableCell>
+                            <TableCell className="px-2.5 py-2.5 text-xs tabular-nums">
+                              {cell.suppressed ? "Suppressed (k < 10)" : cell.farmClusterCount}
+                            </TableCell>
+                            <TableCell className={`px-2.5 py-2.5 text-xs ${layerMode === "risk" ? "font-semibold" : ""}`}>
+                              {cell.suppressed ? "Suppressed" : cell.riskLevel}
+                            </TableCell>
+                            <TableCell className={`px-2.5 py-2.5 text-xs tabular-nums ${layerMode === "ndvi" ? "font-semibold" : ""}`}>
+                              {formatNdviDisplay(cell)}
+                            </TableCell>
+                            <TableCell className={`px-2.5 py-2.5 text-xs tabular-nums ${layerMode === "alerts" ? "font-semibold" : ""}`}>
+                              {cell.suppressed ? "Suppressed" : cell.activeAlerts}
+                            </TableCell>
+                          </tr>
+                        );
+                      })}
+                    </TableBody>
+                  </TableContainer>
+                ) : (
+                  <>
+                    <div className="overflow-hidden rounded-card border border-border-subtle bg-canvas p-2.5">
+                      <svg
+                        viewBox="0 0 420 310"
+                        role="group"
+                        data-command-map="true"
+                        aria-label={`Simulated regional grid showing ${layerMeta.label} for ${derived.window.label}`}
+                        className="h-auto w-full"
+                      >
+                        {[60, 120, 180, 240].map((y) => (
+                          <line
+                            key={`h-${y}`}
+                            x1="0"
+                            y1={y}
+                            x2="420"
+                            y2={y}
+                            stroke="var(--border-subtle)"
+                            strokeDasharray="4 4"
+                          />
+                        ))}
+                        {[84, 168, 252, 336].map((x) => (
+                          <line
+                            key={`v-${x}`}
+                            x1={x}
+                            y1="0"
+                            x2={x}
+                            y2="310"
+                            stroke="var(--border-subtle)"
+                            strokeDasharray="4 4"
+                          />
+                        ))}
+                        <path
+                          d="M66 86 L180 42 L348 72 L366 192 L288 272 L140 268 L58 182 Z"
+                          fill="var(--bg-subtle)"
+                          stroke="var(--border-subtle)"
+                          strokeWidth="2"
+                        />
+
+                        {derived.cells.map((cell) => {
+                          const isActive = cell.id === activeCell?.id;
+                          const isFocused = focusedCellId === cell.id;
+                          const alertRadius = 22 + Math.min(14, (cell.activeAlerts ?? 0) * 3.5) + (isActive ? 3 : 0);
+                          const labelOffset =
+                            layerMode === "alerts" && !cell.suppressed
+                              ? alertRadius + 14
+                              : isActive
+                                ? 47
+                                : 41;
+                          const ariaLabel = buildCellAriaLabel(
+                            cell,
+                            layerMode,
+                            t.crops[cell.primaryCrop]
+                          );
+
+                          return (
+                            <g
+                              key={cell.id}
+                              role="button"
+                              tabIndex={0}
+                              aria-pressed={isActive}
+                              aria-label={ariaLabel}
+                              onFocus={() => setFocusedCellId(cell.id)}
+                              onBlur={() => setFocusedCellId((id) => (id === cell.id ? null : id))}
+                              onClick={() => setActiveCellId(cell.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  setActiveCellId(cell.id);
+                                }
+                              }}
+                              className="cursor-pointer focus:outline-none"
+                            >
+                              {isFocused && (
+                                <circle
+                                  cx={cell.svgX}
+                                  cy={cell.svgY}
+                                  r={40}
+                                  fill="none"
+                                  stroke="var(--brand-primary)"
+                                  strokeWidth="2.5"
+                                  strokeDasharray="5 3"
+                                />
+                              )}
+
+                              {cell.suppressed ? (
+                                <>
+                                  <circle
+                                    data-risk-shape="suppressed"
+                                    cx={cell.svgX}
+                                    cy={cell.svgY}
+                                    r={isActive ? 30 : 25}
+                                    fill="var(--bg-surface)"
+                                    fillOpacity="0.85"
+                                    stroke="var(--text-secondary)"
+                                    strokeWidth={isActive ? 2.5 : 1.5}
+                                    strokeDasharray="4 3"
+                                  />
+                                  <text
+                                    x={cell.svgX}
+                                    y={cell.svgY + 4}
+                                    textAnchor="middle"
+                                    fontSize="10"
+                                    fontWeight="700"
+                                    fill="var(--text-secondary)"
+                                  >
+                                    k&lt;10
+                                  </text>
+                                </>
+                              ) : layerMode === "risk" ? (
+                                cell.riskLevel === "high" ? (
+                                  <>
+                                    <polygon
+                                      data-risk-shape="high"
+                                      points={renderDiamondPoints(cell.svgX, cell.svgY, isActive ? 34 : 28)}
+                                      fill={riskColor("high")}
+                                      fillOpacity={isActive ? 0.42 : 0.25}
+                                      stroke={riskColor("high")}
+                                      strokeWidth={isActive ? 3 : 2}
+                                    />
+                                    <circle cx={cell.svgX} cy={cell.svgY} r="4.5" fill={riskColor("high")} />
+                                  </>
+                                ) : cell.riskLevel === "moderate" ? (
+                                  <>
+                                    <rect
+                                      data-risk-shape="moderate"
+                                      x={cell.svgX - (isActive ? 28 : 23)}
+                                      y={cell.svgY - (isActive ? 28 : 23)}
+                                      width={isActive ? 56 : 46}
+                                      height={isActive ? 56 : 46}
+                                      rx="6"
+                                      fill={riskColor("moderate")}
+                                      fillOpacity={isActive ? 0.42 : 0.25}
+                                      stroke={riskColor("moderate")}
+                                      strokeWidth={isActive ? 3 : 2}
+                                    />
+                                    <circle cx={cell.svgX} cy={cell.svgY} r="4.5" fill={riskColor("moderate")} />
+                                  </>
+                                ) : (
+                                  <>
+                                    <circle
+                                      data-risk-shape="low"
+                                      cx={cell.svgX}
+                                      cy={cell.svgY}
+                                      r={isActive ? 32 : 26}
+                                      fill={riskColor("low")}
+                                      fillOpacity={isActive ? 0.42 : 0.25}
+                                      stroke={riskColor("low")}
+                                      strokeWidth={isActive ? 3 : 2}
+                                    />
+                                    <circle cx={cell.svgX} cy={cell.svgY} r="4.5" fill={riskColor("low")} />
+                                  </>
+                                )
+                              ) : layerMode === "ndvi" ? (
+                                <>
+                                  <circle
+                                    data-ndvi-status={cell.ndviStatus}
+                                    cx={cell.svgX}
+                                    cy={cell.svgY}
+                                    r={isActive ? 33 : 28}
+                                    fill={ndviColor(cell)}
+                                    fillOpacity={isActive ? 0.36 : 0.22}
+                                    stroke={ndviColor(cell)}
+                                    strokeWidth={isActive ? 3 : 2}
+                                    strokeDasharray={cell.ndviStatus !== "VALID" ? "4 3" : undefined}
+                                  />
+                                  <text
+                                    x={cell.svgX}
+                                    y={cell.svgY + 4}
+                                    textAnchor="middle"
+                                    fontSize="11"
+                                    fontWeight="700"
+                                    fill="var(--text-primary)"
+                                  >
+                                    {getNdviShortBadge(cell)}
+                                  </text>
+                                </>
+                              ) : (
+                                <>
+                                  <circle
+                                    data-alert-count={cell.activeAlerts ?? 0}
+                                    cx={cell.svgX}
+                                    cy={cell.svgY}
+                                    r={alertRadius}
+                                    fill={alertColor(cell.activeAlerts)}
+                                    fillOpacity={isActive ? 0.42 : 0.24}
+                                    stroke={alertColor(cell.activeAlerts)}
+                                    strokeWidth={isActive ? 3 : 2}
+                                  />
+                                  <text
+                                    x={cell.svgX}
+                                    y={cell.svgY + 4}
+                                    textAnchor="middle"
+                                    fontSize="12"
+                                    fontWeight="700"
+                                    fill="var(--text-primary)"
+                                  >
+                                    {cell.activeAlerts}
+                                  </text>
+                                </>
+                              )}
+
+                              <text
+                                x={cell.svgX}
+                                y={cell.svgY + labelOffset}
+                                textAnchor="middle"
+                                fontSize="10.5"
+                                fontWeight="600"
+                                fill="var(--text-primary)"
+                              >
+                                {t.crops[cell.primaryCrop]}
+                                {cell.suppressed ? " (k<10)" : ` (n=${cell.farmClusterCount})`}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    </div>
+
+                    {/* Layer-Specific Legend with Matching Shapes + Text */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-border-subtle bg-subtle px-3 py-2 text-xs text-ink-secondary">
+                      {layerMode === "risk" ? (
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="inline-flex items-center gap-1.5">
+                            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                              <circle cx="6" cy="6" r="5" fill="var(--status-healthy)" />
+                            </svg>
+                            Low risk
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                              <rect x="1" y="1" width="10" height="10" rx="2" fill="var(--status-warning)" />
+                            </svg>
+                            Moderate risk
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                              <polygon points="6,1 11,6 6,11 1,6" fill="var(--status-danger)" />
+                            </svg>
+                            High risk
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                              <circle cx="6" cy="6" r="5" fill="none" stroke="var(--text-secondary)" strokeWidth="1.5" strokeDasharray="2 2" />
+                            </svg>
+                            Suppressed (k &lt; 10)
+                          </span>
+                        </div>
+                      ) : layerMode === "ndvi" ? (
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-status-healthy" />
+                            NDVI ≥ 0.62
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-brand-accent" />
+                            0.50–0.61
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border border-dashed border-status-warning" />
+                            Cloud-excluded (&lt; 70% clear)
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border border-dashed border-ink-secondary" />
+                            No observation / k &lt; 10
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-status-healthy" />
+                            0 alerts (clear)
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-status-warning" />
+                            1–2 alerts
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-status-danger" />
+                            3+ alerts
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border border-dashed border-ink-secondary" />
+                            Suppressed (k &lt; 10)
+                          </span>
+                        </div>
+                      )}
+                      <span>Heuristic preview · No private coordinates</span>
+                    </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          </section>
+
+          {/* Right Contextual Analytics Drawer */}
+          <section
+            className={`flex flex-col gap-4 ${isTable ? "xl:col-span-3" : "xl:col-span-4"}`}
+            aria-label="Selected cell analytics"
+          >
+            {derived.unavailable ? (
               <Card>
                 <CardHeader>
-                  <div className="flex items-center justify-between gap-2">
-                    <CardTitle className="text-base">{activeCell.regionName}</CardTitle>
-                    <Badge
-                      variant={
-                        activeCell.riskLevel === "high"
-                          ? "danger"
-                          : activeCell.riskLevel === "moderate"
-                            ? "warning"
-                            : "healthy"
-                      }
-                    >
-                      {activeCell.riskLevel}
-                    </Badge>
-                  </div>
+                  <CardTitle className="text-base">No active {derived.provenance} cell</CardTitle>
                   <CardDescription>
-                    Primary crop: {t.crops[activeCell.primaryCrop]} · Mean NDVI:{" "}
-                    {activeCell.meanNdvi?.toFixed(2) ?? "—"}
+                    Synthetic metrics and trend curves are cleared whenever provenance is switched away from SIMULATED.
                   </CardDescription>
                 </CardHeader>
               </Card>
-              <NdviTrendChart
-                title="Cell Vegetation Index (Demo)"
-                points={SIMULATED_REGION_NDVI}
-                isSimulated
-              />
-            </>
-          ) : null}
-        </section>
+            ) : activeCell?.suppressed ? (
+              <Card className="border-dashed">
+                <CardHeader>
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-base">{activeCell.regionName}</CardTitle>
+                    <Badge variant="neutral">Suppressed</Badge>
+                  </div>
+                  <CardDescription>
+                    Suppressed (k &lt; 10) — fewer than 10 distinct farms contributed in {derived.window.shortLabel}. Counts, risk tier, alerts, and vegetation series are withheld to protect farm privacy.
+                  </CardDescription>
+                </CardHeader>
+              </Card>
+            ) : activeCell ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <MetricCard
+                    label="Farms (k ≥ 10)"
+                    value={activeCell.farmClusterCount}
+                    provenance="SIMULATED"
+                  />
+                  <MetricCard
+                    label="Active Alerts"
+                    value={activeCell.activeAlerts}
+                    sublabel={derived.window.shortLabel}
+                    provenance="SIMULATED"
+                  />
+                </div>
+                <Card>
+                  <CardHeader>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle className="text-base">{activeCell.regionName}</CardTitle>
+                      <Badge
+                        variant={
+                          activeCell.riskLevel === "high"
+                            ? "danger"
+                            : activeCell.riskLevel === "moderate"
+                              ? "warning"
+                              : "healthy"
+                        }
+                      >
+                        {activeCell.riskLevel}
+                      </Badge>
+                    </div>
+                    <CardDescription>
+                      Primary crop: {t.crops[activeCell.primaryCrop]} · Mean NDVI:{" "}
+                      <strong className="font-semibold text-ink-primary tabular-nums">
+                        {formatNdviDisplay(activeCell)}
+                      </strong>
+                    </CardDescription>
+                  </CardHeader>
+                </Card>
+                <NdviTrendChart
+                  title={`${activeCell.regionName} (${derived.window.shortLabel})`}
+                  subtitle={`Cell-specific scenes · ${derived.window.start} to ${derived.window.end}`}
+                  points={activeCell.ndviSeries}
+                  emptyMessage={
+                    activeCell.ndviStatus === "CLOUD_EXCLUDED"
+                      ? "Cloud-excluded: all scenes in this window fell below 70% clear pixels."
+                      : "No observation ingested for this cell in the selected window."
+                  }
+                  isSimulated
+                />
+              </>
+            ) : null}
+          </section>
+        </div>
       </div>
     </AppShell>
   );
