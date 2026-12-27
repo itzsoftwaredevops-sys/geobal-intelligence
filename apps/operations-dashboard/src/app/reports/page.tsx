@@ -24,13 +24,15 @@ export default function OperationsReportsPage() {
               <CardTitle>Seasonal PlantHealth Summary</CardTitle>
               <SimulatedBadge />
             </div>
-            <CardDescription>CSV / PDF export pipeline connects in Phase 12.</CardDescription>
+            <CardDescription id="report-export-note-1">
+              CSV / PDF export requires an authenticated API session with server-side RBAC.
+            </CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-3">
             <Badge variant="info">contains_simulated: true</Badge>
-            <Button size="sm" variant="outline" disabled>
+            <Button size="sm" variant="outline" disabled aria-describedby="report-export-note-1">
               <FileDown className="h-4 w-4" aria-hidden="true" />
-              Export (Phase 12)
+              Export Unavailable (Sign In Required)
             </Button>
           </CardContent>
         </Card>
@@ -41,13 +43,15 @@ export default function OperationsReportsPage() {
               <CardTitle>Geospatial Field Bundle</CardTitle>
               <SimulatedBadge />
             </div>
-            <CardDescription>GeoJSON export guarded by RBAC &amp; audit_logs.</CardDescription>
+            <CardDescription id="report-export-note-2">
+              GeoJSON export guarded by RBAC, tenant isolation &amp; audit_logs.
+            </CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-3">
             <Badge variant="info">k-anonymity checked</Badge>
-            <Button size="sm" variant="outline" disabled>
+            <Button size="sm" variant="outline" disabled aria-describedby="report-export-note-2">
               <FileDown className="h-4 w-4" aria-hidden="true" />
-              Export (Phase 12)
+              Export Unavailable (Sign In Required)
             </Button>
           </CardContent>
         </Card>

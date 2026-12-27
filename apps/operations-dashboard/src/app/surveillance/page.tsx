@@ -46,6 +46,7 @@ export default function SurveillanceWorkbenchPage() {
               <button
                 key={obs.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => setSelectedId(obs.id)}
                 className={`flex flex-col gap-1.5 rounded-card border p-4 text-left transition-colors ${
                   isSelected
@@ -99,7 +100,7 @@ export default function SurveillanceWorkbenchPage() {
                     <p className="mt-1 font-semibold tabular-nums text-ink-primary">
                       {Math.round(activeObs.imageQualityScore * 100)}%
                     </p>
-                    <p className="text-xs text-ink-secondary">OpenCV gate (Phase 5)</p>
+                    <p className="text-xs text-ink-secondary">Image quality gate (Pillow)</p>
                   </div>
                   <div className="rounded-input border border-border-subtle bg-canvas p-3 text-sm">
                     <span className="text-xs text-ink-secondary">Last NDVI (SCL ≥ 70%)</span>
@@ -152,7 +153,7 @@ export default function SurveillanceWorkbenchPage() {
                   </div>
                   {decisionLog[activeObs.id] && (
                     <p role="status" className="text-xs font-medium text-status-healthy">
-                      Local preview decision recorded: <strong>{decisionLog[activeObs.id]}</strong>. Persisted audit-logged reviews connect in Phase 6.
+                      Local preview decision recorded: <strong>{decisionLog[activeObs.id]}</strong>. Server-persisted audit reviews require an authenticated API session (/api/v1/diagnoses).
                     </p>
                   )}
                 </div>

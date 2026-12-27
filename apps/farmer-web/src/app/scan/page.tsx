@@ -186,7 +186,7 @@ export default function FarmerScanPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="CropVision status states">
               {(
                 [
                   "NOT_TRAINED",
@@ -198,6 +198,7 @@ export default function FarmerScanPage() {
                   key={st}
                   size="sm"
                   variant={statusPreview === st ? "primary" : "outline"}
+                  aria-pressed={statusPreview === st}
                   onClick={() => setStatusPreview(st)}
                 >
                   {st}
@@ -205,10 +206,17 @@ export default function FarmerScanPage() {
               ))}
             </div>
 
-            <AiStatusBanner
-              status={statusPreview}
-              onRequestReview={() => setReviewRequested(true)}
-            />
+            <div aria-live="polite">
+              <AiStatusBanner
+                status={statusPreview}
+                onRequestReview={() => setReviewRequested(true)}
+              />
+            </div>
+
+            <p className="text-xs text-ink-secondary">
+              Rate-limited requests (HTTP 429) and unavailable inference services (HTTP 503) fail
+              closed and never emit fabricated diagnoses or treatment recommendations.
+            </p>
 
             {reviewRequested && (
               <p role="status" className="text-xs font-medium text-status-healthy">

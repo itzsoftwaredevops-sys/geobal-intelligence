@@ -201,6 +201,41 @@ export default function FarmerMorePage() {
 
         <Card>
           <CardHeader>
+            <CardTitle>Account &amp; Privacy Lifecycle</CardTitle>
+            <CardDescription>
+              Server-enforced account access, export, and request-based deletion controls require
+              an active authenticated API session.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 text-xs text-ink-secondary">
+            <p>
+              <strong className="text-ink-primary">Profile:</strong>{" "}
+              <code>GET/PATCH /api/v1/users/me</code> — Bearer credentials remain in memory only
+              (never stored in <code>localStorage</code> or Service Worker caches).
+            </p>
+            <p>
+              <strong className="text-ink-primary">Data Export:</strong>{" "}
+              <code>GET /api/v1/users/me/export</code> — Returned with{" "}
+              <code>Cache-Control: no-store</code>.
+            </p>
+            <p>
+              <strong className="text-ink-primary">Deletion Request:</strong>{" "}
+              <code>DELETE /api/v1/users/me</code> — Request-based privacy erasure requiring
+              explicit <code>X-Confirm-Deletion: CONFIRM_DELETE_ACCOUNT</code> confirmation.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" disabled>
+                Export Account Data (Sign In Required)
+              </Button>
+              <Button size="sm" variant="danger" disabled>
+                Request Account Deletion (Sign In Required)
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
             <CardTitle>Offline Device Diagnostics</CardTitle>
             <CardDescription>
               Service Worker, local storage, and on-device ONNX eligibility status.

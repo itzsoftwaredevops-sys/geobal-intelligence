@@ -31,17 +31,17 @@ export default function OperationsOverviewPage() {
   const [viewMode, setViewMode] = useState<UiPreviewState>("ready");
 
   const headerToggle = (
-    <div className="flex items-center gap-1">
-      <Button size="sm" variant={viewMode === "ready" ? "primary" : "outline"} onClick={() => setViewMode("ready")}>
+    <div className="flex items-center gap-1" role="group" aria-label="View mode">
+      <Button size="sm" variant={viewMode === "ready" ? "primary" : "outline"} aria-pressed={viewMode === "ready"} onClick={() => setViewMode("ready")}>
         Demo
       </Button>
-      <Button size="sm" variant={viewMode === "empty" ? "primary" : "outline"} onClick={() => setViewMode("empty")}>
+      <Button size="sm" variant={viewMode === "empty" ? "primary" : "outline"} aria-pressed={viewMode === "empty"} onClick={() => setViewMode("empty")}>
         Empty
       </Button>
-      <Button size="sm" variant={viewMode === "loading" ? "primary" : "outline"} onClick={() => setViewMode("loading")}>
+      <Button size="sm" variant={viewMode === "loading" ? "primary" : "outline"} aria-pressed={viewMode === "loading"} onClick={() => setViewMode("loading")}>
         Loading
       </Button>
-      <Button size="sm" variant={viewMode === "error" ? "primary" : "outline"} onClick={() => setViewMode("error")}>
+      <Button size="sm" variant={viewMode === "error" ? "primary" : "outline"} aria-pressed={viewMode === "error"} onClick={() => setViewMode("error")}>
         Error
       </Button>
     </div>
@@ -65,7 +65,7 @@ export default function OperationsOverviewPage() {
 
       {viewMode === "error" && (
         <ErrorState
-          message="Operations API (/api/v1/diagnoses) is not connected yet. FastAPI backend implementation starts in Phase 2."
+          message="Operations API (/api/v1/diagnoses) is unreachable or unauthenticated in offline preview mode."
           requestId="req-ops-preview-402"
           onRetry={() => setViewMode("ready")}
         />
