@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { InMemoryOfflineStore } from "@/lib/offline/indexedDbStore";
 import {
   computeConstrainedDimensions,
@@ -158,62 +158,178 @@ describe("Phase 13 offline sync engine, compression & ONNX gate", () => {
   });
 
   it("halts mutation replay without auth session or on HTTP 401 expiry (NET-07/NET-08)", async () => {
-    const store = new InMemoryOfflineStore();
-    const m1 = await enqueueOfflineMutation(store, {
-      kind: "OBSERVATION_CREATE",
-      endpoint: "/api/v1/crop-health/observations",
-      label: "Obs 1",
-      payload: { n: 1 }
-    });
-    await enqueueOfflineMutation(store, {
-      kind: "OBSERVATION_CREATE",
-      endpoint: "/api/v1/crop-health/observations",
-      label: "Obs 2",
-      payload: { n: 2 }
-    });
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-27T10:00:00.000Z"));
+      const store = new InMemoryOfflineStore();
+      const m1 = await enqueueOfflineMutation(store, {
+        kind: "OBSERVATION_CREATE",
+        endpoint: "/api/v1/crop-health/observations",
+        label: "Obs 1",
+        payload: { n: 1 }
+      });
+      const m2 = await enqueueOfflineMutation(store, {
+        kind: "OBSERVATION_CREATE",
+        endpoint: "/api/v1/crop-health/observations",
+        label: "Obs 2",
+        payload: { n: 2 }
+      });
 
-    let expiredCount = 0;
-    const noAuth = await syncPendingMutations(
-      store,
-      {
-        async send() {
-          throw new Error("Must not replay without auth session");
+      let expiredCount = 0;
+      const noAuth = await syncPendingMutations(
+        store,
+        {
+          async send() {
+            throw new Error("Must not replay without auth session");
+          }
+        },
+        {
+          isOnline: true,
+          requireAuth: true,
+          hasAuthSession: false,
+          onSessionExpired: () => {
+            expiredCount += 1;
+          }
         }
-      },
-      {
-        isOnline: true,
-        requireAuth: true,
-        hasAuthSession: false,
-        onSessionExpired: () => {
-          expiredCount += 1;
-        }
-      }
-    );
-    expect(noAuth.attempted).toBe(0);
-    expect(expiredCount).toBe(1);
+      );
+      expect(noAuth.attempted).toBe(0);
+      expect(expiredCount).toBe(1);
 
-    let calls = 0;
-    const on401 = await syncPendingMutations(
-      store,
-      {
-        async send() {
-          calls += 1;
-          return { status: 401, errorMessage: "HTTP 401" };
+      const attemptedIds: string[] = [];
+      const on401 = await syncPendingMutations(
+        store,
+        {
+          async send(m) {
+            attemptedIds.push(m.id);
+            return { status: 401, errorMessage: "HTTP 401" };
+          }
+        },
+        {
+          isOnline: true,
+          requireAuth: true,
+          hasAuthSession: true,
+          onSessionExpired: () => {
+            expiredCount += 1;
+          }
         }
-      },
-      {
-        isOnline: true,
-        requireAuth: true,
-        hasAuthSession: true,
-        onSessionExpired: () => {
-          expiredCount += 1;
+      );
+      expect(attemptedIds).toEqual([m1.id]); // Equivalent timestamps preserve insertion order; halts before m2
+      expect(on401.failed).toBe(1);
+      expect(expiredCount).toBe(2);
+      expect((await store.getMutation(m1.id))?.lastError).toContain("SESSION_EXPIRED");
+      expect((await store.getMutation(m2.id))?.attempts).toBe(0);
+      expect((await store.getMutation(m2.id))?.lastError).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("handles distinct timestamps, retriable 503 replay, stable id/idempotencyKey, and duplicate protection (P30-OFF-01)", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = new InMemoryOfflineStore();
+      vi.setSystemTime(new Date("2026-12-27T10:00:00.000Z"));
+      const older = await enqueueOfflineMutation(store, {
+        kind: "OBSERVATION_CREATE",
+        endpoint: "/api/v1/crop-health/observations",
+        label: "Older Obs",
+        payload: { seq: 1 }
+      });
+      vi.setSystemTime(new Date("2026-12-27T10:00:00.010Z"));
+      const newer = await enqueueOfflineMutation(store, {
+        kind: "OBSERVATION_CREATE",
+        endpoint: "/api/v1/crop-health/observations",
+        label: "Newer Obs",
+        payload: { seq: 2 }
+      });
+
+      const ordered = await store.listMutations();
+      expect(ordered.map((m) => m.id)).toEqual([newer.id, older.id]);
+
+      const firstAttempted: string[] = [];
+      const first401 = await syncPendingMutations(
+        store,
+        {
+          async send(m) {
+            firstAttempted.push(m.id);
+            return { status: 401, errorMessage: "HTTP 401" };
+          }
+        },
+        {
+          isOnline: true,
+          requireAuth: true,
+          hasAuthSession: true
         }
-      }
-    );
-    expect(calls).toBe(1); // Halts immediately after first 401; does not replay Obs 2
-    expect(on401.failed).toBe(1);
-    expect(expiredCount).toBe(2);
-    expect((await store.getMutation(m1.id))?.lastError).toContain("SESSION_EXPIRED");
+      );
+      expect(first401.failed).toBe(1);
+      expect(firstAttempted).toEqual([newer.id]);
+      expect((await store.getMutation(newer.id))?.lastError).toContain("SESSION_EXPIRED");
+      const olderAfter401 = await store.getMutation(older.id);
+      expect(olderAfter401?.state).toBe("PENDING");
+      expect(olderAfter401?.attempts).toBe(0);
+      expect(olderAfter401?.lastError).toBeNull();
+
+      const retryStore = new InMemoryOfflineStore();
+      vi.setSystemTime(new Date("2026-12-27T10:00:01.000Z"));
+      const queued = await enqueueOfflineMutation(retryStore, {
+        kind: "FIELD_DRAFT_CREATE",
+        endpoint: "/api/v1/fields/",
+        label: "Retry Field",
+        payload: { name: "Plot R" }
+      });
+
+      const seenKeys: string[] = [];
+      const pass503 = await syncPendingMutations(
+        retryStore,
+        {
+          async send(m) {
+            seenKeys.push(m.idempotencyKey);
+            return { status: 503, errorMessage: "HTTP 503" };
+          }
+        },
+        { isOnline: true }
+      );
+      expect(pass503.failed).toBe(1);
+      const after503 = await retryStore.getMutation(queued.id);
+      expect(after503?.state).toBe("FAILED");
+      expect(after503?.attempts).toBe(1);
+      expect(after503?.attempts).toBeLessThan(after503?.maxAttempts ?? 0);
+      expect(after503?.lastError).toBe("HTTP 503");
+      expect(after503?.id).toBe(queued.id);
+      expect(after503?.idempotencyKey).toBe(queued.idempotencyKey);
+
+      const pass201 = await syncPendingMutations(
+        retryStore,
+        {
+          async send(m) {
+            seenKeys.push(m.idempotencyKey);
+            return { status: 201, body: { id: "srv-r" } };
+          }
+        },
+        { isOnline: true }
+      );
+      expect(pass201.synced).toBe(1);
+      expect(seenKeys).toEqual([queued.idempotencyKey, queued.idempotencyKey]);
+      const after201 = await retryStore.getMutation(queued.id);
+      expect(after201?.state).toBe("SYNCED");
+      expect(after201?.lastError).toBeNull();
+
+      let thirdCalls = 0;
+      const passDup = await syncPendingMutations(
+        retryStore,
+        {
+          async send() {
+            thirdCalls += 1;
+            return { status: 201, body: { id: "srv-r" } };
+          }
+        },
+        { isOnline: true }
+      );
+      expect(passDup.attempted).toBe(0);
+      expect(thirdCalls).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("prevents Account B from replaying Account A queued writes and rejects credential payloads (P28-SEC-05)", async () => {
