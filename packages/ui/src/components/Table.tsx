@@ -3,14 +3,21 @@ import { cn } from "../utils/cn";
 
 export function TableContainer({
   className,
+  ariaLabel,
   children
 }: {
   className?: string;
+  ariaLabel?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className={cn("w-full overflow-x-auto rounded-card border border-border-subtle bg-surface", className)}>
-      <table className="w-full min-w-[540px] border-collapse text-left text-sm">
+    <div
+      className={cn("w-full overflow-x-auto rounded-card border border-border-subtle bg-surface", className)}
+      role={ariaLabel ? "region" : undefined}
+      aria-label={ariaLabel}
+      tabIndex={ariaLabel ? 0 : undefined}
+    >
+      <table className="w-full min-w-[460px] border-collapse text-left text-sm">
         {children}
       </table>
     </div>

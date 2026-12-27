@@ -10,12 +10,14 @@ export function NdviTrendChart({
   title,
   subtitle,
   points,
-  isSimulated = false
+  isSimulated = false,
+  emptyMessage
 }: {
   title: string;
   subtitle?: string;
   points: NdviPoint[];
   isSimulated?: boolean;
+  emptyMessage?: string;
 }) {
   const width = 560;
   const height = 180;
@@ -50,7 +52,7 @@ export function NdviTrendChart({
       <CardContent className="flex flex-col gap-3">
         {points.length === 0 ? (
           <p className="rounded-input border border-dashed border-border-subtle bg-subtle px-4 py-8 text-center text-sm text-ink-secondary">
-            No cloud-masked Sentinel-2 vegetation scenes ingested yet.
+            {emptyMessage ?? "No cloud-masked Sentinel-2 vegetation scenes ingested yet."}
           </p>
         ) : (
           <div className="w-full overflow-x-auto">

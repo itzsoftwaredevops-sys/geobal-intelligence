@@ -24,7 +24,7 @@ export function GeobalLogo({
           "relative block shrink-0 overflow-hidden",
           boxSize,
           variant === "tile"
-            ? "rounded-input bg-[#051916] ring-1 ring-white/10"
+            ? "rounded-input bg-[#051916] ring-1 ring-white/10 dark:bg-transparent dark:ring-0 dark:mix-blend-screen"
             : "mix-blend-screen"
         )}
       >
@@ -36,7 +36,7 @@ export function GeobalLogo({
           decoding="async"
           className={cn(
             "pointer-events-none block h-[146%] w-[146%] max-w-none -translate-x-[15.75%] -translate-y-[15.75%] object-cover",
-            variant === "tile" ? "mix-blend-screen" : ""
+            variant === "tile" ? "mix-blend-screen dark:mix-blend-normal" : ""
           )}
         />
       </span>

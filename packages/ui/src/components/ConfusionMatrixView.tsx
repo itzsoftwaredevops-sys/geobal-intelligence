@@ -22,7 +22,7 @@ export function ConfusionMatrixView({
           <EmptyState
             icon={<FlaskConical className="h-6 w-6" aria-hidden="true" />}
             title="No evaluation runs recorded yet"
-            description="CropVision models are currently NOT_TRAINED. Confusion matrices will populate only after leak-free independent test evaluations are completed in Phase 5."
+            description="No independent evaluation has been recorded. Results will appear after an eligible model is evaluated."
           />
         ) : (
           <div className="w-full overflow-x-auto">

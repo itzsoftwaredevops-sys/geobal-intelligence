@@ -1,5 +1,30 @@
 import type { SupportedLocale } from "@geobal/shared-types";
 
+export interface DiscoverStageCopy {
+  eyebrow: string;
+  heading: string;
+  body: string;
+  whatChanges: string;
+  meta: string;
+  caption: string;
+  svgAria: string;
+}
+
+export interface DiscoverWorkspaceCopy {
+  label: string;
+  audience: string;
+  description: string;
+  h1: string;
+  h2: string;
+  h3: string;
+  statusLabel: string;
+}
+
+export interface DiscoverEngineCopy {
+  status: string;
+  note: string;
+}
+
 export interface TranslationDictionary {
   brand: {
     name: string;
@@ -76,8 +101,11 @@ export interface TranslationDictionary {
     loadingState: string;
     errorState: string;
     offlineToggle: string;
+    demoControls: string;
   };
   discover: {
+    navPrimaryAria: string;
+    navMobileAria: string;
     navHowItWorks: string;
     navWorkspaces: string;
     navScience: string;
@@ -88,17 +116,70 @@ export interface TranslationDictionary {
     subtitle: string;
     primaryCta: string;
     secondaryCta: string;
+    globeAlt: string;
     ribbonLink: string;
     ribbonBadge: string;
     syntheticLabel: string;
     safetyStatement: string;
+    storyKicker: string;
+    storyTitle: string;
+    storyIntro: string;
+    caseBadge: string;
+    whatChangesLabel: string;
+    stageGroupAria: string;
     stageField: string;
     stageReview: string;
     stageRegion: string;
     back: string;
     next: string;
     reset: string;
+    stages: {
+      field: DiscoverStageCopy;
+      review: DiscoverStageCopy;
+      region: DiscoverStageCopy;
+    };
+    workspacesKicker: string;
+    workspacesTitleLead: string;
+    workspacesTitleAccent: string;
+    workspacesTablistAria: string;
+    standaloneNote: string;
     openFarmerWorkspace: string;
+    workspaces: {
+      farmer: DiscoverWorkspaceCopy;
+      operations: DiscoverWorkspaceCopy;
+      command: DiscoverWorkspaceCopy;
+      research: DiscoverWorkspaceCopy;
+    };
+    enginesKicker: string;
+    enginesTitle: string;
+    groupCapture: string;
+    groupEnvironment: string;
+    groupGuidance: string;
+    engines: {
+      cropVision: DiscoverEngineCopy;
+      plantHealth: DiscoverEngineCopy;
+      agroClimate: DiscoverEngineCopy;
+      geoAgro: DiscoverEngineCopy;
+      pestRisk: DiscoverEngineCopy;
+      cropGrowth: DiscoverEngineCopy;
+      agroAdvisor: DiscoverEngineCopy;
+      foodSecurity: DiscoverEngineCopy;
+    };
+    scienceKicker: string;
+    scienceTitle: string;
+    scienceBody: string;
+    coverBannerAlt: string;
+    footerNote: string;
+    backToTop: string;
+    svgReviewTag: string;
+    svgReviewHeadline: string;
+    svgReviewModel: string;
+    svgReviewCause: string;
+    svgReviewConfirm: string;
+    svgReviewMorePhotos: string;
+    svgReviewReject: string;
+    svgRegionCaption: string;
+    svgRegionCheck: string;
   };
 }
 
