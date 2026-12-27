@@ -18,7 +18,7 @@ export default function OperationsReportsPage() {
   return (
     <OperationsShell pageTitle="Reports & Authorized Exports" showSimulatedBanner>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Card>
+        <Card className="border-t-2 border-t-[#10382F]">
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <CardTitle>Seasonal PlantHealth Summary</CardTitle>

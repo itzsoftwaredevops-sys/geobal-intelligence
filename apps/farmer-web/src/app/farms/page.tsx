@@ -102,9 +102,9 @@ export default function FarmerFarmsPage() {
   return (
     <FarmerShell pageTitle={t.nav.farms} showSimulatedBanner={liveState === "preview"}>
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-border-subtle bg-surface p-3.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-lg font-semibold text-ink-primary">
+            <h2 className="font-display text-base font-semibold text-ink-primary">
               Registered Farms &amp; Fields
             </h2>
             <Badge variant={liveState === "ready" ? "healthy" : "info"}>

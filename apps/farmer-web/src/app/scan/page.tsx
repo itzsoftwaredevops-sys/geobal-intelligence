@@ -77,10 +77,13 @@ export default function FarmerScanPage() {
       <div className="flex flex-col gap-4">
         <Card>
           <CardHeader>
-            <CardTitle>CropVision Scanner</CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle>CropVision Scanner</CardTitle>
+              <Badge variant="neutral">NOT_TRAINED</Badge>
+            </div>
             <CardDescription>
-              Offline-ready photo capture with low-bandwidth JPEG compression (max 1280px) and
-              queued Idempotency-Key upload.
+              Saves locally on this device (never labeled uploaded until synced). Photos are resized
+              to max 1280px JPEG client-side before queueing with an Idempotency-Key.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">

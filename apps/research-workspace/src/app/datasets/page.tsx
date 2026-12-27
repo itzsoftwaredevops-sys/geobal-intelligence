@@ -23,9 +23,12 @@ export default function ResearchDatasetsPage() {
   return (
     <ResearchShell pageTitle={t.nav.datasets}>
       <div className="flex flex-col gap-6">
-        <Card>
+        <Card className="border-t-2 border-t-[#10382F]">
           <CardHeader>
-            <CardTitle>Anti-Leakage Split Policy</CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle>Anti-Leakage Split Policy</CardTitle>
+              <Badge variant="warning">0 B Downloaded</Badge>
+            </div>
           </CardHeader>
           <CardContent className="text-sm text-ink-secondary">
             Random image-level splits are strictly prohibited. All dataset versions must group splits by farm, plot, plant, collection session, or geographic region, preserving an immutable independent external test set.

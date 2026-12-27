@@ -16,7 +16,12 @@ import {
   MetricCard,
   NdviTrendChart,
   Select,
-  SimulatedBadge
+  SimulatedBadge,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeaderCell
 } from "@geobal/ui";
 
 const SIMULATED_CELLS: RegionalRiskCell[] = [
@@ -79,6 +84,9 @@ export default function CommandConsolePage() {
   const { t } = useTranslation();
   const [selectedCrop, setSelectedCrop] = useState("all");
   const [provenanceFilter, setProvenanceFilter] = useState("SIMULATED");
+  const [layerMode, setLayerMode] = useState<"risk" | "ndvi" | "alerts">("risk");
+  const [timeRange, setTimeRange] = useState<"30d" | "90d" | "season">("90d");
+  const [viewFormat, setViewFormat] = useState<"map" | "table">("map");
   const [activeCellId, setActiveCellId] = useState(SIMULATED_CELLS[0]?.id ?? "");
 
   const visibleCells = SIMULATED_CELLS.filter((cell) =>
@@ -141,6 +149,26 @@ export default function CommandConsolePage() {
                   { value: "FORECAST", label: "FORECAST (0 live records)" }
                 ]}
               />
+              <Select
+                label="Active layer"
+                value={layerMode}
+                onChange={(e) => setLayerMode(e.target.value as "risk" | "ndvi" | "alerts")}
+                options={[
+                  { value: "risk", label: "Risk clusters (heuristic)" },
+                  { value: "ndvi", label: "Mean NDVI (SCL >= 70%)" },
+                  { value: "alerts", label: "Active alert count" }
+                ]}
+              />
+              <Select
+                label="Time range"
+                value={timeRange}
+                onChange={(e) => setTimeRange(e.target.value as "30d" | "90d" | "season")}
+                options={[
+                  { value: "30d", label: "Last 30 days (fixture)" },
+                  { value: "90d", label: "Last 90 days (fixture)" },
+                  { value: "season", label: "Current season (fixture)" }
+                ]}
+              />
               <Button variant="outline" size="sm" disabled>
                 Authorized Export (data_access_grants)
               </Button>
@@ -160,24 +188,62 @@ export default function CommandConsolePage() {
         {/* Central Spatial Aggregation Canvas */}
         <section className="flex flex-col gap-4 xl:col-span-5" aria-label="Regional risk grid">
           <Card className="h-full">
-            <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
               <div>
-                <CardTitle>Regional Risk Grid (MapLibre Shell)</CardTitle>
-                <CardDescription>Select a coarsened cell to inspect indicators</CardDescription>
+                <CardTitle>Regional Risk Grid ({layerMode.toUpperCase()} · {timeRange})</CardTitle>
+                <CardDescription>Coarsened k ≥ 10 cells — select a cell or switch to accessible table view</CardDescription>
               </div>
-              <SimulatedBadge />
+              <div className="flex items-center gap-2">
+                <div className="inline-flex rounded-input border border-border-subtle p-0.5" role="group" aria-label="Grid view format">
+                  <Button size="sm" variant={viewFormat === "map" ? "primary" : "ghost"} aria-pressed={viewFormat === "map"} onClick={() => setViewFormat("map")}>
+                    Map
+                  </Button>
+                  <Button size="sm" variant={viewFormat === "table" ? "primary" : "ghost"} aria-pressed={viewFormat === "table"} onClick={() => setViewFormat("table")}>
+                    Table
+                  </Button>
+                </div>
+                <SimulatedBadge />
+              </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="flex flex-col gap-3">
               {provenanceFilter !== "SIMULATED" ? (
                 <div className="flex min-h-[280px] flex-col items-center justify-center rounded-card border border-dashed border-border-subtle bg-subtle p-6 text-center">
                   <p className="font-display text-base font-semibold text-ink-primary">
                     No {provenanceFilter} data ingested yet
                   </p>
                   <p className="mt-1 max-w-sm text-sm text-ink-secondary">
-                    Real regional indicators remain empty until authorized data pipelines and approved farm cohorts are activated.
+                    Real regional indicators remain empty (distinct from zero) until authorized data pipelines and approved farm cohorts are activated.
                   </p>
                 </div>
+              ) : viewFormat === "table" ? (
+                <TableContainer>
+                  <TableHead>
+                    <tr>
+                      <TableHeaderCell>Cell</TableHeaderCell>
+                      <TableHeaderCell>Crop</TableHeaderCell>
+                      <TableHeaderCell>Farms (k ≥ 10)</TableHeaderCell>
+                      <TableHeaderCell>Risk</TableHeaderCell>
+                      <TableHeaderCell>Mean NDVI</TableHeaderCell>
+                      <TableHeaderCell>Alerts</TableHeaderCell>
+                      <TableHeaderCell>Provenance</TableHeaderCell>
+                    </tr>
+                  </TableHead>
+                  <TableBody>
+                    {visibleCells.map((cell) => (
+                      <tr key={cell.id}>
+                        <TableCell className="font-medium">{cell.regionName}</TableCell>
+                        <TableCell>{t.crops[cell.primaryCrop]}</TableCell>
+                        <TableCell className="tabular-nums">{cell.farmClusterCount}</TableCell>
+                        <TableCell>{cell.riskLevel}</TableCell>
+                        <TableCell className="tabular-nums">{cell.meanNdvi?.toFixed(2) ?? "Suppressed"}</TableCell>
+                        <TableCell className="tabular-nums">{cell.activeAlerts}</TableCell>
+                        <TableCell><SimulatedBadge /></TableCell>
+                      </tr>
+                    ))}
+                  </TableBody>
+                </TableContainer>
               ) : (
+                <>
                 <div className="overflow-hidden rounded-card border border-border-subtle bg-canvas p-3">
                   <svg
                     viewBox="0 0 420 310"
@@ -263,6 +329,24 @@ export default function CommandConsolePage() {
                     })}
                   </svg>
                 </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-border-subtle bg-subtle px-3 py-2 text-xs text-ink-secondary">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-status-healthy" />
+                      Low risk
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-sm bg-status-warning" />
+                      Moderate risk
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rotate-45 bg-status-danger" />
+                      High risk
+                    </span>
+                  </div>
+                  <span>Illustrative coarse grid · Suppressed if k &lt; 10 · No private coordinates</span>
+                </div>
+                </>
               )}
             </CardContent>
           </Card>

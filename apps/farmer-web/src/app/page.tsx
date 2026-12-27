@@ -10,7 +10,6 @@ import {
   Button,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   EmptyState,
@@ -132,26 +131,48 @@ export default function FarmerHomePage() {
 
         {viewMode === "ready" && (
           <>
-            <Card className="border-brand-primary/30 bg-surface">
-              <CardHeader>
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle>{t.brand.farmerApp}</CardTitle>
-                  <SimulatedBadge />
-                </div>
-                <CardDescription>{t.brand.tagline}</CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-3">
+            <div className="rounded-card border border-[#10382F]/20 bg-[#051916] p-5 text-[#F1F4EC]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#B4E9C4]">
+                  {t.brand.farmerApp}
+                </span>
+                <SimulatedBadge />
+              </div>
+              <p className="mt-2 font-editorial text-2xl leading-tight tracking-[-0.02em] sm:text-3xl">
+                {t.brand.tagline}
+              </p>
+              <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                 <Link
                   href="/scan"
-                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-input bg-brand-primary px-5 text-base font-medium text-brand-primary-fg hover:opacity-90"
+                  className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full bg-[#B4E9C4] px-5 text-sm font-semibold text-[#051916] hover:bg-[#E8F7E9]"
                 >
-                  <Camera className="h-5 w-5" aria-hidden="true" />
+                  <Camera className="h-4 w-4" aria-hidden="true" />
                   {t.nav.scan} ({t.crops.maize} · {t.crops.rice} · {t.crops.sorghum})
                 </Link>
-              </CardContent>
-            </Card>
+                <Link
+                  href="/discover"
+                  className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-[#CFEADB]/35 px-4 text-sm font-medium text-[#F1F4EC] hover:border-[#B4E9C4] hover:text-[#B4E9C4]"
+                >
+                  Overview &amp; demo
+                </Link>
+              </div>
+              <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[#CFEADB]/15 pt-3 text-center text-xs text-[#C8DED3]">
+                <Link href="/farms" className="rounded-input py-1.5 hover:bg-white/5 hover:text-[#B4E9C4]">
+                  <span className="block font-semibold text-[#F1F4EC] tabular-nums">{SIMULATED_FIELDS.length + localFields.length}</span>
+                  <span>{t.nav.farms}</span>
+                </Link>
+                <Link href="/more" className="rounded-input py-1.5 hover:bg-white/5 hover:text-[#B4E9C4]">
+                  <span className="block font-semibold text-[#F1F4EC] tabular-nums">{pendingCount}</span>
+                  <span>Queued</span>
+                </Link>
+                <Link href="/advisor" className="rounded-input py-1.5 hover:bg-white/5 hover:text-[#B4E9C4]">
+                  <span className="block font-semibold text-[#F1F4EC]">5</span>
+                  <span>Offline locales</span>
+                </Link>
+              </div>
+            </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 min-[430px]:grid-cols-2">
               <MetricCard
                 label={t.nav.farms}
                 value={SIMULATED_FIELDS.length + localFields.length}

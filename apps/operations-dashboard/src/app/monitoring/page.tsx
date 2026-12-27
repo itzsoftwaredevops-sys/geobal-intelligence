@@ -21,7 +21,7 @@ export default function OperationsMonitoringPage() {
         <OfflineStaleBanner lastUpdated="Live external Open-Meteo and Copernicus providers are not activated under zero-spend authorization; simulated preview series shown." />
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Card>
+          <Card className="border-t-2 border-t-[#285F64]">
             <CardHeader className="flex-row items-center justify-between space-y-0">
               <div>
                 <CardTitle>AgroClimate Provider</CardTitle>

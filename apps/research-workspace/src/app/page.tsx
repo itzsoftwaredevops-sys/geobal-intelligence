@@ -26,6 +26,15 @@ export default function ResearchModelsPage() {
   return (
     <ResearchShell pageTitle={t.nav.models}>
       <div className="flex flex-col gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border-l-4 border-status-warning bg-surface px-4 py-3 text-sm text-ink-primary ring-1 ring-border-subtle">
+          <span>
+            <strong>Scientific Baseline:</strong> CropVision production status is{" "}
+            <code className="font-mono text-xs font-semibold">NOT_TRAINED</code>. No datasets have
+            been downloaded, trained, signed, or promoted.
+          </span>
+          <Badge variant="warning">NOT_TRAINED</Badge>
+        </div>
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <MetricCard
             label="Trained Models"

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, HelpCircle, RefreshCw, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, HelpCircle, RefreshCw, XCircle } from "lucide-react";
 import { useTranslation } from "@geobal/localization";
 import {
   GeobalApiClient,
@@ -31,6 +31,10 @@ export default function SurveillanceWorkbenchPage() {
   const sessionRef = useRef(new InMemorySessionStore());
   const [apiBaseUrl, setApiBaseUrl] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState(SIMULATED_OBSERVATIONS[0]?.id ?? "");
+  const [cropFilter, setCropFilter] = useState("all");
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [submittingDecision, setSubmittingDecision] = useState(false);
   const [reviewNotes, setReviewNotes] = useState("");
   const [decisionLog, setDecisionLog] = useState<Record<string, ExpertReviewDecision>>({});
   const [email, setEmail] = useState("");
@@ -63,8 +67,20 @@ export default function SurveillanceWorkbenchPage() {
     }
   }, [apiBaseUrl]);
 
+  const filteredObservations = useMemo(
+    () =>
+      SIMULATED_OBSERVATIONS.filter((obs) => {
+        if (cropFilter !== "all" && obs.crop !== cropFilter) return false;
+        if (severityFilter !== "all" && obs.severity !== severityFilter) return false;
+        return true;
+      }),
+    [cropFilter, severityFilter]
+  );
+
   const activeObs =
-    SIMULATED_OBSERVATIONS.find((o) => o.id === selectedId) ?? SIMULATED_OBSERVATIONS[0];
+    filteredObservations.find((o) => o.id === selectedId) ??
+    filteredObservations[0] ??
+    null;
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,24 +106,29 @@ export default function SurveillanceWorkbenchPage() {
   };
 
   const recordDecision = async (decision: ExpertReviewDecision) => {
-    if (!activeObs) return;
+    if (!activeObs || submittingDecision) return;
+    setSubmittingDecision(true);
     setApiError(null);
-    if (apiClient && authEmail && sessionRef.current.isAuthenticated()) {
-      try {
-        await apiClient.reviewDiagnosis(activeObs.id, {
-          decision,
-          notes: reviewNotes.trim() || "Verified in operations workbench",
-          confirmed_condition_code:
-            decision === "CONFIRM" || decision === "RECLASSIFY" ? "maize_leaf_blight" : undefined
-        });
-        setApiStatus(`Persisted review decision: ${decision}`);
-      } catch (err) {
-        setApiError(
-          err instanceof GeobalApiError ? err.message : "Unable to persist review decision."
-        );
+    try {
+      if (apiClient && authEmail && sessionRef.current.isAuthenticated()) {
+        try {
+          await apiClient.reviewDiagnosis(activeObs.id, {
+            decision,
+            notes: reviewNotes.trim() || "Verified in operations workbench",
+            confirmed_condition_code:
+              decision === "CONFIRM" || decision === "RECLASSIFY" ? "maize_leaf_blight" : undefined
+          });
+          setApiStatus(`Persisted review decision: ${decision}`);
+        } catch (err) {
+          setApiError(
+            err instanceof GeobalApiError ? err.message : "Unable to persist review decision."
+          );
+        }
       }
+      setDecisionLog((prev) => ({ ...prev, [activeObs.id]: decision }));
+    } finally {
+      setSubmittingDecision(false);
     }
-    setDecisionLog((prev) => ({ ...prev, [activeObs.id]: decision }));
   };
 
   return (
@@ -174,46 +195,106 @@ export default function SurveillanceWorkbenchPage() {
           </CardContent>
         </Card>
 
+        {/* Filter Bar */}
+        <div className="flex flex-wrap items-end gap-3 rounded-card border border-border-subtle bg-surface p-3.5">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="ops-crop-filter" className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-secondary">
+              Crop
+            </label>
+            <select
+              id="ops-crop-filter"
+              value={cropFilter}
+              onChange={(e) => setCropFilter(e.target.value)}
+              className="min-h-[38px] rounded-input border border-border-subtle bg-surface px-3 text-sm text-ink-primary"
+            >
+              <option value="all">All crops</option>
+              <option value="maize">{t.crops.maize}</option>
+              <option value="rice">{t.crops.rice}</option>
+              <option value="sorghum">{t.crops.sorghum}</option>
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="ops-severity-filter" className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-secondary">
+              Severity
+            </label>
+            <select
+              id="ops-severity-filter"
+              value={severityFilter}
+              onChange={(e) => setSeverityFilter(e.target.value)}
+              className="min-h-[38px] rounded-input border border-border-subtle bg-surface px-3 text-sm text-ink-primary"
+            >
+              <option value="all">All severities</option>
+              <option value="low">Low</option>
+              <option value="moderate">Moderate</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+          <span className="ml-auto text-xs font-medium text-ink-secondary tabular-nums">
+            Showing {filteredObservations.length} of {SIMULATED_OBSERVATIONS.length} records
+          </span>
+        </div>
+
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left Queue */}
-          <section aria-label="Observation review queue" className="flex flex-col gap-3 lg:col-span-4">
-            {SIMULATED_OBSERVATIONS.map((obs) => {
-              const isSelected = obs.id === activeObs?.id;
-              const localDecision = decisionLog[obs.id];
-              return (
-                <button
-                  key={obs.id}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => setSelectedId(obs.id)}
-                  className={`flex flex-col gap-1.5 rounded-card border p-4 text-left transition-colors ${
-                    isSelected
-                      ? "border-brand-primary bg-surface"
-                      : "border-border-subtle bg-surface hover:bg-subtle"
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="font-semibold text-ink-primary">{obs.fieldName}</span>
-                    <SimulatedBadge />
-                  </div>
-                  <span className="text-xs text-ink-secondary">
-                    {t.crops[obs.crop]} · {obs.region} · Quality {Math.round(obs.imageQualityScore * 100)}%
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <Badge variant={obs.severity === "high" ? "danger" : obs.severity === "moderate" ? "warning" : "healthy"}>
-                      {obs.severity}
-                    </Badge>
-                    <Badge variant="info">{obs.diagnosisStatus}</Badge>
-                    {localDecision && <Badge variant="healthy">Reviewed: {localDecision}</Badge>}
-                  </div>
-                </button>
-              );
-            })}
+          <section
+            aria-label="Observation review queue"
+            className={`flex flex-col gap-3 lg:col-span-4 ${mobileDetailOpen ? "hidden lg:flex" : "flex"}`}
+          >
+            {filteredObservations.length === 0 ? (
+              <div className="rounded-card border border-dashed border-border-subtle bg-surface p-6 text-center text-sm text-ink-secondary">
+                No observations match the selected filters.
+              </div>
+            ) : (
+              filteredObservations.map((obs) => {
+                const isSelected = obs.id === activeObs?.id;
+                const localDecision = decisionLog[obs.id];
+                return (
+                  <button
+                    key={obs.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setSelectedId(obs.id);
+                      setMobileDetailOpen(true);
+                    }}
+                    className={`flex flex-col gap-1.5 rounded-card border p-4 text-left transition-colors ${
+                      isSelected
+                        ? "border-brand-primary border-l-4 bg-surface"
+                        : "border-border-subtle bg-surface hover:bg-subtle"
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="font-semibold text-ink-primary">{obs.fieldName}</span>
+                      <SimulatedBadge />
+                    </div>
+                    <span className="text-xs text-ink-secondary">
+                      {t.crops[obs.crop]} · {obs.region} · Quality {Math.round(obs.imageQualityScore * 100)}%
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <Badge variant={obs.severity === "high" ? "danger" : obs.severity === "moderate" ? "warning" : "healthy"}>
+                        {obs.severity}
+                      </Badge>
+                      <Badge variant="info">{obs.diagnosisStatus}</Badge>
+                      {localDecision && <Badge variant="healthy">Reviewed: {localDecision}</Badge>}
+                    </div>
+                  </button>
+                );
+              })
+            )}
           </section>
 
           {/* Right Detail Pane */}
           {activeObs && (
-            <section aria-label="Observation detail" className="flex flex-col gap-4 lg:col-span-8">
+            <section
+              aria-label="Observation detail"
+              className={`flex flex-col gap-4 lg:col-span-8 ${mobileDetailOpen ? "flex" : "flex"}`}
+            >
+              <div className="lg:hidden">
+                <Button size="sm" variant="outline" onClick={() => setMobileDetailOpen(false)}>
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                  Back to filtered queue
+                </Button>
+              </div>
               <Card>
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -272,19 +353,39 @@ export default function SurveillanceWorkbenchPage() {
                       placeholder="Record verified observations or reasons for reclassification..."
                     />
                     <div className="flex flex-wrap gap-2">
-                      <Button variant="primary" size="sm" onClick={() => void recordDecision("CONFIRM")}>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={submittingDecision}
+                        onClick={() => void recordDecision("CONFIRM")}
+                      >
                         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                         Confirm
                       </Button>
-                      <Button variant="secondary" size="sm" onClick={() => void recordDecision("RECLASSIFY")}>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={submittingDecision}
+                        onClick={() => void recordDecision("RECLASSIFY")}
+                      >
                         <RefreshCw className="h-4 w-4" aria-hidden="true" />
                         Reclassify
                       </Button>
-                      <Button variant="outline" size="sm" onClick={() => void recordDecision("NEEDS_MORE_DATA")}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={submittingDecision}
+                        onClick={() => void recordDecision("NEEDS_MORE_DATA")}
+                      >
                         <HelpCircle className="h-4 w-4" aria-hidden="true" />
                         Request More Photos
                       </Button>
-                      <Button variant="danger" size="sm" onClick={() => void recordDecision("REJECT")}>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        disabled={submittingDecision}
+                        onClick={() => void recordDecision("REJECT")}
+                      >
                         <XCircle className="h-4 w-4" aria-hidden="true" />
                         Reject
                       </Button>

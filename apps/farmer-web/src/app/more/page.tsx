@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { useTranslation } from "@geobal/localization";
 import { GeobalApiError, type OfflineMutationState } from "@geobal/shared-types";
 import {
@@ -399,6 +400,15 @@ export default function FarmerMorePage() {
               <strong className="text-ink-primary">On-Device ONNX Gate:</strong> {onnxGate.status} —{" "}
               {onnxGate.reason}
             </p>
+            <div className="pt-2 border-t border-border-subtle">
+              <Link
+                href="/discover"
+                className="inline-flex items-center gap-1.5 font-semibold text-brand-primary hover:underline"
+              >
+                <span>Open product overview &amp; synthetic demo</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
           </CardContent>
         </Card>
       </div>

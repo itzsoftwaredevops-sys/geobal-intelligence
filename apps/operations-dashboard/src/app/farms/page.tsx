@@ -27,18 +27,23 @@ export default function OperationsFarmsPage() {
   return (
     <OperationsShell pageTitle="Farm & Field Registry" showSimulatedBanner>
       <div className="flex flex-col gap-4">
-        <div className="max-w-xs">
-          <Select
-            label="Filter by crop"
-            value={cropFilter}
-            onChange={(e) => setCropFilter(e.target.value)}
-            options={[
-              { value: "all", label: "All crops" },
-              { value: "maize", label: t.crops.maize },
-              { value: "rice", label: t.crops.rice },
-              { value: "sorghum", label: t.crops.sorghum }
-            ]}
-          />
+        <div className="flex flex-wrap items-end justify-between gap-3 rounded-card border border-border-subtle bg-surface p-3.5">
+          <div className="w-full max-w-xs">
+            <Select
+              label="Filter by crop"
+              value={cropFilter}
+              onChange={(e) => setCropFilter(e.target.value)}
+              options={[
+                { value: "all", label: "All crops" },
+                { value: "maize", label: t.crops.maize },
+                { value: "rice", label: t.crops.rice },
+                { value: "sorghum", label: t.crops.sorghum }
+              ]}
+            />
+          </div>
+          <span className="text-xs font-medium text-ink-secondary tabular-nums">
+            {filtered.length} field record(s) · Synthetic preview
+          </span>
         </div>
 
         <TableContainer>

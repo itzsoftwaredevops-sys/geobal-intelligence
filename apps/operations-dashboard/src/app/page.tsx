@@ -192,7 +192,7 @@ export default function OperationsOverviewPage() {
 
       {viewMode === "ready" && (
         <div className="flex flex-col gap-6">
-          <Card>
+          <Card className="border-t-2 border-t-[#10382F]">
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle>Authorized Operations API Session</CardTitle>

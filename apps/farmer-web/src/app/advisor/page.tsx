@@ -53,16 +53,16 @@ export default function FarmerAdvisorPage() {
   return (
     <FarmerShell pageTitle={t.nav.advisor} showSimulatedBanner={false}>
       <div className="flex flex-col gap-4">
-        <Card className="border-status-info/40">
-          <CardContent className="flex items-start gap-2.5 p-4 text-sm">
+        <div className="rounded-card border-l-4 border-status-info bg-surface px-4 py-3 text-sm text-ink-primary ring-1 ring-border-subtle">
+          <div className="flex items-start gap-2.5">
             <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-status-info" aria-hidden="true" />
-            <p className="text-ink-primary">
+            <p>
               <strong>AgroAdvisor Safety Policy:</strong> Hybrid pipeline (validated rules → curated
-              retrieval → model signals → explanation). LLMs never invent pesticide dosages or issue
-              confirmed diagnoses.
+              retrieval → model signals → explanation). Unreviewed draft translations remain pending
+              native agronomic approval; LLMs never invent pesticide dosages or confirmed diagnoses.
             </p>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
         <Card>
           <CardHeader>
