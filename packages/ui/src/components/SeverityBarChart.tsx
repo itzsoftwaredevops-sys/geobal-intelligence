@@ -1,4 +1,7 @@
+"use client";
+
 import React from "react";
+import { useTranslation } from "@geobal/localization";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./Card";
 import { SimulatedBadge } from "./SimulatedDataBanner";
 
@@ -19,17 +22,22 @@ export function SeverityBarChart({
   title,
   subtitle,
   data,
-  isSimulated = false
+  isSimulated = false,
+  emptyMessage,
+  ariaLabel
 }: {
   title: string;
   subtitle?: string;
   data: SeverityBarDatum[];
   isSimulated?: boolean;
+  emptyMessage?: string;
+  ariaLabel?: string;
 }) {
+  const { t, format } = useTranslation();
   const total = data.reduce((acc, item) => acc + item.count, 0);
 
   return (
-    <Card>
+    <Card role="region" aria-label={ariaLabel ?? format(t.charts.severityAriaLabel, { title })}>
       <CardHeader className="flex-row items-start justify-between gap-2 space-y-0">
         <div>
           <CardTitle>{title}</CardTitle>
@@ -40,7 +48,7 @@ export function SeverityBarChart({
       <CardContent className="flex flex-col gap-3">
         {data.length === 0 || total === 0 ? (
           <p className="rounded-input border border-dashed border-border-subtle bg-subtle px-4 py-6 text-center text-sm text-ink-secondary">
-            No observation records available.
+            {emptyMessage ?? t.charts.severityEmpty}
           </p>
         ) : (
           data.map((item) => {

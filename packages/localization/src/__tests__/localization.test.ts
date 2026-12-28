@@ -88,4 +88,23 @@ describe("localization dictionaries", () => {
       expect(DICTIONARIES[locale].discover.navDemoCta).toBe(DICTIONARIES[locale].discover.primaryCta);
     }
   });
+
+  it("localizes provenance, charts, Operations overview, and Research access scope with intact placeholders (A4)", () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      const d = DICTIONARIES[locale];
+      expect(d.charts.ndviAriaLabel).toContain("{{title}}");
+      expect(interpolate(d.charts.ndviAriaLabel, { title: "NDVI-X" })).toContain("NDVI-X");
+      expect(d.charts.severityAriaLabel).toContain("{{title}}");
+      expect(interpolate(d.charts.severityAriaLabel, { title: "SEV-X" })).toContain("SEV-X");
+      expect(d.charts.ndviValidScl).toContain("70");
+      expect(d.operations.previewErrorMessage).toContain("/api/v1/diagnoses/review-queue");
+      expect(d.research.accessScopeNote).not.toMatch(/RESEARCHER\s*\/\s*GLOBAL_ADMIN/i);
+      expect(d.research.accessScopeNote).not.toMatch(/\bMFA\b/);
+    }
+    expect(TRANSLATION_REVIEW_STATUS.en).toBe("AUTHORED_PRIMARY");
+    expect(TRANSLATION_REVIEW_STATUS.fr).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+    expect(TRANSLATION_REVIEW_STATUS.ha).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+    expect(TRANSLATION_REVIEW_STATUS.ig).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+    expect(TRANSLATION_REVIEW_STATUS.yo).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+  });
 });

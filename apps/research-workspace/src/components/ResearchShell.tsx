@@ -27,7 +27,7 @@ export function ResearchShell({
     <AppShell
       appName={t.brand.researchApp}
       pageTitle={pageTitle}
-      scopeLabel="Role Scope: RESEARCHER / GLOBAL_ADMIN (MFA required for promotion)"
+      scopeLabel={t.research.accessScopeNote}
       navItems={navItems}
       showSimulatedBanner={false}
       renderLink={(item, className, content, onClick) => (

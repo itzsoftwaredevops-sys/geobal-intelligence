@@ -54,6 +54,8 @@ interface QueueItemSummary {
 
 export default function OperationsOverviewPage() {
   const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [viewMode, setViewMode] = useState<UiPreviewState>("ready");
   const [demoControlsOpen, setDemoControlsOpen] = useState(false);
   const demoToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -95,7 +97,7 @@ export default function OperationsOverviewPage() {
         onSessionExpired: () => {
           setAuthEmail(null);
           setQueueStatus("unauthorized");
-          setQueueError("Session expired. Sign in again to access authorized queue data.");
+          setQueueError(tRef.current.operations.sessionExpiredError);
         }
       });
     } catch {
@@ -114,11 +116,11 @@ export default function OperationsOverviewPage() {
     } catch (err) {
       if (err instanceof GeobalApiError && (err.status === 401 || err.status === 403)) {
         setQueueStatus("unauthorized");
-        setQueueError("Unauthorized: agronomist, extension officer, or org admin role required.");
+        setQueueError(tRef.current.operations.unauthorizedQueueError);
         return;
       }
       setQueueStatus("unavailable");
-      setQueueError(err instanceof Error ? err.message : "Operations API unavailable.");
+      setQueueError(err instanceof Error ? err.message : tRef.current.operations.apiUnavailableError);
     }
   };
 
@@ -139,7 +141,7 @@ export default function OperationsOverviewPage() {
           ? "unauthorized"
           : "unavailable"
       );
-      setQueueError(err instanceof Error ? err.message : "Unable to authenticate.");
+      setQueueError(err instanceof Error ? err.message : tRef.current.operations.authFailedError);
     }
   };
 
@@ -187,7 +189,7 @@ export default function OperationsOverviewPage() {
 
       {viewMode === "error" && (
         <ErrorState
-          message="Operations API (/api/v1/diagnoses/review-queue) is unreachable or unauthenticated in offline preview mode."
+          message={t.operations.previewErrorMessage}
           requestId="req-ops-preview-402"
           onRetry={() => setViewMode("ready")}
         />
@@ -207,21 +209,21 @@ export default function OperationsOverviewPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle>{t.operations.signInTitle}</CardTitle>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant="neutral">Weather &amp; satellite feeds inactive</Badge>
+                  <Badge variant="neutral">{t.operations.feedsInactive}</Badge>
                   <Badge variant={queueStatus === "actual_data" ? "healthy" : "info"}>
                     {queueStatus === "actual_data"
-                      ? "Actual authorized data"
+                      ? t.operations.statusActualData
                       : queueStatus === "loading"
-                        ? "Loading"
+                        ? t.operations.statusLoading
                         : queueStatus === "no_records"
-                          ? "No records"
+                          ? t.operations.statusNoRecords
                           : queueStatus === "unauthorized"
-                            ? "Unauthorized"
+                            ? t.operations.statusUnauthorized
                             : queueStatus === "unavailable"
-                              ? "Service unavailable"
+                              ? t.operations.statusUnavailable
                               : apiClient
-                                ? "Signed out"
-                                : "Preview only"}
+                                ? t.operations.statusSignedOut
+                                : t.operations.statusPreviewOnly}
                   </Badge>
                 </div>
               </div>
@@ -234,7 +236,7 @@ export default function OperationsOverviewPage() {
                   className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end"
                 >
                   <Input
-                    label="Operations email"
+                    label={t.operations.emailLabel}
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -242,23 +244,23 @@ export default function OperationsOverviewPage() {
                     required
                   />
                   <Input
-                    label="Password"
+                    label={t.operations.passwordLabel}
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
                   />
                   <Button type="submit" size="sm" disabled={!apiClient || queueStatus === "loading"}>
-                    {queueStatus === "loading" ? "Loading..." : "Sign In & Load Queue"}
+                    {queueStatus === "loading" ? t.operations.loadingButton : t.operations.signInButton}
                   </Button>
                 </form>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
                   <span>
-                    Signed in as <strong className="text-ink-primary">{authEmail}</strong>
+                    {t.operations.signedInAs} <strong className="text-ink-primary">{authEmail}</strong>
                   </span>
                   <Button size="sm" variant="outline" onClick={() => void handleSignOut()}>
-                    Sign Out
+                    {t.operations.signOutButton}
                   </Button>
                 </div>
               )}
@@ -276,7 +278,7 @@ export default function OperationsOverviewPage() {
                     >
                       <div>
                         <p className="font-semibold text-ink-primary">
-                          {item.field_name ?? "Field"} — {item.farm_name ?? "Farm"}
+                          {item.field_name ?? t.operations.defaultField} — {item.farm_name ?? t.operations.defaultFarm}
                         </p>
                         <p className="text-xs text-ink-secondary">
                           {item.severity_level ?? "—"} · {item.observed_at ?? ""}
@@ -289,8 +291,8 @@ export default function OperationsOverviewPage() {
               )}
               {queueStatus === "no_records" && (
                 <EmptyState
-                  title="No pending review records"
-                  description="Your authorized tenant queue returned zero unconfirmed diagnoses."
+                  title={t.operations.noPendingTitle}
+                  description={t.operations.noPendingDescription}
                 />
               )}
             </CardContent>
@@ -298,27 +300,27 @@ export default function OperationsOverviewPage() {
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
-              label="Registered Fields"
+              label={t.operations.metricRegisteredFields}
               value={queueStatus === "actual_data" ? "—" : SIMULATED_REGISTRY_FIELDS.length}
-              sublabel={queueStatus === "actual_data" ? "See Farms tab" : "Sample data preview"}
+              sublabel={queueStatus === "actual_data" ? t.operations.seeFarmsTab : t.operations.sampleDataPreview}
               provenance={queueStatus === "actual_data" ? "OBSERVED" : "SIMULATED"}
             />
             <MetricCard
-              label="Pending Expert Reviews"
+              label={t.operations.metricPendingReviews}
               value={queueStatus === "actual_data" ? liveQueue.length : SIMULATED_OBSERVATIONS.length}
-              sublabel={queueStatus === "actual_data" ? "Actual authorized data" : "Sample data preview"}
+              sublabel={queueStatus === "actual_data" ? t.operations.statusActualData : t.operations.sampleDataPreview}
               provenance={queueStatus === "actual_data" ? "OBSERVED" : "SIMULATED"}
             />
             <MetricCard
-              label="CropVision Status"
+              label={t.operations.metricCropVisionStatus}
               value="NOT_TRAINED"
-              sublabel="Honest baseline"
+              sublabel={t.operations.honestBaseline}
               provenance="OBSERVED"
             />
             <MetricCard
-              label="Cloud-Masked Scenes"
+              label={t.operations.metricCloudMaskedScenes}
               value={SIMULATED_NDVI_SERIES.filter((p) => p.cloudMasked).length}
-              sublabel="Satellite feed inactive (sample)"
+              sublabel={t.operations.satelliteFeedInactiveSample}
               provenance="SIMULATED"
             />
           </div>
@@ -326,29 +328,29 @@ export default function OperationsOverviewPage() {
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
             <div className="xl:col-span-2">
               <NdviTrendChart
-                title="Mean Field NDVI (Sample Series)"
-                subtitle="Satellite feed inactive — sample series"
+                title={t.operations.ndviChartTitle}
+                subtitle={t.operations.ndviChartSubtitle}
                 points={SIMULATED_NDVI_SERIES}
                 isSimulated
               />
             </div>
             <SeverityBarChart
-              title="Observation Triage Severity"
-              subtitle="Sample preview queue distribution"
+              title={t.operations.severityChartTitle}
+              subtitle={t.operations.severityChartSubtitle}
               isSimulated
               data={[
-                { label: "Low", count: 1, tone: "healthy" },
-                { label: "Moderate", count: 1, tone: "warning" },
-                { label: "High", count: 1, tone: "danger" }
+                { label: t.charts.severityLow, count: 1, tone: "healthy" },
+                { label: t.charts.severityModerate, count: 1, tone: "warning" },
+                { label: t.charts.severityHigh, count: 1, tone: "danger" }
               ]}
             />
           </div>
 
           <Card>
             <CardHeader className="flex-row items-center justify-between space-y-0">
-              <CardTitle>Recent Surveillance Queue (Preview only)</CardTitle>
+              <CardTitle>{t.operations.recentQueueTitle}</CardTitle>
               <Link href="/surveillance" className="text-sm font-medium text-brand-primary hover:underline">
-                Open Workbench
+                {t.operations.openWorkbench}
               </Link>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">

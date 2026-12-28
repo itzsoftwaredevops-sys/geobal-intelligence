@@ -86,4 +86,64 @@ describe("Milestone A.3 workspace refinements (A3-03, A3-04, A3-05, A3-06)", () 
     expect(TRANSLATION_REVIEW_STATUS.ig).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
     expect(TRANSLATION_REVIEW_STATUS.yo).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
   });
+
+  it("switches Operations overview live en -> fr -> en with zero English fallback in translated regions and localized Research access note (A4)", () => {
+    const { container } = renderWithProviders(<OperationsOverviewPage />, "en");
+
+    expect(screen.getByText("Registered Fields")).toBeInTheDocument();
+    expect(screen.getByText("Observation Triage Severity")).toBeInTheDocument();
+    expect(container.querySelectorAll("[data-provenance='SIMULATED']").length).toBeGreaterThanOrEqual(2);
+
+    const localeSelect = screen.getByLabelText("Language");
+    fireEvent.change(localeSelect, { target: { value: "fr" } });
+
+    expect(screen.getByText("Parcelles enregistrées")).toBeInTheDocument();
+    expect(screen.getByText("Revues d'expert en attente")).toBeInTheDocument();
+    expect(screen.getByText("Statut CropVision")).toBeInTheDocument();
+    expect(screen.getByText("Scènes masquées nuages")).toBeInTheDocument();
+    expect(screen.getByText("NDVI moyen des parcelles (série d'exemple)")).toBeInTheDocument();
+    expect(screen.getByText("Gravité du triage des observations")).toBeInTheDocument();
+    expect(screen.getByText("File de surveillance récente (aperçu uniquement)")).toBeInTheDocument();
+    expect(screen.getByText("Pixels SCL valides (≥ 70 %)")).toBeInTheDocument();
+    expect(screen.getByText("Scène masquée par les nuages (exclue)")).toBeInTheDocument();
+    expect(screen.getByText("Faible")).toBeInTheDocument();
+    expect(screen.getByText("Modérée")).toBeInTheDocument();
+    expect(screen.getByText("Élevée")).toBeInTheDocument();
+    expect(screen.getAllByText("SIMULÉ").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("OBSERVÉ").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("NOT_TRAINED")).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: /Graphique d'indice de végétation : NDVI moyen des parcelles/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: /Répartition de gravité : Gravité du triage des observations/i })
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(
+      /Registered Fields|Pending Expert Reviews|Honest baseline|Valid SCL pixels|Observation Triage Severity|Recent Surveillance Queue/i
+    );
+
+    fireEvent.change(screen.getByLabelText("Langue"), { target: { value: "en" } });
+    expect(screen.getByText("Registered Fields")).toBeInTheDocument();
+    expect(screen.getByText("Observation Triage Severity")).toBeInTheDocument();
+  });
+
+  it("renders draft locale labels in ha/ig/yo on Operations overview and plain-language Research access note in all 5 locales (A4)", () => {
+    for (const [locale, opsExpected] of [
+      ["ha", "Filayen da aka yi rajista"],
+      ["ig", "Ubi e debanyere"],
+      ["yo", "Àwọn pápá tí a forúkọ sílẹ̀"]
+    ] as const) {
+      const { unmount } = renderWithProviders(<OperationsOverviewPage />, locale);
+      expect(screen.getByText(opsExpected)).toBeInTheDocument();
+      expect(screen.getByText("NOT_TRAINED")).toBeInTheDocument();
+      unmount();
+    }
+
+    for (const locale of SUPPORTED_LOCALES) {
+      const { unmount } = renderWithProviders(<ResearchDatasetsPage />, locale);
+      expect(screen.getByText(DICTIONARIES[locale].research.accessScopeNote)).toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(/RESEARCHER\s*\/\s*GLOBAL_ADMIN/i);
+      unmount();
+    }
+  });
 });

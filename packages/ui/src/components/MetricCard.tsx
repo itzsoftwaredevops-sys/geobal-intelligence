@@ -1,4 +1,7 @@
+"use client";
+
 import React from "react";
+import { useTranslation } from "@geobal/localization";
 import type { ProvenanceClass } from "@geobal/shared-types";
 import { Badge, type BadgeVariant } from "./Badge";
 import { Card, CardContent } from "./Card";
@@ -16,14 +19,28 @@ export function MetricCard({
   value,
   sublabel,
   provenance,
+  provenanceLabel,
   className
 }: {
   label: string;
   value: string | number | null;
   sublabel?: string;
   provenance?: ProvenanceClass;
+  provenanceLabel?: string;
   className?: string;
 }) {
+  const { t } = useTranslation();
+  const resolvedProvenanceLabel = provenance
+    ? provenanceLabel ??
+      (provenance === "OBSERVED"
+        ? t.provenance.observed
+        : provenance === "MODEL_ESTIMATE"
+          ? t.provenance.modelEstimate
+          : provenance === "FORECAST"
+            ? t.provenance.forecast
+            : t.provenance.simulated)
+    : undefined;
+
   return (
     <Card className={cn("h-full min-w-0", className)}>
       <CardContent className="flex h-full min-w-0 flex-col justify-between gap-2 p-4 sm:p-5">
@@ -32,8 +49,12 @@ export function MetricCard({
             {label}
           </span>
           {provenance && (
-            <Badge variant={PROVENANCE_VARIANT[provenance]} className="shrink-0">
-              {provenance}
+            <Badge
+              variant={PROVENANCE_VARIANT[provenance]}
+              data-provenance={provenance}
+              className="shrink-0"
+            >
+              {resolvedProvenanceLabel}
             </Badge>
           )}
         </div>

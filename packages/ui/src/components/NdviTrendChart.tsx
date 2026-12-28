@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useTranslation } from "@geobal/localization";
 import type { NdviPoint } from "@geobal/shared-types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./Card";
 import { SimulatedBadge } from "./SimulatedDataBanner";
@@ -11,14 +12,17 @@ export function NdviTrendChart({
   subtitle,
   points,
   isSimulated = false,
-  emptyMessage
+  emptyMessage,
+  ariaLabel
 }: {
   title: string;
   subtitle?: string;
   points: NdviPoint[];
   isSimulated?: boolean;
   emptyMessage?: string;
+  ariaLabel?: string;
 }) {
+  const { t, format } = useTranslation();
   const width = 560;
   const height = 180;
   const padLeft = 36;
@@ -52,14 +56,14 @@ export function NdviTrendChart({
       <CardContent className="flex flex-col gap-3">
         {points.length === 0 ? (
           <p className="rounded-input border border-dashed border-border-subtle bg-subtle px-4 py-8 text-center text-sm text-ink-secondary">
-            {emptyMessage ?? "No cloud-masked Sentinel-2 vegetation scenes ingested yet."}
+            {emptyMessage ?? t.charts.ndviEmpty}
           </p>
         ) : (
           <div className="w-full overflow-x-auto">
             <svg
               viewBox={`0 0 ${width} ${height}`}
               role="img"
-              aria-label={`${title} vegetation index chart`}
+              aria-label={ariaLabel ?? format(t.charts.ndviAriaLabel, { title })}
               className="h-auto w-full min-w-[300px]"
             >
               {[0, 0.25, 0.5, 0.75, 1].map((tick) => (
@@ -133,11 +137,11 @@ export function NdviTrendChart({
         <div className="flex flex-wrap items-center gap-4 text-xs text-ink-secondary">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-status-healthy" aria-hidden="true" />
-            Valid SCL pixels (≥ 70%)
+            {t.charts.ndviValidScl}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full border border-dashed border-status-warning" aria-hidden="true" />
-            Cloud-masked scene (excluded)
+            {t.charts.ndviCloudMasked}
           </span>
         </div>
 
