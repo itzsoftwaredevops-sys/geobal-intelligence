@@ -53,7 +53,7 @@ export function WorkspacePreviewCard({
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#B4E9C4]">
           <span>{copy.previewBadge}</span>
-          <span className="font-mono text-[#F0C36D]">POSSIBLE_SYMPTOM</span>
+          <span className="text-[#F0C36D]">{copy.previewOperationsStatus}</span>
         </div>
         <div className="flex flex-col gap-2">
           <div className="flex items-start gap-3 rounded-[5px] border border-[#518F66]/60 bg-[#0C2E27] px-3 py-2.5">

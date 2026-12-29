@@ -122,7 +122,8 @@ describe("localization dictionaries", () => {
       expect(d.notFoundHomeCta.trim().length).toBeGreaterThan(4);
       expect(d.previewFarmerLine1).toContain("SYN-MZ-014");
       expect(d.previewFarmerLine2).toContain("NOT_TRAINED");
-      expect(d.previewOperationsLine1).toContain("POSSIBLE_SYMPTOM");
+      expect(d.previewOperationsLine1).toContain(d.previewOperationsStatus);
+      expect(d.previewOperationsLine1).not.toContain("POSSIBLE_SYMPTOM");
       expect(d.previewResearchLine1).toContain("NOT_TRAINED");
       expect(d.previewCommandZero).toContain("0");
       expect(d.previewCommandSuppressed).toContain("k < 10");
@@ -160,7 +161,9 @@ describe("localization dictionaries", () => {
       expect(PUBLIC_DICTIONARIES[locale].discover.footerNavAria.trim().length).toBeGreaterThan(4);
       expect(PUBLIC_DICTIONARIES[locale].discover.enginesTitle.trim().length).toBeGreaterThan(8);
     }
-    expect(PUBLIC_DICTIONARIES.en.discover.stages.field.eyebrow).toMatch(/Example of an offline field report/i);
+    expect(PUBLIC_DICTIONARIES.en.discover.stages.field.eyebrow).toMatch(/Example offline draft/i);
+    expect(PUBLIC_DICTIONARIES.en.discover.stages.field.heading).toBe("An offline field report");
+    expect(PUBLIC_DICTIONARIES.en.discover.stages.review.heading).toBe("Awaiting expert review");
     expect(PUBLIC_DICTIONARIES.en.discover.stages.field.body).toMatch(
       /In the Farmer app, a grower could save this report for later\. This demo saves no report\./i
     );
@@ -168,5 +171,18 @@ describe("localization dictionaries", () => {
     expect(PUBLIC_DICTIONARIES.en.discover.previewResearchLine2).toBe(
       "Performance results will appear after independent evaluation."
     );
+    for (const locale of PUBLIC_SUPPORTED_LOCALES) {
+      const serialized = JSON.stringify(PUBLIC_DICTIONARIES[locale]);
+      expect(serialized, `Public dictionary ${locale} leaked raw POSSIBLE_SYMPTOM`).not.toContain(
+        "POSSIBLE_SYMPTOM"
+      );
+      const d = PUBLIC_DICTIONARIES[locale].discover;
+      expect(d.privacyKicker.trim().length).toBeGreaterThan(4);
+      expect(d.privacyTitle.trim().length).toBeGreaterThan(8);
+      expect(d.privacyP4).toContain("geobal.locale");
+      expect(d.privacyHostNote.trim().length).toBeGreaterThan(20);
+      expect(d.reviewCardAria).toContain("SYN-MZ-014");
+      expect(d.reviewCardAria).toContain("NOT_TRAINED");
+    }
   });
 });

@@ -53,26 +53,32 @@ describe("Isolated static public demo (@geobal/public-demo) & Farmer compatibili
   it("supports keyboard story stages and all four non-interactive workspace previews including privacy-suppressed Command SVG", () => {
     renderPublicDemo();
 
-    // Story keyboard transitions: Field -> Review -> Region -> Back -> Reset
+    // Story keyboard transitions: Field -> Review -> Region -> Back -> Reset (B.3A headings & wrapping card)
     const fieldBtn = screen.getByRole("button", { name: "Field" });
+    expect(screen.getByText("An offline field report")).toBeInTheDocument();
     fireEvent.keyDown(fieldBtn, { key: "ArrowRight" });
-    expect(screen.getByText(/Awaiting human adjudication/i)).toBeInTheDocument();
+    expect(screen.getByText("Awaiting expert review")).toBeInTheDocument();
+    expect(document.querySelector("[data-review-card='true']")).toBeInTheDocument();
+    expect(document.querySelector("[data-review-cause='true']")).toHaveTextContent(/awaiting expert review/i);
     fireEvent.keyDown(screen.getByRole("button", { name: "Review" }), { key: "End" });
     expect(screen.getByText(/A pattern worth checking/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByText(/Awaiting human adjudication/i)).toBeInTheDocument();
+    expect(screen.getByText("Awaiting expert review")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
-    expect(screen.getByText(/Saved locally on device/i)).toBeInTheDocument();
+    expect(screen.getByText("An offline field report")).toBeInTheDocument();
 
-    // All 4 workspace previews
+    // All 4 workspace previews (zero raw POSSIBLE_SYMPTOM in public DOM)
+    expect(document.body.textContent).not.toContain("POSSIBLE_SYMPTOM");
     const farmerTab = screen.getByRole("tab", { name: /Farmer/i });
     const panel = screen.getByRole("tabpanel");
+    expect(panel).toHaveTextContent(/Example offline draft/i);
     expect(panel).toHaveTextContent(/SYN-MZ-014/i);
     expect(panel).toHaveTextContent(/NOT_TRAINED/i);
 
     fireEvent.keyDown(farmerTab, { key: "ArrowDown" });
-    expect(screen.getByRole("tabpanel")).toHaveTextContent(/POSSIBLE_SYMPTOM/i);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(/Possible symptom/i);
     expect(screen.getByRole("tabpanel")).toHaveTextContent(/Awaiting expert review/i);
+    expect(screen.getByRole("tabpanel").textContent).not.toContain("POSSIBLE_SYMPTOM");
 
     fireEvent.keyDown(screen.getByRole("tab", { name: /Operations/i }), { key: "ArrowDown" });
     const cmdPanel = screen.getByRole("tabpanel");
@@ -91,6 +97,10 @@ describe("Isolated static public demo (@geobal/public-demo) & Farmer compatibili
       /Performance results will appear after independent evaluation\./i
     );
 
+    // Privacy disclosure section (B.3H)
+    expect(document.getElementById("privacy")).toBeInTheDocument();
+    expect(document.getElementById("privacy")?.textContent).toMatch(/geobal\.locale/);
+
     // Compact footer navigation must stay strictly same-page hash links.
     const footerNav = screen.getByRole("navigation", { name: /Footer navigation/i });
     const footerLinks = within(footerNav).getAllByRole("link");
@@ -99,6 +109,7 @@ describe("Isolated static public demo (@geobal/public-demo) & Farmer compatibili
       "#workspaces",
       "#engines",
       "#science",
+      "#privacy",
       "#top"
     ]);
   });

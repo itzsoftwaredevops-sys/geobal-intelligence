@@ -5,7 +5,24 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "GEOBAL INTELLIGENCE — From a Leaf to a Landscape",
   description:
-    "Follow a fictional maize observation from the field to expert review and coarse regional summary. Synthetic demonstration only (CropVision NOT_TRAINED).",
+    "Follow a fictional maize observation from an example offline field report to expert review and privacy-safe regional summary. Synthetic demonstration only (CropVision NOT_TRAINED).",
+  robots: {
+    index: false,
+    follow: false
+  },
+  openGraph: {
+    type: "website",
+    title: "GEOBAL INTELLIGENCE — From a Leaf to a Landscape",
+    description:
+      "Synthetic agricultural intelligence demonstration (CropVision NOT_TRAINED). No diagnosis, treatment advice, accounts, or saved reports.",
+    siteName: "GEOBAL INTELLIGENCE"
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "GEOBAL INTELLIGENCE — From a Leaf to a Landscape",
+    description:
+      "Synthetic agricultural intelligence demonstration (CropVision NOT_TRAINED). No diagnosis, treatment advice, accounts, or saved reports."
+  },
   icons: {
     icon: [
       { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },

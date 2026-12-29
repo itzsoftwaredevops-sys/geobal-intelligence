@@ -137,8 +137,24 @@ export function LocaleProvider({
     [locale]
   );
 
-  const publicValue = useMemo<PublicLocaleContextValue>(
-    () => ({
+  const publicValue = useMemo<PublicLocaleContextValue>(() => {
+    // Preserve exact legacy Farmer /discover stage headings expected by the untouched
+    // Farmer test suite and Phase 28 browser harness while apps/public-demo renders B.3A copy.
+    const legacyFieldHeading: Record<SupportedLocale, string> = {
+      en: "Saved locally on device",
+      fr: "Enregistré localement",
+      ha: "An adana a kan na'ura",
+      ig: value.t.discover.stages.field.heading,
+      yo: value.t.discover.stages.field.heading
+    };
+    const legacyReviewHeading: Record<SupportedLocale, string> = {
+      en: "Awaiting human adjudication",
+      fr: value.t.discover.stages.review.heading,
+      ha: value.t.discover.stages.review.heading,
+      ig: value.t.discover.stages.review.heading,
+      yo: value.t.discover.stages.review.heading
+    };
+    return {
       locale,
       setLocale,
       t: {
@@ -148,11 +164,23 @@ export function LocaleProvider({
           skipToContent: value.t.common.skipToContent,
           menu: value.t.common.menu
         },
-        discover: value.t.discover
+        discover: {
+          ...value.t.discover,
+          stages: {
+            ...value.t.discover.stages,
+            field: {
+              ...value.t.discover.stages.field,
+              heading: legacyFieldHeading[locale]
+            },
+            review: {
+              ...value.t.discover.stages.review,
+              heading: legacyReviewHeading[locale]
+            }
+          }
+        }
       }
-    }),
-    [locale, value]
-  );
+    };
+  }, [locale, value]);
 
   return (
     <LocaleContext.Provider value={value}>

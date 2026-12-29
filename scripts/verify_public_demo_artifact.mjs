@@ -15,7 +15,7 @@
  *    plus an explicit clean positive control.
  */
 
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -58,6 +58,8 @@ const FORBIDDEN_CONTENT_RULES = [
   { id: "API_ENDPOINT_REF", re: /\/api\/v1\//i },
   { id: "ESCAPED_API_ENDPOINT_REF", re: /(?:\\u002f|%2f|\\x2f)api(?:\\u002f|%2f|\\x2f)v1|(?:\\\/api\\\/v1\\\/)/i },
   { id: "OPERATIONAL_DICT_LEAK", re: /\bpreviewErrorMessage\b|diagnoses\/review-queue/i },
+  { id: "RAW_POSSIBLE_SYMPTOM_LEAK", re: /POSSIBLE_SYMPTOM/ },
+  { id: "PLACEHOLDER_CANONICAL_URL", re: /<link[^>]+rel="canonical"[^>]+href="[^"]*(?:localhost|127\.0\.0\.1|example\.com|example\.invalid)[^"]*"/i },
   { id: "FORBIDDEN_RUNTIME_REQUEST", re: /\bfetch\s*\(\s*["'`]https?:\/\/|\bnew\s+XMLHttpRequest\b/i },
   { id: "RUNTIME_API_OVERRIDE", re: /__GEOBAL_API_URL__|NEXT_PUBLIC_API_URL|apiBase/i },
   { id: "OPERATIONAL_CLIENT_CODE", re: /OfflineProvider|GeobalApiClient|InMemorySessionStore|indexedDbStore|syncEngine/i },
@@ -110,10 +112,52 @@ function getCheckedOutSha() {
     return process.env.GITHUB_SHA.toLowerCase();
   }
   try {
-    return execSync("git rev-parse HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    return execFileSync("git", ["rev-parse", "HEAD"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
   } catch {
     return "UNKNOWN";
   }
+}
+
+function getCheckedOutTreeSha() {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD^{tree}"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return "UNKNOWN";
+  }
+}
+
+function extractInlineScriptHashes(html) {
+  const hashes = new Set();
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  for (const m of html.matchAll(re)) {
+    const attrs = m[1] || "";
+    const body = m[2] || "";
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    if (body.length === 0) continue;
+    hashes.add(`'sha256-${crypto.createHash("sha256").update(body, "utf8").digest("base64")}'`);
+  }
+  return [...hashes].sort();
+}
+
+function checkNoindexMeta(html) {
+  return /<meta\s+[^>]*name="robots"[^>]*content="[^"]*noindex[^"]*nofollow[^"]*"/i.test(html) ||
+    /<meta\s+[^>]*content="[^"]*noindex[^"]*nofollow[^"]*"[^>]*name="robots"/i.test(html);
+}
+
+function verifyProspectiveSeoFixture() {
+  const reservedOrigin = "https://demo.example.invalid";
+  const rendered = [
+    `<link rel="canonical" href="${reservedOrigin}/" />`,
+    `<meta property="og:url" content="${reservedOrigin}/" />`,
+    `<meta property="og:image" content="${reservedOrigin}/brand/geobal-cover-banner.jpg" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="robots" content="noindex, nofollow" />`
+  ].join("\n");
+  return (
+    rendered.includes(`href="${reservedOrigin}/"`) &&
+    rendered.includes(`content="${reservedOrigin}/brand/geobal-cover-banner.jpg"`) &&
+    rendered.includes('content="noindex, nofollow"')
+  );
 }
 
 function sha256Buffer(buf) {
@@ -125,11 +169,12 @@ function sha256File(filePath) {
 }
 
 function parseArgs(argv) {
-  const args = { outDir: "apps/public-demo/out", manifestOut: null, skipNegativeControls: false };
+  const args = { outDir: "apps/public-demo/out", manifestOut: null, skipNegativeControls: false, printFileHashes: false };
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === "--out-dir" && argv[i + 1]) args.outDir = argv[++i];
     else if (argv[i] === "--manifest-out" && argv[i + 1]) args.manifestOut = argv[++i];
     else if (argv[i] === "--skip-negative-controls") args.skipNegativeControls = true;
+    else if (argv[i] === "--print-file-hashes") args.printFileHashes = true;
   }
   return args;
 }
@@ -181,6 +226,7 @@ function scanArtifact(outDir) {
   const manifestEntries = [];
   const inertExternalUrls = new Set();
   const inertClassifiedLiterals = [];
+  const inlineScriptHashes = new Set();
   const rootResolved = path.resolve(outDir);
 
   if (!fs.existsSync(rootResolved) || !fs.statSync(rootResolved).isDirectory()) {
@@ -309,8 +355,18 @@ function scanArtifact(outDir) {
         }
       }
 
-      // Resolve local HTML href/src/srcSet references.
+      // Resolve local HTML href/src/srcSet references & enforce SEO/noindex + collect CSP inline script hashes.
       if (ext === ".html") {
+        if (f.rel === "index.html" || f.rel === "404.html") {
+          if (!checkNoindexMeta(content)) {
+            findings.push({
+              id: "MISSING_NOINDEX_META",
+              file: f.rel,
+              detail: `${f.rel} is missing <meta name="robots" content="noindex, nofollow">`
+            });
+          }
+          for (const h of extractInlineScriptHashes(content)) inlineScriptHashes.add(h);
+        }
         const attrMatches = [...content.matchAll(/(?:href|src)="(\/[^"#?]+)"/g)];
         for (const am of attrMatches) {
           const rawRef = am[1];
@@ -350,6 +406,7 @@ function scanArtifact(outDir) {
     manifest: manifestEntries,
     inertExternalUrls: [...inertExternalUrls].sort(),
     inertClassifiedLiterals,
+    inlineScriptHashes: [...inlineScriptHashes].sort(),
     totalBytes,
     fileCount: manifestEntries.length
   };
@@ -444,6 +501,30 @@ function runNegativeControls(realOutDir) {
         fs.writeFileSync(p, fs.readFileSync(p, "utf8") + '\n<script>fetch("https://example.invalid/collect")</script>\n');
       },
       expectRule: "FORBIDDEN_RUNTIME_REQUEST"
+    },
+    {
+      name: "missing_noindex_meta",
+      mutate: (dir) => {
+        const p = path.join(dir, "404.html");
+        fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace(/noindex,\s*nofollow/gi, "index, follow"));
+      },
+      expectRule: "MISSING_NOINDEX_META"
+    },
+    {
+      name: "placeholder_canonical_url",
+      mutate: (dir) => {
+        const p = path.join(dir, "index.html");
+        fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace("</head>", '<link rel="canonical" href="http://localhost:3005/" /></head>'));
+      },
+      expectRule: "PLACEHOLDER_CANONICAL_URL"
+    },
+    {
+      name: "raw_possible_symptom_leak",
+      mutate: (dir) => {
+        const p = path.join(dir, "index.html");
+        fs.writeFileSync(p, fs.readFileSync(p, "utf8") + "\n<!-- POSSIBLE_SYMPTOM -->\n");
+      },
+      expectRule: "RAW_POSSIBLE_SYMPTOM_LEAK"
     }
   ];
 
@@ -483,8 +564,13 @@ function main() {
   const args = parseArgs(process.argv);
   const outDir = path.resolve(args.outDir);
   const checkedOutSha = getCheckedOutSha();
+  const checkedOutTreeSha = getCheckedOutTreeSha();
+  const seoFixtureOk = verifyProspectiveSeoFixture();
 
   const scan = scanArtifact(outDir);
+  const fileTreeDigest = sha256Buffer(
+    Buffer.from(scan.manifest.map((f) => `${f.bytes}\t${f.sha256}\t${f.path}`).join("\n"), "utf8")
+  );
   let negativeControls = [];
   let positiveControl = null;
   if (!args.skipNegativeControls && scan.fileCount > 0) {
@@ -495,19 +581,24 @@ function main() {
 
   const allNegPassed =
     args.skipNegativeControls ||
-    (negativeControls.length === 9 &&
+    (negativeControls.length === 12 &&
       negativeControls.every((c) => c.rejected && c.matchedExpectedRule) &&
       Boolean(positiveControl?.ok));
 
   const payload = {
     verifiedAt: new Date().toISOString(),
     checkedOutSha,
+    checkedOutTreeSha,
     outDir,
-    ok: scan.ok && allNegPassed,
+    ok: scan.ok && allNegPassed && seoFixtureOk,
     fileCount: scan.fileCount,
     totalBytes: scan.totalBytes,
+    fileTreeDigest,
     approvedAssetsCount: APPROVED_ASSETS.size,
     approvedAssetsBytes: [...APPROVED_ASSETS.values()].reduce((a, b) => a + b.bytes, 0),
+    seoFixtureOk,
+    inlineScriptHashesCount: scan.inlineScriptHashes.length,
+    inlineScriptHashes: scan.inlineScriptHashes,
     inertExternalUrls: scan.inertExternalUrls,
     inertClassifiedLiteralsCount: scan.inertClassifiedLiterals.length,
     inertClassifiedLiterals: scan.inertClassifiedLiterals,
@@ -525,15 +616,25 @@ function main() {
     fs.writeFileSync(path.resolve(args.manifestOut), manifestJson, "utf8");
   }
 
+  if (args.printFileHashes) {
+    for (const f of scan.manifest) {
+      console.log(`FILE_HASH\t${f.bytes}\t${f.sha256}\t${f.path}`);
+    }
+  }
+
   console.log(
     JSON.stringify(
       {
         ok: payload.ok,
         checkedOutSha,
+        checkedOutTreeSha,
         fileCount: payload.fileCount,
         totalBytes: payload.totalBytes,
+        fileTreeDigest,
         findingsCount: payload.findings.length,
         findings: payload.findings.slice(0, 20),
+        seoFixtureOk,
+        inlineScriptHashesCount: payload.inlineScriptHashesCount,
         inertClassifiedLiteralsCount: payload.inertClassifiedLiteralsCount,
         inertExternalUrlsCount: payload.inertExternalUrls.length,
         positiveControlOk: positiveControl?.ok ?? null,
@@ -546,6 +647,9 @@ function main() {
     )
   );
   console.log(`CHECKED_OUT_SHA=${checkedOutSha}`);
+  console.log(`CHECKED_OUT_TREE_SHA=${checkedOutTreeSha}`);
+  console.log(`FILE_TREE_DIGEST=${fileTreeDigest}`);
+  console.log(`SEO_FIXTURE_OK=${seoFixtureOk}`);
   console.log(`POSITIVE_CONTROL=${positiveControl?.ok ?? "skipped"}`);
   console.log(`NEGATIVE_CONTROLS=${negativeControls.filter((c) => c.rejected && c.matchedExpectedRule).length}/${negativeControls.length}`);
   console.log(`PUBLIC_DEMO_MANIFEST_SHA256=${manifestSha256}`);

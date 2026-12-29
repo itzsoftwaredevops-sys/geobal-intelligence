@@ -31,9 +31,13 @@ jobs:
       - name: Run Phase 28 headless Chrome browser acceptance (BROWSER-01 to BROWSER-12)
         run: node scripts/verify_phase28_browser_acceptance.mjs
       - name: Verify isolated public demo artifact and negative controls (G05)
-        run: node scripts/verify_public_demo_artifact.mjs --out-dir apps/public-demo/out --manifest-out "${RUNNER_TEMP}/public-demo-manifest.json"
+        run: node scripts/verify_public_demo_artifact.mjs --out-dir apps/public-demo/out --print-file-hashes --manifest-out "${RUNNER_TEMP}/public-demo-manifest.json"
+      - name: Package deterministic candidate and verify round-trip extraction (B.3C)
+        run: node scripts/package_public_demo_candidate.mjs --out-dir apps/public-demo/out --zip-out "${RUNNER_TEMP}/geobal-b3-candidate.zip" --manifest-out "${RUNNER_TEMP}/candidate-manifest.json" --verify-extract "${RUNNER_TEMP}/candidate-extracted" --run-negative-controls
+      - name: Verify extracted candidate artifact integrity (G05 extracted)
+        run: node scripts/verify_public_demo_artifact.mjs --out-dir "${RUNNER_TEMP}/candidate-extracted" --skip-negative-controls --manifest-out "${RUNNER_TEMP}/candidate-extracted-manifest.json"
       - name: Run isolated public demo production browser verification (G06)
-        run: node scripts/verify_public_demo_browser.mjs --ci-mode --out-dir apps/public-demo/out --report-out "${RUNNER_TEMP}/public-demo-browser-report.json"
+        run: node scripts/verify_public_demo_browser.mjs --ci-mode --out-dir "${RUNNER_TEMP}/candidate-extracted" --report-out "${RUNNER_TEMP}/public-demo-browser-report.json"
 
   backend-static-and-unit:
     name: Backend Static Checks & Unit Tests

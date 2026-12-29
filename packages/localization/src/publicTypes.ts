@@ -52,6 +52,7 @@ export interface PublicTranslationDictionary {
     navWorkspaces: string;
     navEngines: string;
     navScience: string;
+    navPrivacy: string;
     navDemoCta: string;
     kicker: string;
     headlineLine1: string;
@@ -133,6 +134,16 @@ export interface PublicTranslationDictionary {
     previewFarmerLine2: string;
     previewOperationsLine1: string;
     previewOperationsLine2: string;
+    previewOperationsStatus: string;
+    reviewCardAria: string;
+    privacyKicker: string;
+    privacyTitle: string;
+    privacyBody: string;
+    privacyP1: string;
+    privacyP2: string;
+    privacyP3: string;
+    privacyP4: string;
+    privacyHostNote: string;
     previewCommandSvgAria: string;
     previewCommandCaption: string;
     previewCommandZero: string;

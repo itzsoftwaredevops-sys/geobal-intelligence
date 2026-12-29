@@ -54,6 +54,7 @@ function DemoIllustration({
   stage: DemoStageId;
   copy: DiscoverStageCopy;
   reviewLabels: {
+    cardAria: string;
     tag: string;
     headline: string;
     model: string;
@@ -113,34 +114,52 @@ function DemoIllustration({
 
   if (stage === "review") {
     return (
-      <svg viewBox="0 0 420 260" className="h-auto w-full" role="img" aria-label={copy.svgAria}>
-        <rect width="420" height="260" fill="#07211C" />
-        <rect x="24" y="24" width="372" height="212" rx="8" fill="#0C2E27" stroke="#396859" />
-        <rect x="44" y="50" width="124" height="106" rx="6" fill="#17483B" stroke="#518F66" strokeDasharray="4 3" />
-        <path d="M106 70C88 92 86 120 106 140C126 120 124 92 106 70Z" fill="#518F66" fillOpacity="0.7" />
-        <path d="M106 78V136" stroke="#051916" strokeWidth="2" />
-        <line x1="94" y1="104" x2="118" y2="104" stroke="#B4E9C4" strokeWidth="2" strokeDasharray="3 2" />
-        <text x="188" y="66" fill="#B4E9C4" fontSize="10" fontFamily="system-ui, sans-serif" fontWeight="600" letterSpacing="1.2">
-          {reviewLabels.tag}
-        </text>
-        <text x="188" y="94" fill="#F1F4EC" fontSize="19" fontFamily="Georgia, serif">
-          {reviewLabels.headline}
-        </text>
-        <line x1="188" y1="110" x2="374" y2="110" stroke="#396859" />
-        <text x="188" y="132" fill="#B1C9BD" fontSize="11.5" fontFamily="system-ui, sans-serif">
-          {reviewLabels.model}
-        </text>
-        <text x="188" y="154" fill="#F0C36D" fontSize="11.5" fontFamily="system-ui, sans-serif" fontWeight="600">
-          {reviewLabels.cause}
-        </text>
-        <rect x="44" y="172" width="332" height="50" rx="6" fill="#07211C" stroke="#4D8070" strokeDasharray="4 3" />
-        <text x="58" y="191" fill="#A5C4B6" fontSize="9.5" fontFamily="system-ui, sans-serif" fontWeight="600">
-          {reviewLabels.actionsHeading}
-        </text>
-        <text x="58" y="210" fill="#E8F7E9" fontSize="11" fontFamily="system-ui, sans-serif">
-          {`1. ${reviewLabels.confirm}   ·   2. ${reviewLabels.morePhotos}   ·   3. ${reviewLabels.reject}`}
-        </text>
-      </svg>
+      <div
+        data-review-card="true"
+        role="region"
+        aria-label={reviewLabels.cardAria}
+        className="w-full border-b border-[#CFEADB]/15 bg-[#07211C] p-4 sm:p-6"
+      >
+        <div className="rounded-[8px] border border-[#396859] bg-[#0C2E27] p-4 sm:p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+            <div className="flex h-[106px] w-full shrink-0 items-center justify-center rounded-[6px] border border-dashed border-[#518F66] bg-[#17483B] sm:w-[124px]">
+              <svg viewBox="0 0 96 80" className="h-[74px] w-auto" aria-hidden="true">
+                <path d="M48 8C30 28 28 54 48 72C68 54 66 28 48 8Z" fill="#518F66" fillOpacity="0.72" />
+                <path d="M48 15V68" stroke="#051916" strokeWidth="2" />
+                <line x1="36" y1="39" x2="60" y2="39" stroke="#B4E9C4" strokeWidth="2" strokeDasharray="3 2" />
+              </svg>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#B4E9C4]">
+                {reviewLabels.tag}
+              </p>
+              <p className="mt-1.5 font-editorial text-xl leading-tight text-[#F1F4EC] sm:text-2xl">
+                {reviewLabels.headline}
+              </p>
+              <div className="mt-2.5 border-t border-[#396859] pt-2.5">
+                <p className="text-xs leading-relaxed text-[#B1C9BD] sm:text-[13px]">
+                  {reviewLabels.model}
+                </p>
+                <p
+                  data-review-cause="true"
+                  className="mt-1.5 break-words text-xs font-semibold leading-relaxed text-[#F0C36D] sm:text-[13px]"
+                >
+                  {reviewLabels.cause}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-[6px] border border-dashed border-[#4D8070] bg-[#07211C] px-3.5 py-2.5">
+            <p className="text-[10px] font-semibold leading-snug text-[#A5C4B6] sm:text-[11px]">
+              {reviewLabels.actionsHeading}
+            </p>
+            <p className="mt-1.5 break-words text-xs leading-relaxed text-[#E8F7E9]">
+              {`1. ${reviewLabels.confirm} · 2. ${reviewLabels.morePhotos} · 3. ${reviewLabels.reject}`}
+            </p>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -616,6 +635,7 @@ export function DiscoverExperience({
                   stage={stageId}
                   copy={stageCopy}
                   reviewLabels={{
+                    cardAria: d.reviewCardAria,
                     tag: d.svgReviewTag,
                     headline: d.svgReviewHeadline,
                     model: d.svgReviewModel,
@@ -821,6 +841,35 @@ export function DiscoverExperience({
             </div>
           </div>
         </section>
+        {/* Privacy & Demonstration Disclosure (B.3H Draft Notice) */}
+        <section id="privacy" className="bg-[#F1F4EC] px-[6vw] py-14 text-[#10382F] md:py-16">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-12">
+            <div className="lg:col-span-5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#285F64]">
+                {d.privacyKicker}
+              </p>
+              <h2 className="mt-3 font-editorial text-3xl font-normal leading-[1.06] tracking-[-0.025em] sm:text-4xl">
+                {d.privacyTitle}
+              </h2>
+              <p className="mt-3 max-w-[46ch] text-sm leading-relaxed text-[#455952] sm:text-base">
+                {d.privacyBody}
+              </p>
+            </div>
+            <div className="lg:col-span-7">
+              <ul className="flex flex-col gap-3 border-t border-[#10382F]/20 pt-4 text-sm leading-relaxed text-[#10382F]">
+                {[d.privacyP1, d.privacyP2, d.privacyP3, d.privacyP4].map((item) => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#285F64]" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-4 border-l-2 border-[#835308] bg-[#E4EAE0] px-4 py-3 text-xs leading-relaxed text-[#10382F]">
+                {d.privacyHostNote}
+              </p>
+            </div>
+          </div>
+        </section>
       </main>
 
       {/* Compact Brand Footer */}
@@ -869,6 +918,12 @@ export function DiscoverExperience({
             className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-[#B4E9C4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B4E9C4]"
           >
             {d.navScience}
+          </a>
+          <a
+            href="#privacy"
+            className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-[#B4E9C4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B4E9C4]"
+          >
+            {d.navPrivacy}
           </a>
           {footerOperationalLink}
           <a

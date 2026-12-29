@@ -15,7 +15,8 @@
  * - Captures Farmer /discover compatibility screenshot from built apps/farmer-web.
  */
 
-import { execSync, spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -61,10 +62,36 @@ function getCheckedOutSha() {
     return process.env.GITHUB_SHA.toLowerCase();
   }
   try {
-    return execSync("git rev-parse HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    return execFileSync("git", ["rev-parse", "HEAD"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
   } catch {
     return "UNKNOWN";
   }
+}
+
+function getCheckedOutTreeSha() {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD^{tree}"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return "UNKNOWN";
+  }
+}
+
+function buildStrictCspHeader(root) {
+  const hashes = new Set();
+  for (const name of ["index.html", "404.html"]) {
+    const p = path.join(root, name);
+    if (!fs.existsSync(p)) continue;
+    const html = fs.readFileSync(p, "utf8");
+    const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+    for (const m of html.matchAll(re)) {
+      if (/\bsrc\s*=/i.test(m[1] || "")) continue;
+      const body = m[2] || "";
+      if (body.length === 0) continue;
+      hashes.add(`'sha256-${crypto.createHash("sha256").update(body, "utf8").digest("base64")}'`);
+    }
+  }
+  const scriptSrc = ["'self'", ...[...hashes].sort()].join(" ");
+  return `default-src 'self'; script-src ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; worker-src 'none'`;
 }
 
 function parseArgs(argv) {
@@ -92,6 +119,7 @@ function parseArgs(argv) {
 function createStrictStaticServer(outDir) {
   const root = path.resolve(outDir);
   const notFoundPath = path.join(root, "404.html");
+  const cspHeader = buildStrictCspHeader(root);
   const serverHits = [];
 
   const server = http.createServer((req, res) => {
@@ -127,8 +155,11 @@ function createStrictStaticServer(outDir) {
       res.writeHead(404, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
+        "Content-Security-Policy": cspHeader,
         "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "no-referrer"
+        "Referrer-Policy": "no-referrer",
+        "X-Frame-Options": "DENY",
+        "Permissions-Policy": "camera=(), geolocation=(), microphone=()"
       });
       res.end(body);
       return;
@@ -138,11 +169,12 @@ function createStrictStaticServer(outDir) {
     const data = fs.readFileSync(resolved);
     const cacheHeader = rel.startsWith("_next/static/")
       ? "public, max-age=31536000, immutable"
-      : "public, max-age=60, must-revalidate";
+      : "public, max-age=0, must-revalidate";
     serverHits.push({ path: pathname, status: 200, bytes: data.length });
     res.writeHead(200, {
       "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
       "Cache-Control": cacheHeader,
+      "Content-Security-Policy": cspHeader,
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
       "X-Frame-Options": "DENY",
@@ -151,7 +183,7 @@ function createStrictStaticServer(outDir) {
     res.end(data);
   });
 
-  return { server, serverHits };
+  return { server, serverHits, cspHeader };
 }
 
 class CdpClient {
@@ -594,6 +626,46 @@ async function generateContactSheet(browserBin, shotsDir, entries) {
   }
 }
 
+async function generateLocalSocialPreview(browserBin, outDir, shotsDir) {
+  const indexHtml = fs.readFileSync(path.join(outDir, "index.html"), "utf8");
+  const titleMatch = indexHtml.match(/<title>([^<]+)<\/title>/i);
+  const ogTitle = indexHtml.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i);
+  const ogDesc = indexHtml.match(/<meta[^>]+property="og:description"[^>]+content="([^"]+)"/i);
+  const bannerB64 = fs.readFileSync(path.join(outDir, "brand", "geobal-cover-banner.jpg")).toString("base64");
+  const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const html = `<!doctype html><html><head><meta charset="utf-8"/></head><body style="margin:0;padding:32px;background:#0D1513;font-family:system-ui,sans-serif;color:#F1F4EC;">
+    <p style="margin:0 0 16px;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#B4E9C4;">Local offline social sharing preview (no external validator, no live URL)</p>
+    <article style="max-width:600px;overflow:hidden;border-radius:12px;border:1px solid #2A4F45;background:#082420;">
+      <img src="data:image/jpeg;base64,${bannerB64}" style="width:100%;height:315px;object-fit:cover;display:block;" />
+      <div style="padding:18px 20px;">
+        <p style="margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:0.1em;color:#A5C4B6;">(Origin deferred — pending owner approval)</p>
+        <h2 style="margin:0 0 8px;font-size:20px;line-height:1.25;color:#F1F4EC;">${esc(ogTitle?.[1] || titleMatch?.[1])}</h2>
+        <p style="margin:0;font-size:14px;line-height:1.45;color:#C8DED3;">${esc(ogDesc?.[1])}</p>
+      </div>
+    </article>
+  </body></html>`;
+  const tmpHtml = path.join(os.tmpdir(), `geobal-b3-social-${Date.now()}.html`);
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "geobal-b3-social-"));
+  fs.writeFileSync(tmpHtml, html, "utf8");
+  let proc = null;
+  let cdp = null;
+  try {
+    const launched = await launchChrome(browserBin, profileDir, ["file://"]);
+    proc = launched.proc;
+    cdp = launched.cdp;
+    await cdp.setViewport(720, 560, false, 1);
+    await cdp.send("Page.navigate", { url: `file:///${tmpHtml.replace(/\\/g, "/")}` });
+    await sleep(300);
+    await cdp.waitForImagesAndFonts();
+    const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(path.join(shotsDir, "b3-local-social-preview.png"), Buffer.from(data, "base64"));
+    return { file: "b3-local-social-preview.png", innerWidth: 720, innerHeight: 560, area: "SEO", viewport: "720x560", locale: "en", state: "Offline social sharing card preview" };
+  } finally {
+    await closeChrome(proc, cdp, profileDir, true);
+    try { fs.rmSync(tmpHtml, { force: true }); } catch {}
+  }
+}
+
 async function waitForHttp(url, timeoutMs = 25_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -609,13 +681,14 @@ async function waitForHttp(url, timeoutMs = 25_000) {
 async function main() {
   const args = parseArgs(process.argv);
   const checkedOutSha = getCheckedOutSha();
+  const checkedOutTreeSha = getCheckedOutTreeSha();
   const browserBin = findBrowserExecutable();
   if (!browserBin) throw new Error("No Chrome/Edge binary found");
   const outDir = path.resolve(args.outDir);
   const shotsDir = args.ciMode ? null : args.shotsDir;
   if (shotsDir) fs.mkdirSync(path.resolve(shotsDir), { recursive: true });
 
-  const { server, serverHits } = createStrictStaticServer(outDir);
+  const { server, serverHits, cspHeader } = createStrictStaticServer(outDir);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
   const origin = `http://127.0.0.1:${port}`;
@@ -624,17 +697,22 @@ async function main() {
   const report = {
     verifiedAt: new Date().toISOString(),
     checkedOutSha,
+    checkedOutTreeSha,
     ciMode: args.ciMode,
     buildMode: "PRODUCTION_STATIC_EXPORT_LOOPBACK",
     browserBinary: browserBin,
     browserVersion: null,
     origin,
+    cspHeader,
+    cspViolations: [],
     checks: {},
     deniedRouteProbes: [],
     transferSummary: {},
     localeViewportMatrix: [],
+    reviewCardBoundsChecks: [],
     extraWidthChecks: [],
     mobileHeroComposition320: null,
+    privacySectionCheck: null,
     footerNavCheck: null,
     keyboardChecks: {},
     reducedMotionCheck: null,
@@ -674,8 +752,12 @@ async function main() {
     for (const p of deniedPaths) {
       const res = await fetch(`${origin}${p}`, { redirect: "manual" });
       const body = await res.text();
-      const ok = res.status === 404 && body.includes("404") && !body.includes("/farms") && !body.includes("/api/v1/");
-      report.deniedRouteProbes.push({ path: p, status: res.status, location: res.headers.get("location"), ok });
+      const hasSecHeaders =
+        res.headers.get("x-content-type-options") === "nosniff" &&
+        res.headers.get("referrer-policy") === "no-referrer" &&
+        Boolean(res.headers.get("content-security-policy"));
+      const ok = res.status === 404 && hasSecHeaders && body.includes("404") && body.includes("noindex") && !body.includes("/farms") && !body.includes("/api/v1/");
+      report.deniedRouteProbes.push({ path: p, status: res.status, hasSecHeaders, location: res.headers.get("location"), ok });
     }
     const rootRes = await fetch(baseUrl, { redirect: "manual" });
     report.checks.D01_direct_routes_and_404 = {
@@ -693,6 +775,9 @@ async function main() {
 
     // Cold visit + initial transfer measurement (using loadingFinished + serverHits bytes)
     await mainCdp.setViewport(1440, 900, false, 1);
+    await mainCdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `window.__geobalCspViolations = []; window.addEventListener("securitypolicyviolation", (e) => { window.__geobalCspViolations.push({ violatedDirective: e.violatedDirective, blockedURI: e.blockedURI }); });`
+    });
     mainCdp.networkResponses = [];
     mainCdp.loadingFinishedBytes = 0;
     mainCdp.loadingFinishedCount = 0;
@@ -728,8 +813,10 @@ async function main() {
       if (onField) { tabReachedStage = true; break; }
     }
     await mainCdp.dispatchKey("ArrowRight", "ArrowRight", 39);
-    const sawReviewKb = await mainCdp.waitFor(`document.body.innerText.includes("Awaiting human adjudication")`, 3_000);
-    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-stage-review-1440x900.png", { meta: { area: "STORY", viewport: "1440x900", locale: "en", state: "Story Review stage" } }));
+    const sawReviewKb = await mainCdp.waitFor(`document.body.innerText.includes("Awaiting expert review")`, 3_000);
+    await mainCdp.eval(`document.querySelector("[data-review-card='true']")?.scrollIntoView({ block: "center" })`);
+    await sleep(100);
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-stage-review-1440x900.png", { meta: { area: "STORY", viewport: "1440x900", locale: "en", state: "Story Review stage (wrapping card)" } }));
     await mainCdp.dispatchKey("End", "End", 35);
     const sawRegionKb = await mainCdp.waitFor(`document.body.innerText.includes("A pattern worth checking")`, 3_000);
     report.captures.push(await mainCdp.shot(shotsDir, "b-demo-stage-region-1440x900.png", { meta: { area: "STORY", viewport: "1440x900", locale: "en", state: "Story Region stage" } }));
@@ -741,7 +828,7 @@ async function main() {
       if (onReset) { tabToReset = true; break; }
     }
     await mainCdp.dispatchKey("Enter", "Enter", 13, "\r");
-    const sawReset = await mainCdp.waitFor(`document.body.innerText.includes("Saved locally on device")`, 3_000);
+    const sawReset = await mainCdp.waitFor(`document.body.innerText.includes("An offline field report")`, 3_000);
     let shiftTabToNext = false;
     for (let i = 0; i < 4; i++) {
       await mainCdp.dispatchKey("Tab", "Tab", 9, undefined, 8);
@@ -749,9 +836,9 @@ async function main() {
       if (onNext) { shiftTabToNext = true; break; }
     }
     await mainCdp.dispatchKey(" ", "Space", 32, " ");
-    const sawSpaceNext = await mainCdp.waitFor(`document.body.innerText.includes("Awaiting human adjudication")`, 3_000);
+    const sawSpaceNext = await mainCdp.waitFor(`document.body.innerText.includes("Awaiting expert review")`, 3_000);
     await mainCdp.clickCenter(`[...document.querySelectorAll("#story button")].find(b => b.textContent.trim() === "Reset")`);
-    await mainCdp.waitFor(`document.body.innerText.includes("Saved locally on device")`, 3_000);
+    await mainCdp.waitFor(`document.body.innerText.includes("An offline field report")`, 3_000);
     report.captures.push(await mainCdp.shot(shotsDir, "b-demo-stage-field-1440x900.png", { meta: { area: "STORY", viewport: "1440x900", locale: "en", state: "Story Field stage" } }));
 
     // All 4 workspace previews (keyboard ArrowDown, centered so all 4 Command SVG cells are fully visible)
@@ -775,13 +862,25 @@ async function main() {
     await sleep(120);
     report.captures.push(await mainCdp.shot(shotsDir, "b-demo-ws-research-1440x900.png", { meta: { area: "WORKSPACE", viewport: "1440x900", locale: "en", state: "Research preview" } }));
 
-    // Engines, Science, Footer captures + footer navigation check
+    // Engines, Science, Privacy, Footer captures + privacy & footer navigation checks
     await mainCdp.eval(`document.getElementById("engines")?.scrollIntoView({ block: "start" })`);
     await sleep(140);
     report.captures.push(await mainCdp.shot(shotsDir, "b-demo-engines-1440x900.png", { meta: { area: "ENGINES", viewport: "1440x900", locale: "en", state: "8 intelligence engines" } }));
     await mainCdp.eval(`document.getElementById("science")?.scrollIntoView({ block: "start" })`);
     await sleep(140);
     report.captures.push(await mainCdp.shot(shotsDir, "b-demo-science-1440x900.png", { meta: { area: "SCIENCE", viewport: "1440x900", locale: "en", state: "Scientific limitations" } }));
+    await mainCdp.eval(`document.getElementById("privacy")?.scrollIntoView({ block: "start" })`);
+    await sleep(140);
+    const privacyInfo = await mainCdp.eval(`(() => {
+      const el = document.getElementById("privacy");
+      return {
+        exists: Boolean(el),
+        hasLocaleKeyNote: Boolean(el?.innerText.includes("geobal.locale")),
+        noRawPossibleSymptom: !document.body.innerText.includes("POSSIBLE_SYMPTOM")
+      };
+    })()`);
+    report.privacySectionCheck = { ...privacyInfo, ok: privacyInfo.exists && privacyInfo.hasLocaleKeyNote && privacyInfo.noRawPossibleSymptom };
+    report.captures.push(await mainCdp.shot(shotsDir, "b3-demo-privacy-1440x900.png", { meta: { area: "PRIVACY", viewport: "1440x900", locale: "en", state: "Draft privacy & demo disclosure" } }));
     await mainCdp.eval(`document.querySelector("footer")?.scrollIntoView({ block: "end" })`);
     await sleep(250);
     const footerInfo = await mainCdp.eval(`(() => {
@@ -792,7 +891,7 @@ async function main() {
         minHeight: Math.min(...links.map(a => Math.round(a.getBoundingClientRect().height)))
       };
     })()`);
-    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-footer-1440x900.png", { meta: { area: "FOOTER", viewport: "1440x900", locale: "en", state: "Compact footer (same-page links)" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-footer-1440x900.png", { meta: { area: "FOOTER", viewport: "1440x900", locale: "en", state: "Compact footer (6 same-page links)" } }));
     await mainCdp.eval(`document.querySelector("footer nav a[href='#top']")?.focus()`);
     const topFocused = await mainCdp.eval(`document.activeElement?.getAttribute("href") === "#top"`);
     await mainCdp.dispatchKey("Enter", "Enter", 13, "\r");
@@ -803,7 +902,7 @@ async function main() {
       topFocused,
       scrolledTop,
       ok:
-        JSON.stringify(footerInfo.hrefs) === JSON.stringify(["#story", "#workspaces", "#engines", "#science", "#top"]) &&
+        JSON.stringify(footerInfo.hrefs) === JSON.stringify(["#story", "#workspaces", "#engines", "#science", "#privacy", "#top"]) &&
         footerInfo.allHash &&
         footerInfo.minHeight >= 44 &&
         topFocused &&
@@ -927,7 +1026,55 @@ async function main() {
       }
     }
 
+    // B.3A: Review card bounding-box & wrapping check across 5 locales x 4 widths + EN 1024x640, 1920x1080
+    await mainCdp.clickCenter(`[...document.querySelectorAll("#story [role='group'] button")][1]`);
+    await mainCdp.waitFor(`Boolean(document.querySelector("[data-review-card='true']"))`, 3_000);
+    await mainCdp.clickCenter(`document.getElementById("ws-tab-operations")`);
+    await mainCdp.waitFor(`Boolean(document.querySelector("[data-workspace-preview='operations']"))`, 3_000);
+
+    for (const [w, h, mob, locs] of [
+      [320, 660, true, ["en", "fr", "ha", "ig", "yo"]],
+      [390, 844, true, ["en", "fr", "ha", "ig", "yo"]],
+      [768, 1024, false, ["en", "fr", "ha", "ig", "yo"]],
+      [1440, 900, false, ["en", "fr", "ha", "ig", "yo"]],
+      [1024, 640, false, ["en"]],
+      [1920, 1080, false, ["en"]]
+    ]) {
+      await mainCdp.setViewport(w, h, mob, 1);
+      for (const loc of locs) {
+        await setLocale(loc);
+        await mainCdp.eval(`document.querySelector("[data-review-card='true']")?.scrollIntoView({ block: "center" })`);
+        await sleep(60);
+        const bc = await mainCdp.eval(`(() => {
+          const card = document.querySelector("[data-review-card='true']");
+          const cause = document.querySelector("[data-review-cause='true']");
+          const ops = document.querySelector("[data-workspace-preview='operations']");
+          if (!card || !cause) return { ok: false, reason: "missing_review_card" };
+          const cr = card.getBoundingClientRect();
+          const tr = cause.getBoundingClientRect();
+          const rightPad = Math.round(cr.right - tr.right);
+          const bottomPad = Math.round(cr.bottom - tr.bottom);
+          const cardOverflow = card.scrollWidth > card.clientWidth + 1;
+          const hasRawToken = document.body.innerText.includes("POSSIBLE_SYMPTOM") || Boolean(ops?.innerText.includes("POSSIBLE_SYMPTOM"));
+          return {
+            rightPad,
+            bottomPad,
+            cardOverflow,
+            hasRawToken,
+            ok: rightPad >= 8 && bottomPad >= 8 && !cardOverflow && !hasRawToken
+          };
+        })()`);
+        report.reviewCardBoundsChecks.push({ width: w, height: h, locale: loc, ...bc });
+        if ((w === 320 && loc === "en") || (w === 390 && loc === "fr") || (w === 1440 && loc === "ha")) {
+          report.captures.push(await mainCdp.shot(shotsDir, `b3-review-card-${w}x${h}-${loc}.png`, { meta: { area: "REVIEW_BOUNDS", viewport: `${w}x${h}`, locale: loc, state: "Review card bounds check" } }));
+        }
+      }
+    }
+    await setLocale("en");
+    await mainCdp.setViewport(1440, 900, false, 1);
+
     // Post-locale isolation: ONLY geobal.locale allowed
+    await setLocale("yo");
     const postLocaleIsolation = await auditIsolation(mainCdp, { allowLocalePref: true, expectedLocale: "yo" });
 
     // Cached reload check (same returning profile, keeps geobal.locale)
@@ -990,6 +1137,8 @@ async function main() {
       postReloadIsolation,
       ok: initialIsolation.ok && postDemoIsolation.ok && postLocaleIsolation.ok && postReloadIsolation.ok && coldApiCalls === 0
     };
+    const cspViols = await mainCdp.eval(`window.__geobalCspViolations || []`);
+    report.cspViolations = cspViols;
     report.consoleErrors = mainCdp.consoleErrors;
     report.consoleWarnings = mainCdp.consoleWarnings;
     report.exceptions = mainCdp.exceptions;
@@ -1054,14 +1203,17 @@ async function main() {
 
   server.close();
 
-  // Generate index contact sheet
+  // Generate index contact sheet & offline local social sharing preview
   if (shotsDir && report.captures.length > 0) {
+    const social = await generateLocalSocialPreview(browserBin, outDir, path.resolve(shotsDir));
+    report.captures.push(social);
     const sheet = await generateContactSheet(browserBin, path.resolve(shotsDir), report.captures);
     report.captures.unshift(sheet);
   }
 
   const allLocalesClean = report.localeViewportMatrix.every((x) => !x.overflowX);
   const allExtrasClean = report.extraWidthChecks.every((x) => !x.overflowX);
+  const allReviewBoundsClean = report.reviewCardBoundsChecks.length === 22 && report.reviewCardBoundsChecks.every((x) => x.ok);
   const allKbClean = Object.values(report.keyboardChecks).every(Boolean);
   const allZeroBrokenImages = report.captures.every((c) => !c.brokenImages || c.brokenImages.length === 0);
   const ok =
@@ -1069,13 +1221,16 @@ async function main() {
     report.checks.D02_isolation_and_zero_backend.ok &&
     (args.skipFarmerCompat || Boolean(report.farmerPwaCrossOriginControl?.ok)) &&
     allKbClean &&
+    Boolean(report.privacySectionCheck?.ok) &&
     Boolean(report.footerNavCheck?.ok) &&
     Boolean(report.mobileHeroComposition320?.ok) &&
+    allReviewBoundsClean &&
     Boolean(report.reducedMotionCheck?.ok) &&
     Boolean(report.securityUrlProbe?.ok) &&
     allLocalesClean &&
     allExtrasClean &&
     allZeroBrokenImages &&
+    report.cspViolations.length === 0 &&
     report.forbiddenEgress.length === 0 &&
     report.exceptions.length === 0;
 
@@ -1092,17 +1247,22 @@ async function main() {
       {
         ok,
         checkedOutSha,
+        checkedOutTreeSha,
         ciMode: args.ciMode,
         browserVersion: report.browserVersion,
         D01_ok: report.checks.D01_direct_routes_and_404.ok,
         D02_ok: report.checks.D02_isolation_and_zero_backend.ok,
         D03_ok: report.farmerPwaCrossOriginControl?.ok ?? null,
         D04_keyboard_ok: allKbClean,
+        reviewBoundsPassed: report.reviewCardBoundsChecks.filter((x) => x.ok).length,
+        reviewBoundsTotal: report.reviewCardBoundsChecks.length,
+        privacySection_ok: report.privacySectionCheck?.ok ?? false,
         footerNav_ok: report.footerNavCheck?.ok ?? false,
         mobileHero320_ok: report.mobileHeroComposition320?.ok ?? false,
         mobileHero320: report.mobileHeroComposition320,
         reducedMotion_ok: report.reducedMotionCheck?.ok,
         securityUrl_ok: report.securityUrlProbe?.ok,
+        cspViolationsCount: report.cspViolations.length,
         localeMatrixCount: report.localeViewportMatrix.length,
         localeOverflowAny: !allLocalesClean,
         extraWidthOverflowAny: !allExtrasClean,
@@ -1118,6 +1278,9 @@ async function main() {
     )
   );
   console.log(`CHECKED_OUT_SHA=${checkedOutSha}`);
+  console.log(`CHECKED_OUT_TREE_SHA=${checkedOutTreeSha}`);
+  console.log(`REVIEW_CARD_BOUNDS=${report.reviewCardBoundsChecks.filter((x) => x.ok).length}/${report.reviewCardBoundsChecks.length}`);
+  console.log(`CSP_VIOLATIONS=${report.cspViolations.length}`);
   console.log(`PUBLIC_DEMO_BROWSER_VERIFIED=${ok}`);
   if (!ok) process.exit(1);
 }
