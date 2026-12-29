@@ -343,6 +343,30 @@ importers:
         specifier: 19.1.10
         version: 19.1.10(react@19.1.10)
 
+  apps/public-demo:
+    dependencies:
+      '@geobal/design-system':
+        specifier: workspace:*
+        version: link:../../packages/design-system
+      '@geobal/localization':
+        specifier: workspace:*
+        version: link:../../packages/localization
+      '@geobal/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      lucide-react:
+        specifier: ^1.95.0
+        version: 1.95.0(@types/react@19.3.4)(react@19.1.10)
+      next:
+        specifier: 15.5.31
+        version: 15.5.31(@babel/core@7.29.21(supports-color@7.2.0))(@types/node@22.20.8)(react-dom@19.1.10(react@19.1.10))(react@19.1.10)
+      react:
+        specifier: 19.1.10
+        version: 19.1.10
+      react-dom:
+        specifier: 19.1.10
+        version: 19.1.10(react@19.1.10)
+
   apps/research-workspace:
     dependencies:
       '@geobal/design-system':

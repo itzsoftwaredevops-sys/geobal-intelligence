@@ -181,6 +181,23 @@ export interface TranslationDictionary {
     svgReviewReject: string;
     svgRegionCaption: string;
     svgRegionCheck: string;
+    notFoundEyebrow: string;
+    notFoundTitle: string;
+    notFoundBody: string;
+    notFoundHomeCta: string;
+    previewBadge: string;
+    previewFarmerLine1: string;
+    previewFarmerLine2: string;
+    previewOperationsLine1: string;
+    previewOperationsLine2: string;
+    previewCommandSvgAria: string;
+    previewCommandCaption: string;
+    previewCommandZero: string;
+    previewCommandMissing: string;
+    previewCommandCloud: string;
+    previewCommandSuppressed: string;
+    previewResearchLine1: string;
+    previewResearchLine2: string;
   };
   provenance: {
     observed: string;

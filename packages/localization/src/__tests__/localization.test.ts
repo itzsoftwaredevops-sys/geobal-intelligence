@@ -107,4 +107,34 @@ describe("localization dictionaries", () => {
     expect(TRANSLATION_REVIEW_STATUS.ig).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
     expect(TRANSLATION_REVIEW_STATUS.yo).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
   });
+
+  it("localizes static 404 and illustrative workspace previews with zero suppressed raw values (Milestone B)", () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      const d = DICTIONARIES[locale].discover;
+      expect(d.notFoundEyebrow).toContain("404");
+      expect(d.notFoundTitle.trim().length).toBeGreaterThan(8);
+      expect(d.notFoundBody.trim().length).toBeGreaterThan(20);
+      expect(d.notFoundHomeCta.trim().length).toBeGreaterThan(4);
+      expect(d.previewFarmerLine1).toContain("SYN-MZ-014");
+      expect(d.previewFarmerLine2).toContain("NOT_TRAINED");
+      expect(d.previewOperationsLine1).toContain("POSSIBLE_SYMPTOM");
+      expect(d.previewResearchLine1).toContain("NOT_TRAINED");
+      expect(d.previewCommandZero).toContain("0");
+      expect(d.previewCommandSuppressed).toContain("k < 10");
+      const previewBlob = [
+        d.previewCommandSvgAria,
+        d.previewCommandCaption,
+        d.previewCommandZero,
+        d.previewCommandMissing,
+        d.previewCommandCloud,
+        d.previewCommandSuppressed
+      ].join(" ");
+      expect(previewBlob).not.toMatch(/n=9|0\.46/);
+    }
+    expect(TRANSLATION_REVIEW_STATUS.en).toBe("AUTHORED_PRIMARY");
+    expect(TRANSLATION_REVIEW_STATUS.ha).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+    expect(TRANSLATION_REVIEW_STATUS.yo).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+    expect(TRANSLATION_REVIEW_STATUS.ig).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+    expect(TRANSLATION_REVIEW_STATUS.fr).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+  });
 });
