@@ -2,11 +2,11 @@
 
 import React from "react";
 import { ArrowLeft } from "lucide-react";
-import { useTranslation } from "@geobal/localization";
+import { usePublicTranslation } from "@geobal/localization/public";
 import { GeobalLogo } from "@geobal/ui/discover";
 
 export default function NotFoundPage() {
-  const { t } = useTranslation();
+  const { t } = usePublicTranslation();
   const d = t.discover;
 
   return (

@@ -8,6 +8,11 @@ import {
   interpolate,
   resolveLocale
 } from "../index";
+import {
+  PUBLIC_DICTIONARIES,
+  PUBLIC_SUPPORTED_LOCALES,
+  PUBLIC_TRANSLATION_REVIEW_STATUS
+} from "../public";
 
 function flattenKeys(obj: Record<string, unknown>, prefix = ""): string[] {
   const keys: string[] = [];
@@ -136,5 +141,32 @@ describe("localization dictionaries", () => {
     expect(TRANSLATION_REVIEW_STATUS.yo).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
     expect(TRANSLATION_REVIEW_STATUS.ig).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
     expect(TRANSLATION_REVIEW_STATUS.fr).toBe("UNREVIEWED_DRAFT_PENDING_NATIVE_REVIEW");
+  });
+
+  it("isolates public dictionaries from operational API endpoints and preserves key parity (B.1E)", () => {
+    const enPublicKeys = flattenKeys(PUBLIC_DICTIONARIES.en as unknown as Record<string, unknown>);
+    expect(PUBLIC_SUPPORTED_LOCALES).toEqual(SUPPORTED_LOCALES);
+    expect(PUBLIC_TRANSLATION_REVIEW_STATUS).toEqual(TRANSLATION_REVIEW_STATUS);
+
+    for (const locale of PUBLIC_SUPPORTED_LOCALES) {
+      const pub = PUBLIC_DICTIONARIES[locale] as unknown as Record<string, unknown>;
+      expect(flattenKeys(pub), `Public key mismatch in ${locale}`).toEqual(enPublicKeys);
+      const serialized = JSON.stringify(pub);
+      expect(serialized, `Public dictionary ${locale} leaked /api/v1/`).not.toMatch(/\/api\/v1\//i);
+      expect(serialized, `Public dictionary ${locale} leaked operational keys`).not.toMatch(
+        /previewErrorMessage|review-queue|data_access_grants|InMemorySessionStore|OfflineProvider/i
+      );
+      expect(PUBLIC_DICTIONARIES[locale].discover.navEngines.trim().length).toBeGreaterThan(2);
+      expect(PUBLIC_DICTIONARIES[locale].discover.footerNavAria.trim().length).toBeGreaterThan(4);
+      expect(PUBLIC_DICTIONARIES[locale].discover.enginesTitle.trim().length).toBeGreaterThan(8);
+    }
+    expect(PUBLIC_DICTIONARIES.en.discover.stages.field.eyebrow).toMatch(/Example of an offline field report/i);
+    expect(PUBLIC_DICTIONARIES.en.discover.stages.field.body).toMatch(
+      /In the Farmer app, a grower could save this report for later\. This demo saves no report\./i
+    );
+    expect(PUBLIC_DICTIONARIES.en.discover.enginesTitle).toBe("Eight engines. One connected platform.");
+    expect(PUBLIC_DICTIONARIES.en.discover.previewResearchLine2).toBe(
+      "Performance results will appear after independent evaluation."
+    );
   });
 });

@@ -7,7 +7,8 @@ const config = {
     "./src/**/*.{ts,tsx}",
     "../../packages/ui/src/components/DiscoverExperience.tsx",
     "../../packages/ui/src/components/GeobalLogo.tsx",
-    "../../packages/ui/src/components/LanguageSwitcher.tsx"
+    "../../packages/ui/src/components/PublicLanguageSwitcher.tsx",
+    "../../packages/ui/src/components/WorkspacePreviews.tsx"
   ]
 };
 

@@ -10,10 +10,12 @@
  *    private bundles, localhost references, telemetry, and external URLs
  *    (distinguishing inert framework boilerplate literals with explicit evidence).
  * 4. Verifies every local static reference resolves inside the export root.
- * 5. Proves negative controls reject 6 synthetic bad fixtures inside a
- *    disposable temporary copy (never mutating the real export directory).
+ * 5. Proves negative controls reject 9 synthetic bad fixtures inside a
+ *    disposable temporary copy (never mutating the real export directory),
+ *    plus an explicit clean positive control.
  */
 
+import { execSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -54,6 +56,9 @@ const FORBIDDEN_CONTENT_RULES = [
   // Reject web app manifest references while distinguishing Next.js internal build-manifest constants.
   { id: "WEB_MANIFEST_REF", re: /(?<!(?:pages|app-paths|app-path-routes|build|app-build|client-build|images|functions-config|middleware|react-loadable|prerender|routes|next-font|dynamic-css|server-reference|fallback-build|interception-route-rewrite|subresource-integrity)-|devPages|clientMiddleware|devMiddleware)manifest\.json|manifest\.webmanifest/i },
   { id: "API_ENDPOINT_REF", re: /\/api\/v1\//i },
+  { id: "ESCAPED_API_ENDPOINT_REF", re: /(?:\\u002f|%2f|\\x2f)api(?:\\u002f|%2f|\\x2f)v1|(?:\\\/api\\\/v1\\\/)/i },
+  { id: "OPERATIONAL_DICT_LEAK", re: /\bpreviewErrorMessage\b|diagnoses\/review-queue/i },
+  { id: "FORBIDDEN_RUNTIME_REQUEST", re: /\bfetch\s*\(\s*["'`]https?:\/\/|\bnew\s+XMLHttpRequest\b/i },
   { id: "RUNTIME_API_OVERRIDE", re: /__GEOBAL_API_URL__|NEXT_PUBLIC_API_URL|apiBase/i },
   { id: "OPERATIONAL_CLIENT_CODE", re: /OfflineProvider|GeobalApiClient|InMemorySessionStore|indexedDbStore|syncEngine/i },
   { id: "INTERNAL_SCHEMA_LEAK", re: /data_access_grants/i },
@@ -91,12 +96,24 @@ function isProvenInertFrameworkUrl(rel, url, content, index) {
   return null;
 }
 
-// Exact non-executable localization dictionary literal from shared @geobal/localization operations copy.
-// Recorded separately as an explicit informational disclosure (not silently ignored).
-function isInertSharedLocalizationApiLiteral(rel, matchText, content, index) {
-  if (!rel.startsWith("_next/static/chunks/") || matchText !== "/api/v1/") return false;
-  const ctx = content.slice(Math.max(0, index - 64), Math.min(content.length, index + 64));
-  return /previewErrorMessage:"[^"]*\/api\/v1\/diagnoses\/review-queue/.test(ctx);
+function isProvenInertPolyfillXhr(rel, matchText, content, index) {
+  if (!rel.startsWith("_next/static/chunks/polyfills-") || !/XMLHttpRequest/.test(matchText)) return null;
+  const ctx = content.slice(Math.max(0, index - 72), Math.min(content.length, index + 72));
+  if (/AbortError"\)\);var \w+=new XMLHttpRequest;function \w+\(\)\{\w+\.abort\(\)\}/.test(ctx)) {
+    return "nextjs_whatwg_fetch_polyfill_xhr_definition";
+  }
+  return null;
+}
+
+function getCheckedOutSha() {
+  if (process.env.GITHUB_SHA && /^[0-9a-f]{40}$/i.test(process.env.GITHUB_SHA)) {
+    return process.env.GITHUB_SHA.toLowerCase();
+  }
+  try {
+    return execSync("git rev-parse HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return "UNKNOWN";
+  }
 }
 
 function sha256Buffer(buf) {
@@ -251,14 +268,17 @@ function scanArtifact(outDir) {
       for (const rule of FORBIDDEN_CONTENT_RULES) {
         const globalRe = new RegExp(rule.re.source, rule.re.flags.includes("g") ? rule.re.flags : rule.re.flags + "g");
         for (const m of content.matchAll(globalRe)) {
-          if (rule.id === "API_ENDPOINT_REF" && isInertSharedLocalizationApiLiteral(f.rel, m[0], content, m.index ?? 0)) {
-            inertClassifiedLiterals.push({
-              file: f.rel,
-              rule: rule.id,
-              reason: "shared_localization_operations_previewErrorMessage_non_executable",
-              snippet: content.slice(Math.max(0, (m.index ?? 0) - 24), Math.min(content.length, (m.index ?? 0) + 40))
-            });
-            continue;
+          if (rule.id === "FORBIDDEN_RUNTIME_REQUEST") {
+            const polyfillReason = isProvenInertPolyfillXhr(f.rel, m[0], content, m.index ?? 0);
+            if (polyfillReason) {
+              inertClassifiedLiterals.push({
+                file: f.rel,
+                rule: rule.id,
+                reason: polyfillReason,
+                snippet: m[0].slice(0, 60)
+              });
+              continue;
+            }
           }
           findings.push({
             id: rule.id,
@@ -393,8 +413,49 @@ function runNegativeControls(realOutDir) {
         fs.writeFileSync(p, Buffer.concat([fs.readFileSync(p), Buffer.from([0])]));
       },
       expectRule: "MODIFIED_APPROVED_ASSET"
+    },
+    {
+      name: "operational_dictionary_leak",
+      mutate: (dir) => {
+        const chunksDir = path.join(dir, "_next", "static", "chunks");
+        const firstJs = fs.existsSync(chunksDir)
+          ? fs.readdirSync(chunksDir).find((n) => n.endsWith(".js"))
+          : null;
+        const target = firstJs ? path.join(chunksDir, firstJs) : path.join(dir, "index.html");
+        fs.writeFileSync(
+          target,
+          fs.readFileSync(target, "utf8") + '\n/* previewErrorMessage:"/api/v1/diagnoses/review-queue" */\n'
+        );
+      },
+      expectRule: "OPERATIONAL_DICT_LEAK"
+    },
+    {
+      name: "escaped_api_endpoint",
+      mutate: (dir) => {
+        const p = path.join(dir, "index.html");
+        fs.writeFileSync(p, fs.readFileSync(p, "utf8") + '\n<!-- \\u002fapi\\u002fv1\\u002fdiagnoses -->\n');
+      },
+      expectRule: "ESCAPED_API_ENDPOINT_REF"
+    },
+    {
+      name: "forbidden_runtime_request",
+      mutate: (dir) => {
+        const p = path.join(dir, "index.html");
+        fs.writeFileSync(p, fs.readFileSync(p, "utf8") + '\n<script>fetch("https://example.invalid/collect")</script>\n');
+      },
+      expectRule: "FORBIDDEN_RUNTIME_REQUEST"
     }
   ];
+
+  const positiveTmp = fs.mkdtempSync(path.join(os.tmpdir(), "geobal-b-pos-clean-"));
+  let positiveControl = { ok: false, findingCount: -1 };
+  try {
+    copyDirRecursive(realOutDir, positiveTmp);
+    const posScan = scanArtifact(positiveTmp);
+    positiveControl = { ok: posScan.ok, findingCount: posScan.findings.length };
+  } finally {
+    fs.rmSync(positiveTmp, { recursive: true, force: true });
+  }
 
   const results = [];
   for (const tc of cases) {
@@ -415,26 +476,32 @@ function runNegativeControls(realOutDir) {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   }
-  return results;
+  return { positiveControl, results };
 }
 
 function main() {
   const args = parseArgs(process.argv);
   const outDir = path.resolve(args.outDir);
+  const checkedOutSha = getCheckedOutSha();
 
   const scan = scanArtifact(outDir);
   let negativeControls = [];
+  let positiveControl = null;
   if (!args.skipNegativeControls && scan.fileCount > 0) {
-    negativeControls = runNegativeControls(outDir);
+    const ctrls = runNegativeControls(outDir);
+    negativeControls = ctrls.results;
+    positiveControl = ctrls.positiveControl;
   }
 
   const allNegPassed =
     args.skipNegativeControls ||
-    (negativeControls.length === 6 &&
-      negativeControls.every((c) => c.rejected && c.matchedExpectedRule));
+    (negativeControls.length === 9 &&
+      negativeControls.every((c) => c.rejected && c.matchedExpectedRule) &&
+      Boolean(positiveControl?.ok));
 
   const payload = {
     verifiedAt: new Date().toISOString(),
+    checkedOutSha,
     outDir,
     ok: scan.ok && allNegPassed,
     fileCount: scan.fileCount,
@@ -445,6 +512,7 @@ function main() {
     inertClassifiedLiteralsCount: scan.inertClassifiedLiterals.length,
     inertClassifiedLiterals: scan.inertClassifiedLiterals,
     findings: scan.findings,
+    positiveControl,
     negativeControls,
     manifest: scan.manifest
   };
@@ -461,12 +529,14 @@ function main() {
     JSON.stringify(
       {
         ok: payload.ok,
+        checkedOutSha,
         fileCount: payload.fileCount,
         totalBytes: payload.totalBytes,
         findingsCount: payload.findings.length,
         findings: payload.findings.slice(0, 20),
         inertClassifiedLiteralsCount: payload.inertClassifiedLiteralsCount,
         inertExternalUrlsCount: payload.inertExternalUrls.length,
+        positiveControlOk: positiveControl?.ok ?? null,
         negativeControlsPassed: negativeControls.filter((c) => c.rejected && c.matchedExpectedRule).length,
         negativeControlsTotal: negativeControls.length,
         manifestSha256
@@ -475,6 +545,9 @@ function main() {
       2
     )
   );
+  console.log(`CHECKED_OUT_SHA=${checkedOutSha}`);
+  console.log(`POSITIVE_CONTROL=${positiveControl?.ok ?? "skipped"}`);
+  console.log(`NEGATIVE_CONTROLS=${negativeControls.filter((c) => c.rejected && c.matchedExpectedRule).length}/${negativeControls.length}`);
   console.log(`PUBLIC_DEMO_MANIFEST_SHA256=${manifestSha256}`);
   console.log(`PUBLIC_DEMO_ARTIFACT_VERIFIED=${payload.ok}`);
   if (!payload.ok) process.exit(1);

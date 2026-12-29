@@ -3,15 +3,16 @@ import "@testing-library/jest-dom/vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { LocaleProvider } from "@geobal/localization";
+import { PublicLocaleProvider } from "@geobal/localization/public";
 import PublicDemoPage from "../../../../apps/public-demo/src/app/page";
 import NotFoundPage from "../../../../apps/public-demo/src/app/not-found";
 import { DiscoverExperience as FarmerDiscoverExperience } from "../../../../apps/farmer-web/src/components/DiscoverExperience";
 
 function renderPublicDemo(defaultLocale: "en" | "ha" | "yo" | "ig" | "fr" = "en") {
   return render(
-    <LocaleProvider defaultLocale={defaultLocale}>
+    <PublicLocaleProvider defaultLocale={defaultLocale}>
       <PublicDemoPage />
-    </LocaleProvider>
+    </PublicLocaleProvider>
   );
 }
 
@@ -71,6 +72,7 @@ describe("Isolated static public demo (@geobal/public-demo) & Farmer compatibili
 
     fireEvent.keyDown(farmerTab, { key: "ArrowDown" });
     expect(screen.getByRole("tabpanel")).toHaveTextContent(/POSSIBLE_SYMPTOM/i);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(/Awaiting expert review/i);
 
     fireEvent.keyDown(screen.getByRole("tab", { name: /Operations/i }), { key: "ArrowDown" });
     const cmdPanel = screen.getByRole("tabpanel");
@@ -85,13 +87,27 @@ describe("Isolated static public demo (@geobal/public-demo) & Farmer compatibili
     fireEvent.keyDown(screen.getByRole("tab", { name: /Command/i }), { key: "ArrowDown" });
     expect(screen.getByRole("tabpanel")).toHaveTextContent(/0 promoted models/i);
     expect(screen.getByRole("tabpanel")).toHaveTextContent(/NOT_TRAINED/i);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(
+      /Performance results will appear after independent evaluation\./i
+    );
+
+    // Compact footer navigation must stay strictly same-page hash links.
+    const footerNav = screen.getByRole("navigation", { name: /Footer navigation/i });
+    const footerLinks = within(footerNav).getAllByRole("link");
+    expect(footerLinks.map((a) => a.getAttribute("href"))).toEqual([
+      "#story",
+      "#workspaces",
+      "#engines",
+      "#science",
+      "#top"
+    ]);
   });
 
   it("renders genuine static 404 view with safe root link only and zero operational hints", () => {
     const { container } = render(
-      <LocaleProvider defaultLocale="en">
+      <PublicLocaleProvider defaultLocale="en">
         <NotFoundPage />
-      </LocaleProvider>
+      </PublicLocaleProvider>
     );
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/does not exist/i);
     const links = [...container.querySelectorAll("a[href]")];

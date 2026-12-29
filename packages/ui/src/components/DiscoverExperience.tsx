@@ -12,13 +12,17 @@ import {
   ShieldAlert,
   X
 } from "lucide-react";
-import { useTranslation, type TranslationDictionary } from "@geobal/localization";
+import {
+  usePublicTranslation,
+  type PublicTranslationDictionary
+} from "@geobal/localization/public";
 import { GeobalLogo } from "./GeobalLogo";
-import { LanguageSwitcher } from "./LanguageSwitcher";
+import { PublicLanguageSwitcher } from "./PublicLanguageSwitcher";
+import { WorkspacePreviewCard } from "./WorkspacePreviews";
 
 type DemoStageId = "field" | "review" | "region";
 type WorkspaceId = "farmer" | "operations" | "command" | "research";
-type DiscoverStageCopy = TranslationDictionary["discover"]["stages"][DemoStageId];
+type DiscoverStageCopy = PublicTranslationDictionary["discover"]["stages"][DemoStageId];
 
 const DEMO_STAGE_IDS: readonly DemoStageId[] = ["field", "review", "region"];
 const WORKSPACE_IDS: readonly WorkspaceId[] = ["farmer", "operations", "command", "research"];
@@ -170,102 +174,12 @@ function DemoIllustration({
   );
 }
 
-function WorkspacePreviewCard({
-  workspaceId,
-  copy
-}: {
-  workspaceId: WorkspaceId;
-  copy: TranslationDictionary["discover"];
-}) {
-  if (workspaceId === "command") {
-    return (
-      <div
-        data-workspace-preview="command"
-        className="mt-6 overflow-hidden rounded-[6px] border border-[#CFEADB]/15 bg-[#051916] p-3"
-      >
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#A5C4B6]">
-          <span>{copy.previewBadge}</span>
-          <span>k ≥ 10</span>
-        </div>
-        <svg
-          viewBox="0 0 420 156"
-          className="h-auto w-full"
-          role="img"
-          aria-label={copy.previewCommandSvgAria}
-        >
-          <rect width="420" height="156" rx="4" fill="#07211C" />
-          {/* Genuine zero cell */}
-          <rect x="14" y="16" width="188" height="54" rx="5" fill="#0C2E27" stroke="#8EE0AE" strokeWidth="1.2" />
-          <circle cx="34" cy="43" r="8" fill="#8EE0AE" fillOpacity="0.25" stroke="#8EE0AE" strokeWidth="1.5" />
-          <text x="52" y="39" fill="#F1F4EC" fontSize="11.5" fontFamily="system-ui, sans-serif" fontWeight="600">
-            {copy.previewCommandZero}
-          </text>
-          <text x="52" y="55" fill="#A5C4B6" fontSize="9.5" fontFamily="ui-monospace, monospace">
-            A · k ≥ 10
-          </text>
-
-          {/* Cloud-excluded cell */}
-          <rect x="218" y="16" width="188" height="54" rx="5" fill="#0C2E27" stroke="#F0C36D" strokeWidth="1.2" strokeDasharray="4 3" />
-          <circle cx="238" cy="43" r="8" fill="none" stroke="#F0C36D" strokeWidth="1.5" strokeDasharray="2 2" />
-          <text x="256" y="39" fill="#F1F4EC" fontSize="11.5" fontFamily="system-ui, sans-serif" fontWeight="600">
-            {copy.previewCommandCloud}
-          </text>
-          <text x="256" y="55" fill="#F0C36D" fontSize="9.5" fontFamily="ui-monospace, monospace">
-            B · &lt; 70% clear
-          </text>
-
-          {/* Missing observation cell */}
-          <rect x="14" y="84" width="188" height="54" rx="5" fill="#0C2E27" stroke="#8BD0E0" strokeWidth="1.2" strokeDasharray="4 3" />
-          <rect x="26" y="103" width="16" height="16" rx="2" fill="none" stroke="#8BD0E0" strokeWidth="1.5" />
-          <text x="52" y="107" fill="#F1F4EC" fontSize="11.5" fontFamily="system-ui, sans-serif" fontWeight="600">
-            {copy.previewCommandMissing}
-          </text>
-          <text x="52" y="123" fill="#8BD0E0" fontSize="9.5" fontFamily="ui-monospace, monospace">
-            C · k ≥ 10
-          </text>
-
-          {/* Suppressed cell — strictly zero leaked raw values */}
-          <rect x="218" y="84" width="188" height="54" rx="5" fill="#09211D" stroke="#A5C4B6" strokeWidth="1.2" strokeDasharray="3 3" />
-          <circle cx="238" cy="111" r="8" fill="none" stroke="#A5C4B6" strokeWidth="1.5" strokeDasharray="2 2" />
-          <text x="256" y="107" fill="#E2EFE8" fontSize="11.5" fontFamily="system-ui, sans-serif" fontWeight="600">
-            {copy.previewCommandSuppressed}
-          </text>
-          <text x="256" y="123" fill="#A5C4B6" fontSize="9.5" fontFamily="ui-monospace, monospace">
-            D · k &lt; 10
-          </text>
-        </svg>
-        <p className="mt-2 text-[11px] text-[#A5C4B6]">{copy.previewCommandCaption}</p>
-      </div>
-    );
-  }
-
-  const lines =
-    workspaceId === "farmer"
-      ? [copy.previewFarmerLine1, copy.previewFarmerLine2]
-      : workspaceId === "operations"
-        ? [copy.previewOperationsLine1, copy.previewOperationsLine2]
-        : [copy.previewResearchLine1, copy.previewResearchLine2];
-
-  return (
-    <div
-      data-workspace-preview={workspaceId}
-      className="mt-6 rounded-[6px] border border-[#CFEADB]/15 bg-[#051916] px-4 py-3.5"
-    >
-      <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#B4E9C4]">
-        {copy.previewBadge}
-      </p>
-      <p className="mt-1.5 font-mono text-xs text-[#E8F7E9]">{lines[0]}</p>
-      <p className="mt-1 text-xs text-[#A5C4B6]">{lines[1]}</p>
-    </div>
-  );
-}
-
 export function DiscoverExperience({
   farmerWorkspaceLink = null,
   scienceActionSlot = null,
   footerOperationalLink = null
 }: DiscoverExperienceProps) {
-  const { t } = useTranslation();
+  const { t } = usePublicTranslation();
   const d = t.discover;
   const [stageIndex, setStageIndex] = useState(0);
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>("farmer");
@@ -455,7 +369,7 @@ export function DiscoverExperience({
         </svg>
 
         {/* Compact Hairline Header */}
-        <header className="relative flex min-h-[70px] items-center justify-between gap-2 border-b border-[#CFEADB]/20 px-4 py-2.5 sm:gap-3 sm:px-[6vw]">
+        <header className="relative flex min-h-[58px] items-center justify-between gap-2 border-b border-[#CFEADB]/20 px-4 py-2 sm:min-h-[70px] sm:gap-3 sm:px-[6vw] sm:py-2.5">
           <a href="#top" className="min-w-0 shrink-0 text-[#F1F4EC] hover:text-[#B4E9C4]">
             <GeobalLogo showWordmark variant="blend" size="sm" className="[&_span:last-child]:max-[359px]:tracking-[0.14em]" />
           </a>
@@ -474,7 +388,7 @@ export function DiscoverExperience({
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <div className="hidden sm:block [&_label]:sr-only [&_select]:border-[#CFEADB]/30 [&_select]:bg-[#082420] [&_select]:text-[#F1F4EC]">
-              <LanguageSwitcher id="discover-locale" />
+              <PublicLanguageSwitcher id="discover-locale" />
             </div>
             <a
               href="#story"
@@ -532,23 +446,23 @@ export function DiscoverExperience({
               <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
             </a>
             <div className="pt-2 [&_label]:text-[#B1C9BD] [&_select]:border-[#CFEADB]/30 [&_select]:bg-[#082420] [&_select]:text-[#F1F4EC]">
-              <LanguageSwitcher id="discover-mobile-locale" />
+              <PublicLanguageSwitcher id="discover-mobile-locale" />
             </div>
           </nav>
         )}
 
         {/* Main Hero Composition */}
-        <div className="relative flex flex-1 flex-col gap-5 px-[6vw] py-6 sm:py-8 lg:grid lg:grid-cols-12 lg:items-center lg:gap-6 lg:py-8">
+        <div className="relative flex flex-1 flex-col gap-3 px-[5vw] py-4 sm:gap-5 sm:px-[6vw] sm:py-8 lg:grid lg:grid-cols-12 lg:items-center lg:gap-6 lg:py-8">
           <div className="relative z-10 lg:col-span-6">
-            <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#B4E9C4]">
-              <span aria-hidden="true" className="h-px w-8 bg-current" />
+            <div className="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#B4E9C4] sm:text-[11px]">
+              <span aria-hidden="true" className="h-px w-6 bg-current sm:w-8" />
               <span>{d.kicker}</span>
             </div>
 
             <h1
-              className="mt-4 font-editorial font-normal tracking-[-0.035em] text-[#F1F4EC] lg:mt-5"
+              className="mt-2.5 font-editorial font-normal tracking-[-0.035em] text-[#F1F4EC] sm:mt-4 lg:mt-5"
               style={{
-                fontSize: "clamp(2.15rem, 4.85vw, 6.1rem)",
+                fontSize: "clamp(1.95rem, 4.85vw, 6.1rem)",
                 lineHeight: 0.99
               }}
             >
@@ -558,21 +472,21 @@ export function DiscoverExperience({
               </em>
             </h1>
 
-            <p className="mt-4 max-w-[38ch] text-sm leading-relaxed text-[#C8DED3] sm:text-base lg:mt-5 lg:text-lg">
+            <p className="mt-2.5 max-w-[38ch] text-[13px] leading-snug text-[#C8DED3] sm:mt-4 sm:text-base sm:leading-relaxed lg:mt-5 lg:text-lg">
               {d.subtitle}
             </p>
 
-            <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 lg:mt-7">
+            <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6 sm:gap-x-6 sm:gap-y-3 lg:mt-7">
               <a
                 href="#story"
-                className="inline-flex min-h-[44px] items-center gap-2.5 rounded-full bg-[#B4E9C4] px-5 text-sm font-semibold text-[#051916] transition-colors hover:bg-[#E8F7E9] sm:min-h-[48px] sm:px-6"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#B4E9C4] px-4 text-[13px] font-semibold text-[#051916] transition-colors hover:bg-[#E8F7E9] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F1F4EC] sm:min-h-[48px] sm:gap-2.5 sm:px-6 sm:text-sm"
               >
                 <span>{d.primaryCta}</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </a>
               <a
                 href="#workspaces"
-                className="inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-[#E8F7E9] transition-colors hover:text-[#B4E9C4] sm:min-h-[48px]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-medium text-[#E8F7E9] transition-colors hover:text-[#B4E9C4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B4E9C4] sm:min-h-[48px] sm:gap-2 sm:text-sm"
               >
                 <span>{d.secondaryCta}</span>
                 <ArrowDown className="h-4 w-4" aria-hidden="true" />
@@ -580,11 +494,11 @@ export function DiscoverExperience({
             </div>
           </div>
 
-          <div className="relative mx-auto w-full max-w-[270px] sm:max-w-[440px] lg:col-span-6 lg:max-w-[min(46vw,70vh)]">
+          <div className="relative mx-auto w-full max-w-[176px] sm:max-w-[420px] lg:col-span-6 lg:max-w-[min(46vw,70vh)]">
             <img
               src="/brand/field-globe-960.webp"
               srcSet="/brand/field-globe-640.webp 640w, /brand/field-globe-960.webp 960w"
-              sizes="(max-width: 639px) 270px, (max-width: 1023px) 440px, 640px"
+              sizes="(max-width: 639px) 176px, (max-width: 1023px) 420px, 640px"
               width={960}
               height={960}
               alt={d.globeAlt}
@@ -909,10 +823,10 @@ export function DiscoverExperience({
         </section>
       </main>
 
-      {/* Restrained Brand Footer */}
-      <footer className="flex flex-wrap items-center justify-between gap-6 bg-[#05100F] px-[6vw] py-10 text-sm text-[#B1C9BD]">
-        <div className="flex items-center gap-5">
-          <div className="shrink-0 rounded-xl bg-[radial-gradient(circle_at_center,rgba(180,233,196,0.22)_0%,rgba(40,95,100,0.18)_52%,transparent_78%)] p-2.5">
+      {/* Compact Brand Footer */}
+      <footer className="flex flex-col gap-6 border-t border-[#CFEADB]/15 bg-[#05100F] px-[6vw] py-8 text-sm text-[#B1C9BD] lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-4">
+          <div className="shrink-0 rounded-xl bg-[radial-gradient(circle_at_center,rgba(180,233,196,0.22)_0%,rgba(40,95,100,0.18)_52%,transparent_78%)] p-2">
             <img
               src="/brand/geobal-logo.webp"
               alt={t.brand.name}
@@ -920,24 +834,51 @@ export function DiscoverExperience({
               height={1024}
               loading="lazy"
               decoding="async"
-              className="block h-20 w-20 object-contain mix-blend-screen sm:h-24 sm:w-24"
+              className="block h-14 w-14 object-contain mix-blend-screen sm:h-16 sm:w-16"
             />
           </div>
           <div>
             <p className="font-semibold text-[#F1F4EC]">{t.brand.name}</p>
-            <p className="mt-1 max-w-[36ch] text-xs leading-relaxed">
+            <p className="mt-1 max-w-[40ch] text-xs leading-relaxed">
               {d.footerNote}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-6">
+        <nav aria-label={d.footerNavAria} className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-medium text-[#DCEBE3]">
+          <a
+            href="#story"
+            className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-[#B4E9C4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B4E9C4]"
+          >
+            {d.navHowItWorks}
+          </a>
+          <a
+            href="#workspaces"
+            className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-[#B4E9C4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B4E9C4]"
+          >
+            {d.navWorkspaces}
+          </a>
+          <a
+            href="#engines"
+            className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-[#B4E9C4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B4E9C4]"
+          >
+            {d.navEngines}
+          </a>
+          <a
+            href="#science"
+            className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-[#B4E9C4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B4E9C4]"
+          >
+            {d.navScience}
+          </a>
           {footerOperationalLink}
-          <a href="#top" className="inline-flex items-center gap-1.5 hover:text-[#B4E9C4]">
+          <a
+            href="#top"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-sm transition-colors hover:text-[#B4E9C4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B4E9C4]"
+          >
             <span>{d.backToTop}</span>
             <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
-        </div>
+        </nav>
       </footer>
     </div>
   );

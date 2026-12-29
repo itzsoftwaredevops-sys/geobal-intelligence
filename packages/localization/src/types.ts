@@ -106,8 +106,10 @@ export interface TranslationDictionary {
   discover: {
     navPrimaryAria: string;
     navMobileAria: string;
+    footerNavAria: string;
     navHowItWorks: string;
     navWorkspaces: string;
+    navEngines: string;
     navScience: string;
     navDemoCta: string;
     kicker: string;

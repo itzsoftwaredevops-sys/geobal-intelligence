@@ -8,6 +8,7 @@ import { ha } from "./locales/ha";
 import { yo } from "./locales/yo";
 import { ig } from "./locales/ig";
 import { fr } from "./locales/fr";
+import { PublicLocaleContext, type PublicLocaleContextValue } from "./public";
 
 export const DICTIONARIES: Record<SupportedLocale, TranslationDictionary> = {
   en,
@@ -136,7 +137,28 @@ export function LocaleProvider({
     [locale]
   );
 
-  return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
+  const publicValue = useMemo<PublicLocaleContextValue>(
+    () => ({
+      locale,
+      setLocale,
+      t: {
+        brand: value.t.brand,
+        common: {
+          language: value.t.common.language,
+          skipToContent: value.t.common.skipToContent,
+          menu: value.t.common.menu
+        },
+        discover: value.t.discover
+      }
+    }),
+    [locale, value]
+  );
+
+  return (
+    <LocaleContext.Provider value={value}>
+      <PublicLocaleContext.Provider value={publicValue}>{children}</PublicLocaleContext.Provider>
+    </LocaleContext.Provider>
+  );
 }
 
 export function useTranslation(): LocaleContextValue {

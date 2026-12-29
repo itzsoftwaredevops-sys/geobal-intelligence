@@ -15,7 +15,7 @@
  * - Captures Farmer /discover compatibility screenshot from built apps/farmer-web.
  */
 
-import { spawn } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -56,18 +56,31 @@ function findBrowserExecutable() {
   return null;
 }
 
+function getCheckedOutSha() {
+  if (process.env.GITHUB_SHA && /^[0-9a-f]{40}$/i.test(process.env.GITHUB_SHA)) {
+    return process.env.GITHUB_SHA.toLowerCase();
+  }
+  try {
+    return execSync("git rev-parse HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return "UNKNOWN";
+  }
+}
+
 function parseArgs(argv) {
   const args = {
     outDir: "apps/public-demo/out",
     shotsDir: null,
     reportOut: null,
-    skipFarmerCompat: false
+    skipFarmerCompat: false,
+    ciMode: false
   };
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === "--out-dir" && argv[i + 1]) args.outDir = argv[++i];
     else if (argv[i] === "--shots-dir" && argv[i + 1]) args.shotsDir = argv[++i];
     else if (argv[i] === "--report-out" && argv[i + 1]) args.reportOut = argv[++i];
     else if (argv[i] === "--skip-farmer-compat") args.skipFarmerCompat = true;
+    else if (argv[i] === "--ci-mode") args.ciMode = true;
   }
   return args;
 }
@@ -366,11 +379,27 @@ class CdpClient {
 
 async function killTree(proc) {
   if (!proc?.pid || proc.exitCode !== null) return;
-  await new Promise((resolve) => {
-    const k = spawn("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
-    k.once("exit", resolve);
-    k.once("error", resolve);
-  });
+  if (process.platform === "win32") {
+    await new Promise((resolve) => {
+      const k = spawn("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
+      k.once("exit", resolve);
+      k.once("error", resolve);
+    });
+    return;
+  }
+  try {
+    process.kill(-proc.pid, "SIGTERM");
+  } catch {
+    try { proc.kill("SIGTERM"); } catch {}
+  }
+  await sleep(300);
+  if (proc.exitCode === null) {
+    try {
+      process.kill(-proc.pid, "SIGKILL");
+    } catch {
+      try { proc.kill("SIGKILL"); } catch {}
+    }
+  }
 }
 
 async function launchChrome(browserBin, profileDir, allowedOrigins) {
@@ -385,7 +414,7 @@ async function launchChrome(browserBin, profileDir, allowedOrigins) {
       `--user-data-dir=${profileDir}`,
       "about:blank"
     ],
-    { stdio: ["ignore", "ignore", "pipe"] }
+    { stdio: ["ignore", "ignore", "pipe"], detached: process.platform !== "win32" }
   );
   let stderr = "";
   const wsUrl = await new Promise((resolve, reject) => {
@@ -579,10 +608,12 @@ async function waitForHttp(url, timeoutMs = 25_000) {
 
 async function main() {
   const args = parseArgs(process.argv);
+  const checkedOutSha = getCheckedOutSha();
   const browserBin = findBrowserExecutable();
   if (!browserBin) throw new Error("No Chrome/Edge binary found");
   const outDir = path.resolve(args.outDir);
-  if (args.shotsDir) fs.mkdirSync(path.resolve(args.shotsDir), { recursive: true });
+  const shotsDir = args.ciMode ? null : args.shotsDir;
+  if (shotsDir) fs.mkdirSync(path.resolve(shotsDir), { recursive: true });
 
   const { server, serverHits } = createStrictStaticServer(outDir);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -592,6 +623,8 @@ async function main() {
 
   const report = {
     verifiedAt: new Date().toISOString(),
+    checkedOutSha,
+    ciMode: args.ciMode,
     buildMode: "PRODUCTION_STATIC_EXPORT_LOOPBACK",
     browserBinary: browserBin,
     browserVersion: null,
@@ -601,6 +634,8 @@ async function main() {
     transferSummary: {},
     localeViewportMatrix: [],
     extraWidthChecks: [],
+    mobileHeroComposition320: null,
+    footerNavCheck: null,
     keyboardChecks: {},
     reducedMotionCheck: null,
     securityUrlProbe: null,
@@ -679,10 +714,13 @@ async function main() {
     const initialIsolation = await auditIsolation(mainCdp, { allowLocalePref: false });
 
     // Capture full desktop & hero 1440
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-hero-1440x900-en.png", { meta: { area: "HERO", viewport: "1440x900", locale: "en", state: "Hero desktop" } }));
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-full-1440x900-en.png", { fullPage: true, meta: { area: "FULL", viewport: "1440x900", locale: "en", state: "Full page desktop" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-hero-1440x900-en.png", { meta: { area: "HERO", viewport: "1440x900", locale: "en", state: "Hero desktop" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-full-1440x900-en.png", { fullPage: true, meta: { area: "FULL", viewport: "1440x900", locale: "en", state: "Full page desktop" } }));
 
     // D02 + D04: Authentic keyboard story navigation (Tab, Shift+Tab, Enter, Space, ArrowRight, End, Reset)
+    // Focus top skip link first so sequential Tab traversal starts cleanly at the document top (not after Field).
+    await mainCdp.eval(`window.scrollTo(0, 0); document.querySelector("a[href='#discover-main']")?.focus();`);
+    await sleep(80);
     let tabReachedStage = false;
     for (let i = 0; i < 20; i++) {
       await mainCdp.dispatchKey("Tab", "Tab", 9);
@@ -691,10 +729,10 @@ async function main() {
     }
     await mainCdp.dispatchKey("ArrowRight", "ArrowRight", 39);
     const sawReviewKb = await mainCdp.waitFor(`document.body.innerText.includes("Awaiting human adjudication")`, 3_000);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-stage-review-1440x900.png", { meta: { area: "STORY", viewport: "1440x900", locale: "en", state: "Story Review stage" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-stage-review-1440x900.png", { meta: { area: "STORY", viewport: "1440x900", locale: "en", state: "Story Review stage" } }));
     await mainCdp.dispatchKey("End", "End", 35);
     const sawRegionKb = await mainCdp.waitFor(`document.body.innerText.includes("A pattern worth checking")`, 3_000);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-stage-region-1440x900.png", { meta: { area: "STORY", viewport: "1440x900", locale: "en", state: "Story Region stage" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-stage-region-1440x900.png", { meta: { area: "STORY", viewport: "1440x900", locale: "en", state: "Story Region stage" } }));
     // Verify genuine Tab + Enter (\r) on Reset and Shift+Tab + Space (" ") on Next
     let tabToReset = false;
     for (let i = 0; i < 6; i++) {
@@ -714,39 +752,63 @@ async function main() {
     const sawSpaceNext = await mainCdp.waitFor(`document.body.innerText.includes("Awaiting human adjudication")`, 3_000);
     await mainCdp.clickCenter(`[...document.querySelectorAll("#story button")].find(b => b.textContent.trim() === "Reset")`);
     await mainCdp.waitFor(`document.body.innerText.includes("Saved locally on device")`, 3_000);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-stage-field-1440x900.png", { meta: { area: "STORY", viewport: "1440x900", locale: "en", state: "Story Field stage" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-stage-field-1440x900.png", { meta: { area: "STORY", viewport: "1440x900", locale: "en", state: "Story Field stage" } }));
 
     // All 4 workspace previews (keyboard ArrowDown, centered so all 4 Command SVG cells are fully visible)
     await mainCdp.eval(`document.getElementById("ws-tab-farmer")?.scrollIntoView({ block: "center" }); document.getElementById("ws-tab-farmer")?.focus();`);
     await sleep(140);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-ws-farmer-1440x900.png", { meta: { area: "WORKSPACE", viewport: "1440x900", locale: "en", state: "Farmer preview (focus)" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-ws-farmer-1440x900.png", { meta: { area: "WORKSPACE", viewport: "1440x900", locale: "en", state: "Farmer preview (focus)" } }));
     await mainCdp.dispatchKey("ArrowDown", "ArrowDown", 40);
     const wsOpsOk = await mainCdp.waitFor(`Boolean(document.querySelector("[data-workspace-preview='operations']"))`, 3_000);
     await mainCdp.eval(`document.getElementById("ws-panel-operations")?.scrollIntoView({ block: "center" })`);
     await sleep(120);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-ws-operations-1440x900.png", { meta: { area: "WORKSPACE", viewport: "1440x900", locale: "en", state: "Operations preview" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-ws-operations-1440x900.png", { meta: { area: "WORKSPACE", viewport: "1440x900", locale: "en", state: "Operations preview" } }));
     await mainCdp.dispatchKey("ArrowDown", "ArrowDown", 40);
     const wsCmdOk = await mainCdp.waitFor(`Boolean(document.querySelector("[data-workspace-preview='command']"))`, 3_000);
     await mainCdp.eval(`document.getElementById("ws-panel-command")?.scrollIntoView({ block: "center" })`);
     await sleep(160);
     const cmdText = await mainCdp.eval(`document.getElementById("ws-panel-command")?.innerText || ""`);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-ws-command-1440x900.png", { meta: { area: "WORKSPACE", viewport: "1440x900", locale: "en", state: "Command preview (k<10)" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-ws-command-1440x900.png", { meta: { area: "WORKSPACE", viewport: "1440x900", locale: "en", state: "Command preview (k<10)" } }));
     await mainCdp.dispatchKey("ArrowDown", "ArrowDown", 40);
     const wsResOk = await mainCdp.waitFor(`Boolean(document.querySelector("[data-workspace-preview='research']"))`, 3_000);
     await mainCdp.eval(`document.getElementById("ws-panel-research")?.scrollIntoView({ block: "center" })`);
     await sleep(120);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-ws-research-1440x900.png", { meta: { area: "WORKSPACE", viewport: "1440x900", locale: "en", state: "Research preview" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-ws-research-1440x900.png", { meta: { area: "WORKSPACE", viewport: "1440x900", locale: "en", state: "Research preview" } }));
 
-    // Engines, Science, Footer captures
+    // Engines, Science, Footer captures + footer navigation check
     await mainCdp.eval(`document.getElementById("engines")?.scrollIntoView({ block: "start" })`);
     await sleep(140);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-engines-1440x900.png", { meta: { area: "ENGINES", viewport: "1440x900", locale: "en", state: "8 intelligence engines" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-engines-1440x900.png", { meta: { area: "ENGINES", viewport: "1440x900", locale: "en", state: "8 intelligence engines" } }));
     await mainCdp.eval(`document.getElementById("science")?.scrollIntoView({ block: "start" })`);
     await sleep(140);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-science-1440x900.png", { meta: { area: "SCIENCE", viewport: "1440x900", locale: "en", state: "Scientific limitations" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-science-1440x900.png", { meta: { area: "SCIENCE", viewport: "1440x900", locale: "en", state: "Scientific limitations" } }));
     await mainCdp.eval(`document.querySelector("footer")?.scrollIntoView({ block: "end" })`);
     await sleep(250);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-footer-1440x900.png", { meta: { area: "FOOTER", viewport: "1440x900", locale: "en", state: "Footer (no operational link)" } }));
+    const footerInfo = await mainCdp.eval(`(() => {
+      const links = [...document.querySelectorAll("footer nav a[href]")];
+      return {
+        hrefs: links.map(a => a.getAttribute("href")),
+        allHash: links.every(a => (a.getAttribute("href") || "").startsWith("#")),
+        minHeight: Math.min(...links.map(a => Math.round(a.getBoundingClientRect().height)))
+      };
+    })()`);
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-footer-1440x900.png", { meta: { area: "FOOTER", viewport: "1440x900", locale: "en", state: "Compact footer (same-page links)" } }));
+    await mainCdp.eval(`document.querySelector("footer nav a[href='#top']")?.focus()`);
+    const topFocused = await mainCdp.eval(`document.activeElement?.getAttribute("href") === "#top"`);
+    await mainCdp.dispatchKey("Enter", "Enter", 13, "\r");
+    await mainCdp.waitFor(`window.scrollY < 40`, 2_500, 60);
+    const scrolledTop = await mainCdp.eval(`window.scrollY < 40`);
+    report.footerNavCheck = {
+      ...footerInfo,
+      topFocused,
+      scrolledTop,
+      ok:
+        JSON.stringify(footerInfo.hrefs) === JSON.stringify(["#story", "#workspaces", "#engines", "#science", "#top"]) &&
+        footerInfo.allHash &&
+        footerInfo.minHeight >= 44 &&
+        topFocused &&
+        scrolledTop
+    };
 
     // Post-demo isolation (still ZERO localStorage!)
     const postDemoIsolation = await auditIsolation(mainCdp, { allowLocalePref: false });
@@ -760,7 +822,7 @@ async function main() {
       globeTransformReduced,
       ok: globeTransformReduced === "none"
     };
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-reduced-motion-1440x900.png", { meta: { area: "A11Y", viewport: "1440x900", locale: "en", state: "Reduced motion (scroll 320)" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-reduced-motion-1440x900.png", { meta: { area: "A11Y", viewport: "1440x900", locale: "en", state: "Reduced motion (scroll 320)" } }));
     await mainCdp.send("Emulation.setEmulatedMedia", { features: [] });
     await mainCdp.eval("window.scrollTo(0, 0)");
 
@@ -773,16 +835,25 @@ async function main() {
         h1Text: document.querySelector("h1")?.innerText.replace(/\\s+/g, " ").trim()
       })`);
       report.extraWidthChecks.push({ width: w, height: h, ...metrics });
-      report.captures.push(await mainCdp.shot(args.shotsDir, `b-demo-hero-${w}x${h}-en.png`, { meta: { area: "HERO", viewport: `${w}x${h}`, locale: "en", state: "Hero responsive" } }));
+      report.captures.push(await mainCdp.shot(shotsDir, `b-demo-hero-${w}x${h}-en.png`, { meta: { area: "HERO", viewport: `${w}x${h}`, locale: "en", state: "Hero responsive" } }));
     }
 
-    // Mobile hero 320 & 390 + mobile menu open/close + Escape focus return
+    // Mobile hero 390 + mobile 4 workspace previews + mobile menu open/close + Escape focus return
     await mainCdp.setViewport(390, 844, true, 1);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-hero-390x844-en.png", { meta: { area: "HERO", viewport: "390x844", locale: "en", state: "Hero mobile (menu closed)" } }));
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-full-390x844-en.png", { fullPage: true, meta: { area: "FULL", viewport: "390x844", locale: "en", state: "Full page mobile" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-hero-390x844-en.png", { meta: { area: "HERO", viewport: "390x844", locale: "en", state: "Hero mobile (menu closed)" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-full-390x844-en.png", { fullPage: true, meta: { area: "FULL", viewport: "390x844", locale: "en", state: "Full page mobile" } }));
+    for (const wsId of ["farmer", "operations", "command", "research"]) {
+      await mainCdp.clickCenter(`document.getElementById("ws-tab-${wsId}")`);
+      await mainCdp.waitFor(`Boolean(document.querySelector("[data-workspace-preview='${wsId}']"))`, 3_000);
+      await mainCdp.eval(`document.getElementById("ws-panel-${wsId}")?.scrollIntoView({ block: "center" })`);
+      await sleep(120);
+      report.captures.push(await mainCdp.shot(shotsDir, `b-demo-ws-${wsId}-390x844.png`, { meta: { area: "WORKSPACE_MOBILE", viewport: "390x844", locale: "en", state: `${wsId} preview mobile` } }));
+    }
+    await mainCdp.eval("window.scrollTo(0, 0)");
+    await sleep(100);
     await mainCdp.clickCenter(`document.querySelector("header button[aria-label='Menu']")`);
     await mainCdp.waitFor(`document.querySelector("header button[aria-label='Menu']")?.getAttribute("aria-expanded") === "true"`, 3_000);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-mobile-menu-open-390x844.png", { meta: { area: "NAV", viewport: "390x844", locale: "en", state: "Mobile menu open" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-mobile-menu-open-390x844.png", { meta: { area: "NAV", viewport: "390x844", locale: "en", state: "Mobile menu open" } }));
     await mainCdp.dispatchKey("Escape", "Escape", 27);
     const escReturned = await mainCdp.eval(`(() => {
       const b = document.querySelector("header button[aria-label='Menu']");
@@ -818,6 +889,32 @@ async function main() {
       await mainCdp.setViewport(w, h, mob, 1);
       for (const loc of ["en", "fr", "ha", "ig", "yo"]) {
         await setLocale(loc);
+        if (w === 320 && loc === "en") {
+          await mainCdp.eval("window.scrollTo(0, 0)");
+          await sleep(100);
+          const comp = await mainCdp.eval(`(() => {
+            const h1 = document.querySelector("h1")?.getBoundingClientRect();
+            const cta = document.querySelector("#top a[href='#story']:not(header a)")?.getBoundingClientRect();
+            const globe = document.querySelector("img[src='/brand/field-globe-960.webp']")?.getBoundingClientRect();
+            return {
+              h1Bottom: h1 ? Math.round(h1.bottom) : null,
+              ctaBottom: cta ? Math.round(cta.bottom) : null,
+              globeTop: globe ? Math.round(globe.top) : null,
+              globeBottom: globe ? Math.round(globe.bottom) : null,
+              globeWidth: globe ? Math.round(globe.width) : null,
+              globeHeight: globe ? Math.round(globe.height) : null
+            };
+          })()`);
+          report.mobileHeroComposition320 = {
+            ...comp,
+            ok:
+              comp.h1Bottom !== null && comp.h1Bottom <= 660 &&
+              comp.ctaBottom !== null && comp.ctaBottom <= 660 &&
+              comp.globeTop !== null && comp.globeTop < 660 &&
+              comp.globeBottom !== null && comp.globeBottom <= 660 &&
+              comp.globeWidth >= 140 && comp.globeHeight >= 140
+          };
+        }
         const st = await mainCdp.eval(`({
           lang: document.documentElement.lang,
           overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -825,7 +922,7 @@ async function main() {
         })`);
         report.localeViewportMatrix.push({ width: w, height: h, locale: loc, ...st });
         if ((w === 1440 && ["fr", "ha", "ig", "yo"].includes(loc)) || (w === 390 && ["fr", "ha", "ig", "yo"].includes(loc)) || (w === 320 && loc === "en")) {
-          report.captures.push(await mainCdp.shot(args.shotsDir, `b-demo-hero-${w}x${h}-${loc}.png`, { meta: { area: "LOCALE", viewport: `${w}x${h}`, locale: loc, state: "Localized hero" } }));
+          report.captures.push(await mainCdp.shot(shotsDir, `b-demo-hero-${w}x${h}-${loc}.png`, { meta: { area: "LOCALE", viewport: `${w}x${h}`, locale: loc, state: "Localized hero" } }));
         }
       }
     }
@@ -876,7 +973,7 @@ async function main() {
     // 404 screenshot
     await mainCdp.send("Page.navigate", { url: `${origin}/farms` });
     await mainCdp.waitFor(`document.body.innerText.includes("404")`, 4_000);
-    report.captures.push(await mainCdp.shot(args.shotsDir, "b-demo-404-1440x900.png", { meta: { area: "404", viewport: "1440x900", locale: "en", state: "Deny-by-default static 404" } }));
+    report.captures.push(await mainCdp.shot(shotsDir, "b-demo-404-1440x900.png", { meta: { area: "404", viewport: "1440x900", locale: "en", state: "Deny-by-default static 404" } }));
 
     report.transferSummary = {
       coldLoadingFinishedEncodedBytes: coldTotal,
@@ -909,6 +1006,7 @@ async function main() {
     const farmerProc = spawn(process.execPath, [farmerNextBin, "start", "-H", "127.0.0.1", "-p", String(farmerPort)], {
       cwd: path.join(REPO_ROOT, "apps", "farmer-web"),
       stdio: "ignore",
+      detached: process.platform !== "win32",
       env: { ...process.env, NODE_ENV: "production" }
     });
     const xProfile = fs.mkdtempSync(path.join(os.tmpdir(), "geobal-b-demo-xorigin-"));
@@ -935,7 +1033,7 @@ async function main() {
       await xCdp.send("Page.navigate", { url: `${farmerOrigin}/discover` });
       await xCdp.waitFor(`document.querySelector("h1")?.innerText.includes("From a leaf")`, 10_000);
       await sleep(300);
-      report.captures.push(await xCdp.shot(args.shotsDir, "b-compat-farmer-discover-1440x900.png", { meta: { area: "COMPAT", viewport: "1440x900", locale: "en", state: "Operational Farmer /discover compatibility" } }));
+      report.captures.push(await xCdp.shot(shotsDir, "b-compat-farmer-discover-1440x900.png", { meta: { area: "COMPAT", viewport: "1440x900", locale: "en", state: "Operational Farmer /discover compatibility" } }));
 
       // Now visit isolated static public demo origin in the SAME browser profile
       await xCdp.send("Page.navigate", { url: baseUrl });
@@ -957,8 +1055,8 @@ async function main() {
   server.close();
 
   // Generate index contact sheet
-  if (args.shotsDir && report.captures.length > 0) {
-    const sheet = await generateContactSheet(browserBin, path.resolve(args.shotsDir), report.captures);
+  if (shotsDir && report.captures.length > 0) {
+    const sheet = await generateContactSheet(browserBin, path.resolve(shotsDir), report.captures);
     report.captures.unshift(sheet);
   }
 
@@ -971,6 +1069,8 @@ async function main() {
     report.checks.D02_isolation_and_zero_backend.ok &&
     (args.skipFarmerCompat || Boolean(report.farmerPwaCrossOriginControl?.ok)) &&
     allKbClean &&
+    Boolean(report.footerNavCheck?.ok) &&
+    Boolean(report.mobileHeroComposition320?.ok) &&
     Boolean(report.reducedMotionCheck?.ok) &&
     Boolean(report.securityUrlProbe?.ok) &&
     allLocalesClean &&
@@ -991,17 +1091,22 @@ async function main() {
     JSON.stringify(
       {
         ok,
+        checkedOutSha,
+        ciMode: args.ciMode,
         browserVersion: report.browserVersion,
         D01_ok: report.checks.D01_direct_routes_and_404.ok,
         D02_ok: report.checks.D02_isolation_and_zero_backend.ok,
         D03_ok: report.farmerPwaCrossOriginControl?.ok ?? null,
         D04_keyboard_ok: allKbClean,
+        footerNav_ok: report.footerNavCheck?.ok ?? false,
+        mobileHero320_ok: report.mobileHeroComposition320?.ok ?? false,
+        mobileHero320: report.mobileHeroComposition320,
         reducedMotion_ok: report.reducedMotionCheck?.ok,
         securityUrl_ok: report.securityUrlProbe?.ok,
         localeMatrixCount: report.localeViewportMatrix.length,
         localeOverflowAny: !allLocalesClean,
         extraWidthOverflowAny: !allExtrasClean,
-        capturesCount: report.captures.length,
+        capturesCount: shotsDir ? report.captures.length : 0,
         brokenImagesAny: !allZeroBrokenImages,
         forbiddenEgressCount: report.forbiddenEgress.length,
         consoleErrorsCount: report.consoleErrors.length,
@@ -1012,6 +1117,7 @@ async function main() {
       2
     )
   );
+  console.log(`CHECKED_OUT_SHA=${checkedOutSha}`);
   console.log(`PUBLIC_DEMO_BROWSER_VERIFIED=${ok}`);
   if (!ok) process.exit(1);
 }

@@ -30,6 +30,10 @@ jobs:
       - run: pnpm -r --filter "./apps/*" build
       - name: Run Phase 28 headless Chrome browser acceptance (BROWSER-01 to BROWSER-12)
         run: node scripts/verify_phase28_browser_acceptance.mjs
+      - name: Verify isolated public demo artifact and negative controls (G05)
+        run: node scripts/verify_public_demo_artifact.mjs --out-dir apps/public-demo/out --manifest-out "${RUNNER_TEMP}/public-demo-manifest.json"
+      - name: Run isolated public demo production browser verification (G06)
+        run: node scripts/verify_public_demo_browser.mjs --ci-mode --out-dir apps/public-demo/out --report-out "${RUNNER_TEMP}/public-demo-browser-report.json"
 
   backend-static-and-unit:
     name: Backend Static Checks & Unit Tests
