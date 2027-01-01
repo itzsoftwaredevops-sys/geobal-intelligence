@@ -40,6 +40,8 @@ GEOBAL INTELLIGENCE is a globally deployable, research-backed Agricultural Intel
 
 ---
 
+[Project overview · GEOBAL INTELLIGENCE and crop health](https://abdulganiyyu-dev.web.app/projects/geobal-intelligence)
+
 ## Vision & Mission
 
 - **Vision:** Establish a globally accessible agricultural intelligence network that empowers farmers, agricultural institutions, researchers, governments, and food-security organizations with reliable, data-driven intelligence.
